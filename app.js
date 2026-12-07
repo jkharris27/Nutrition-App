@@ -19,6 +19,11 @@ const defaultCheese={name:"Cheese stick",serving:"1 stick (~25 g)",grams:0.5,cal
 const cheeseIndex=routine.extraFoods.snack.findIndex(food=>["string cheese","cheese stick"].includes(food.name.trim().toLowerCase()));
 if(cheeseIndex<0)routine.extraFoods.snack.unshift({...defaultCheese});
 else if(routine.extraFoods.snack[cheeseIndex].grams==null&&!routine.extraFoods.snack[cheeseIndex].serving)routine.extraFoods.snack[cheeseIndex]={...defaultCheese};
+// Representative full 1.5–1.75 oz snack pack of plain or savory almonds/peanuts.
+const defaultNuts={name:"Small bag of nuts",serving:"1 bag (1.5–1.75 oz)",grams:8,calories:275,fat:23.5,protein:11,fiber:4,estimated:true};
+const nutsIndex=routine.extraFoods.snack.findIndex(food=>food.name.trim().toLowerCase()==="small bag of nuts");
+if(nutsIndex<0)routine.extraFoods.snack.push({...defaultNuts});
+else if(routine.extraFoods.snack[nutsIndex].grams==null&&!routine.extraFoods.snack[nutsIndex].serving)routine.extraFoods.snack[nutsIndex]={...defaultNuts};
 function routineSave(){try{localStorage.setItem(routineKey,JSON.stringify(routine))}catch(e){$('storageWarning').hidden=false}}
 const meals=[{name:'Meal 1',lo:360,hi:390},{name:'Meal 2',lo:540,hi:600},{name:'Meal 3',lo:720,hi:750},{name:'Meal 4',lo:870,hi:900},{name:'Meal 5',lo:1050,hi:1080},{name:'Meal 6',lo:1230,hi:1230}];
 const preferred=[390,540,720,870,1050,1230];

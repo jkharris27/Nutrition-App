@@ -9,6 +9,8 @@ function download(name,type,text){let u=URL.createObjectURL(new Blob([text],{typ
 const routineKey='step-it-up-routine-v1';
 let routine={days:{},goal:8000,notified:{},snackFavorites:["String cheese","Small bag of nuts"]};try{let r=JSON.parse(localStorage.getItem(routineKey));if(r&&r.days)routine={...routine,...r}}catch(e){}
 routine.extraLimits=routine.extraLimits||{snack:null,condiment:null,carb:null};routine.extraFoods=routine.extraFoods||{snack:[...new Set([...routine.snackFavorites,"Gum"])].map(name=>({name,serving:"",grams:null})),condiment:[]};
+// Add the default creamer favorite for new and existing users without overwriting custom values.
+if(!routine.extraFoods.condiment.some(food=>food.name.trim().toLowerCase()==="coffee creamer"))routine.extraFoods.condiment.unshift({name:"Coffee creamer",serving:"1 small packet",grams:null});
 function routineSave(){try{localStorage.setItem(routineKey,JSON.stringify(routine))}catch(e){$('storageWarning').hidden=false}}
 const meals=[{name:'Meal 1',lo:360,hi:390},{name:'Meal 2',lo:540,hi:600},{name:'Meal 3',lo:720,hi:750},{name:'Meal 4',lo:870,hi:900},{name:'Meal 5',lo:1050,hi:1080},{name:'Meal 6',lo:1230,hi:1230}];
 const preferred=[390,540,720,870,1050,1230];

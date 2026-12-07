@@ -26,6 +26,11 @@ const exactNuts=[
 ];
 routine.extraFoods.snack=routine.extraFoods.snack.filter(food=>!(food.name.trim().toLowerCase()==="small bag of nuts"&&((food.estimated===true&&food.grams===8&&food.calories===275&&food.serving==="1 bag (1.5–1.75 oz)")||(food.grams==null&&!food.serving))));
 for(const food of exactNuts){if(!routine.extraFoods.snack.some(saved=>saved.name.trim().toLowerCase()===food.name.toLowerCase()))routine.extraFoods.snack.push({...food});}
+// Mentos Pure Fresh sugar-free gum; US SmartLabel lists 1 g total carbohydrate per piece across common flavors.
+const defaultMentos={name:"Mentos gum",serving:"1 piece",grams:1,estimated:false,source:"https://smartlabel.labelinsight.com/product/6701751/"};
+const gumIndex=routine.extraFoods.snack.findIndex(food=>["gum","mentos gum"].includes(food.name.trim().toLowerCase()));
+if(gumIndex<0)routine.extraFoods.snack.push({...defaultMentos});
+else if(routine.extraFoods.snack[gumIndex].grams==null&&!routine.extraFoods.snack[gumIndex].serving)routine.extraFoods.snack[gumIndex]={...defaultMentos};
 function routineSave(){try{localStorage.setItem(routineKey,JSON.stringify(routine))}catch(e){$('storageWarning').hidden=false}}
 const meals=[{name:'Meal 1',lo:360,hi:390},{name:'Meal 2',lo:540,hi:600},{name:'Meal 3',lo:720,hi:750},{name:'Meal 4',lo:870,hi:900},{name:'Meal 5',lo:1050,hi:1080},{name:'Meal 6',lo:1230,hi:1230}];
 const preferred=[390,540,720,870,1050,1230];

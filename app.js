@@ -52,7 +52,41 @@ let extraKind='snack';const limitFields={snack:'snackLimit',condiment:'condiment
 function extraStats(d){let all=[...d.snacks,...d.condiments],sum=a=>a.reduce((n,x)=>n+(x.quantity??1),0);return {snack:sum(d.snacks),condiment:sum(d.condiments),carb:all.reduce((n,x)=>n+(x.grams??0)*(x.quantity??1),0),unknown:all.filter(x=>x.grams==null).length}}
 const num=n=>String(Math.round(n*100)/100);
 function extraMessages(d){let t=extraStats(d),over=[],hit=[];for(let k of ['snack','condiment','carb']){let limit=routine.extraLimits[k];if(limit==null)continue;let name=k==='carb'?'Extra carbs':k==='snack'?'Snack servings':'Condiment servings';if(t[k]>limit+1e-8)over.push(name+' over by '+num(t[k]-limit)+(k==='carb'?' g':''));else if(t[k]>=limit-1e-8)hit.push(name+' limit reached')}return {over,hit}}
-function renderExtras(d){let t=extraStats(d),l=routine.extraLimits,m=extraMessages(d),desc=(k,n)=>num(n)+(l[k]==null?' used (limit not set)':' used · '+num(Math.max(0,l[k]-n))+' remaining');$('extraCounts').textContent='Snacks: '+desc('snack',t.snack)+' | Condiments: '+desc('condiment',t.condiment);$('extraCarbs').textContent='Extra carbs: '+num(t.carb)+' g known'+(l.carb==null?' (limit not set)':t.unknown?' · remaining uncertain':' · '+num(Math.max(0,l.carb-t.carb))+' g remaining');$('extraWarning').textContent=[...m.over,...m.hit,t.unknown?t.unknown+' extra(s) missing carb info.':''].filter(Boolean).join(' • ');$('extraStatus').textContent=m.over.length?'Over target':m.hit.length?'At target':t.unknown?'Incomplete':Object.values(l).every(x=>x==null)?'Set limits':'Tracking';}
+function allowanceMeterState(t,l){
+ const keys=['snack','condiment','carb'].filter(k=>l[k]!=null&&Number.isFinite(l[k])&&l[k]>=0);
+ const ratio=k=>l[k]===0?(t[k]>1e-8?Infinity:0):t[k]/l[k];
+ const worst=keys.length?Math.max(...keys.map(ratio)):0;
+ const over=keys.some(k=>t[k]>l[k]+1e-8);
+ const near=keys.some(k=>l[k]===0||ratio(k)>=0.8-1e-8);
+ const state=over?'red':!keys.length?'neutral':t.unknown||near?'yellow':'green';
+ return {keys,worst,state,label:over?'Over allowance':!keys.length?'Set daily limits':t.unknown?'Carb total incomplete':near?'Near or at limit':'Within allowance'};
+}
+function renderAllowanceMeter(t,l){
+ const m=allowanceMeterState(t,l),colors={green:'#a8e4a8',yellow:'#f4cc65',red:'#ff9b91',neutral:'#b3c1c3'};
+ let meter=$('dailyAllowanceMeter');
+ if(!meter){
+  meter=document.createElement('div');meter.id='dailyAllowanceMeter';meter.style.cssText='margin:12px 0 10px';
+  meter.innerHTML='<div id="allowanceTrack" role="meter" aria-label="Highest daily allowance used" aria-valuemin="0" aria-valuemax="125" style="position:relative;height:17px;border-radius:8px;background:linear-gradient(to right,#49a66c 0%,#49a66c 64%,#e5bc45 64%,#e5bc45 80%,#d9534f 80%,#d9534f 100%);margin:14px 3px 5px"><span id="allowancePointer" style="position:absolute;top:-5px;height:27px;width:4px;border-radius:3px;background:white;box-shadow:0 0 0 2px #10191c;transform:translateX(-50%)"></span></div><div style="display:flex;font-size:11px;color:var(--muted);position:relative;height:18px"><span>0%</span><span style="position:absolute;left:64%;transform:translateX(-50%)">80%</span><span style="position:absolute;left:80%;transform:translateX(-50%)">100%</span></div>';
+  $('extraCounts').before(meter);
+ }
+ const pos=Math.min(100,Math.max(0,m.worst*80));
+ $('allowancePointer').style.left=pos+'%';$('allowancePointer').hidden=!m.keys.length;
+ $('allowanceTrack').style.opacity=m.keys.length?'1':'.35';
+ $('allowanceTrack').setAttribute('aria-valuenow',String(Math.min(125,m.worst*100)));
+ $('allowanceTrack').setAttribute('aria-valuetext',m.keys.length?(Number.isFinite(m.worst)?num(m.worst*100)+'% of highest allowance used. ':'Zero allowance exceeded. ')+m.label:'No allowance configured');
+ $('extraStatus').textContent=m.label;$('extraStatus').style.color=colors[m.state];$('extraStatus').style.fontWeight='700';
+ return m;
+}
+function renderExtras(d){
+ let t=extraStats(d),l=routine.extraLimits,m=extraMessages(d),meter=renderAllowanceMeter(t,l);
+ const count=(k,n,unit='')=>num(n)+(l[k]==null?' '+unit+' used':'/'+num(l[k])+(unit?' '+unit:''));
+ $('extraCounts').textContent='Snacks: '+count('snack',t.snack)+'  ·  Condiments: '+count('condiment',t.condiment);
+ $('extraCarbs').textContent='Extra carbs: '+count('carb',t.carb,'g')+(t.unknown?' known':'');
+ $('extraCarbs').style.fontWeight='700';
+ $('extraWarning').textContent=[...m.over,...m.hit,t.unknown?t.unknown+' extra(s) missing carb info.':''].filter(Boolean).join(' • ');
+ $('extraWarning').style.color=meter.state==='red'?'#ff9b91':'#f4cc65';
+}
+
 for(let [k,id] of Object.entries(limitFields))$(id).value=routine.extraLimits[k]??'';
 $('saveExtraLimits').onclick=()=>{for(let [k,id] of Object.entries(limitFields)){let el=$(id);if(!el.checkValidity()){el.reportValidity();return}}for(let [k,id] of Object.entries(limitFields))routine.extraLimits[k]=$(id).value===''?null:$(id).valueAsNumber;routineSave();renderRoutine()};
 function alertExtras(before,after){let newly=after.over.filter(x=>!before.over.some(y=>y.split(' over by ')[0]===x.split(' over by ')[0]));if(!newly.length)return;try{navigator.vibrate?.([200,100,200]);if('Notification'in window&&Notification.permission==='granted')new Notification('ThriveStride · Extra limit exceeded',{body:newly.join(' • ')})}catch(e){}}

@@ -14,6 +14,11 @@ const defaultCreamer={name:"Coffee creamer",serving:"1 packet or pod",grams:0.4,
 const creamerIndex=routine.extraFoods.condiment.findIndex(food=>food.name.trim().toLowerCase()==="coffee creamer");
 if(creamerIndex<0)routine.extraFoods.condiment.unshift({...defaultCreamer});
 else if(routine.extraFoods.condiment[creamerIndex].serving==="1 small packet"&&routine.extraFoods.condiment[creamerIndex].grams==null)routine.extraFoods.condiment[creamerIndex]={...defaultCreamer};
+// Generic individually wrapped natural cheese stick, with representative nutrition.
+const defaultCheese={name:"Cheese stick",serving:"1 stick (~25 g)",grams:0.5,calories:85,fat:6.5,protein:6,estimated:true};
+const cheeseIndex=routine.extraFoods.snack.findIndex(food=>["string cheese","cheese stick"].includes(food.name.trim().toLowerCase()));
+if(cheeseIndex<0)routine.extraFoods.snack.unshift({...defaultCheese});
+else if(routine.extraFoods.snack[cheeseIndex].grams==null&&!routine.extraFoods.snack[cheeseIndex].serving)routine.extraFoods.snack[cheeseIndex]={...defaultCheese};
 function routineSave(){try{localStorage.setItem(routineKey,JSON.stringify(routine))}catch(e){$('storageWarning').hidden=false}}
 const meals=[{name:'Meal 1',lo:360,hi:390},{name:'Meal 2',lo:540,hi:600},{name:'Meal 3',lo:720,hi:750},{name:'Meal 4',lo:870,hi:900},{name:'Meal 5',lo:1050,hi:1080},{name:'Meal 6',lo:1230,hi:1230}];
 const preferred=[390,540,720,870,1050,1230];

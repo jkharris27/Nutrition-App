@@ -1,4 +1,4 @@
-# Fuel Forward · v1.0.26
+# Fuel Forward · v1.0.27
 
 Your Metabolic Health Companion. Independent, unofficial lifestyle companion. Deploy using Settings → Pages → Deploy from a branch → main → / (root).
 
@@ -21,3 +21,5 @@ Version 1.0.24 — Added an explicit Hide workout button beneath the expanded wo
 Version 1.0.25 — Consolidated December 8 interface release. Synchronizes the Android web-update manifest with the visible app version (minimum native version remains 19), shows early-morning fueling warnings even before the time marker starts moving, avoids projecting extra meals after the planned meals are complete, and closes an old workout at the date rollover. Existing logs, four one-tap food controls, session serving counts, calendar and health-sync bridge remain intact. Native clinical measurements, proprietary scale integrations, and on-device testing remain separate work.
 
 Version 1.0.26 — Simplified body composition display: only metric values and labels in the grids; removed the formula-like trend text, visible source/date captions and color legend. Available readings are green regardless of reference range, and missing readings remain neutral. Sources and dates remain available in stored records and value titles; existing measurements, imports, calculations, and saved reference settings are retained, although reference-color controls are no longer displayed. Green indicates availability, not a health rating.
+
+Version 1.0.27 — Restores meaningful health-range colors without restoring dashboard captions, formula-like trend text or legend. Uses the source reading's supplied green/yellow/red classification first; explicitly configured personal ranges are the fallback when the source has no classification. Numeric readings without a classification or sufficient reference boundaries remain neutral, as do missing readings. Health Connect's current native bridge supplies numeric measurements, not vendor-specific classifications; no proprietary reference thresholds are inferred. Personal reference settings remain accessible under health-sync settings.

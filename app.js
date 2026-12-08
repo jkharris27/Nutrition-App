@@ -233,32 +233,21 @@ function compositionDay(date,d){
  if(paired(w,water)&&w.value>0&&!out.waterPct&&water.value<=w.value)set('waterPct',100*water.value/w.value,Math.max(w.time,water.time),'Calculated');
  return out;
 }
-function compositionColor(key,m){
- if(!m)return 'neutral';
- const r=routine.compositionRanges?.[key];
- if(r&&Object.values(r).some(Number.isFinite)){const v=m.value;if((Number.isFinite(r.rl)&&v<r.rl)||(Number.isFinite(r.rh)&&v>r.rh))return 'red';if((Number.isFinite(r.gl)&&v<r.gl)||(Number.isFinite(r.gh)&&v>r.gh))return 'yellow';if(Number.isFinite(r.gl)||Number.isFinite(r.gh))return 'green';}
- if(['red','yellow','green'].includes(m.color))return m.color;
- if(key==='bmi'){const v=m.value;return v<18.5||v>=30?'red':v>=25?'yellow':'green'}
- return 'neutral';
-}
+function compositionColor(key,m){/* Green means available, not a health rating. */return Number.isFinite(m?.value)?'green':'neutral'}
 function renderComposition(){
  const history=Object.entries(routine.days).filter(([date])=>date<=today()).sort((a,b)=>b[0].localeCompare(a[0])).map(([date,d])=>[date,compositionDay(date,d)]);
  for(const [key,label,unit] of compositionFields()){
   const hit=history.find(([date,c])=>Number.isFinite(c[key]?.value)), m=hit?.[1]?.[key], el=$(key==='weightLb'?'weightTotal':key==='bodyFatPct'?'bodyFatTotal':'metric_'+key);
   el.textContent=m?num(Math.round(m.value*10)/10)+(unit==='lb'?' lb':unit):'—';el.dataset.level=compositionColor(key,m);
-  $('meta_'+key).textContent=m?fmt(parse(hit[0]),{month:'short',day:'numeric'})+' · '+m.source:'Not available';
+  el.title=m?fmt(parse(hit[0]),{month:'short',day:'numeric'})+' · '+m.source+' · Available reading, not a health rating':'Not available';
  }
- const core=['weightLb','bodyFatPct','fatFreeLb','muscleLb','visceral'];const secondary=$('compositionExtra');if(secondary){for(const [key] of compositionFields()){const metric=$(key==='weightLb'?'weightTotal':key==='bodyFatPct'?'bodyFatTotal':'metric_'+key)?.closest('.compositionMetric');if(metric&&secondary.contains(metric))metric.hidden=!history.some(([date,c])=>Number.isFinite(c[key]?.value))&&!core.includes(key);}}const trend=$('metabolicTrend');if(trend){const changes=[];for(const [key,label,unit] of [['weightLb','Weight',' lb'],['bodyFatPct','Body fat',' percentage points'],['fatFreeLb','Fat-free mass',' lb']]){const valid=history.filter(([date,c])=>Number.isFinite(c[key]?.value));if(valid.length<2)continue;const latest=valid[0],old=valid.find(([date])=>diff(parse(latest[0]),parse(date))>=7);if(!old||diff(parse(latest[0]),parse(old[0]))>14)continue;const change=Math.round((latest[1][key].value-old[1][key].value)*10)/10;changes.push(label+' '+(change>0?'+':'')+num(change)+unit+' / '+diff(parse(latest[0]),parse(old[0]))+' days');}trend.textContent=changes.join(' · ')||'Recent trends appear as readings accumulate. Scale estimates can fluctuate.';}const box=$('weightHistory');box.replaceChildren();let count=0;
+ const core=['weightLb','bodyFatPct','fatFreeLb','muscleLb','visceral'];const secondary=$('compositionExtra');if(secondary){for(const [key] of compositionFields()){const metric=$(key==='weightLb'?'weightTotal':key==='bodyFatPct'?'bodyFatTotal':'metric_'+key)?.closest('.compositionMetric');if(metric&&secondary.contains(metric))metric.hidden=!history.some(([date,c])=>Number.isFinite(c[key]?.value))&&!core.includes(key);}}const box=$('weightHistory');box.replaceChildren();let count=0;
  for(const [date,c] of history){const available=compositionFields().filter(([key])=>Number.isFinite(c[key]?.value));if(!available.length)continue;if(++count>30)break;const item=document.createElement('details'),summary=document.createElement('summary');summary.textContent=fmt(parse(date),{month:'short',day:'numeric',year:'numeric'});item.append(summary);for(const [key,label,unit] of available){const row=document.createElement('div');row.className='row';const name=document.createElement('small');name.textContent=label;const v=document.createElement('span');v.textContent=num(Math.round(c[key].value*10)/10)+(unit==='lb'?' lb':unit);v.dataset.level=compositionColor(key,c[key]);row.append(name,v);item.append(row)}box.append(item)}
  if(!count)box.textContent='No synced measurements yet.';
 }
 function setupComposition(){
  const height=$('compositionHeight');height.value=routine.compositionHeightM?Math.round(routine.compositionHeightM/0.0254*10)/10:'';
  $('compositionHeightSave').onclick=()=>{if(!height.value){delete routine.compositionHeightM}else{if(!height.reportValidity())return;routine.compositionHeightM=height.valueAsNumber*0.0254}routineSave();renderRoutine()};
- const ids={rl:'referenceRedLow',gl:'referenceGreenLow',gh:'referenceGreenHigh',rh:'referenceRedHigh'};
- function load(){const r=routine.compositionRanges?.[$('referenceMetric').value]||{};for(const [k,id] of Object.entries(ids))$(id).value=Number.isFinite(r[k])?r[k]:'';$('referenceStatus').textContent=''}
- $('referenceMetric').onchange=load;load();
- $('referenceSave').onclick=()=>{const r={};for(const [k,id] of Object.entries(ids)){const e=$(id);if(e.value!==''&&!Number.isFinite(e.valueAsNumber))return;if(e.value!=='')r[k]=e.valueAsNumber}const v=['rl','gl','gh','rh'].filter(k=>Number.isFinite(r[k])).map(k=>r[k]);if(v.some((n,i)=>i>0&&n<v[i-1])){$('referenceStatus').textContent='Reference boundaries must be in increasing order.';return}routine.compositionRanges=routine.compositionRanges||{};routine.compositionRanges[$('referenceMetric').value]=r;routineSave();renderRoutine();$('referenceStatus').textContent='Saved.'};
  $('scaleImport').onchange=importScaleCsv;
 }
 function csvRows(s){const rows=[];let row=[],cell='',quote=false;for(let i=0;i<s.length;i++){const c=s[i];if(c==='"'){if(quote&&s[i+1]==='"'){cell+='"';i++}else quote=!quote}else if(!quote&&(c===','||c==='\n'||c==='\r')){row.push(cell);cell='';if(c!==','){rows.push(row);row=[];if(c==='\r'&&s[i+1]==='\n')i++}}else cell+=c}if(quote)throw Error('Unclosed CSV quotation');if(cell||row.length){row.push(cell);rows.push(row)}return rows}

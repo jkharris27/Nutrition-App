@@ -48,7 +48,7 @@ section[id]{scroll-margin-top:110px}main{padding-bottom:calc(24px + env(safe-are
 
 /* Compact one-row logging controls; preserve the existing meal and extras handlers. */
 .fuelHero .fuel-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:4px;max-width:352px;margin-inline:auto}
-.fuelHero .fuel-actions .fuelButton{display:grid;place-items:center;min-width:0;min-height:44px;aspect-ratio:1.13;max-height:76px;padding:4px 2px;font-size:clamp(10px,2.9vw,14px);line-height:1.15;font-weight:650;white-space:normal;overflow-wrap:anywhere;text-align:center}
+.fuelHero .fuel-actions .fuelButton{display:grid;place-items:center;min-width:0;min-height:44px;height:44px;padding:3px 2px;font-size:clamp(10px,2.9vw,14px);line-height:1.15;font-weight:650;white-space:normal;overflow-wrap:anywhere;text-align:center}
 
 /* Keep the two-line meal label together and the workout calendar immediately below fueling. */
 .fuel-actions .meal-label{display:block;white-space:nowrap;text-align:center;line-height:1.15}

@@ -1,0 +1,230 @@
+package com.thrivestride.app
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.ViewGroup
+import android.webkit.*
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.PermissionController
+import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.request.AggregateRequest
+import androidx.health.connect.client.request.ReadRecordsRequest
+import androidx.health.connect.client.time.TimeRangeFilter
+import androidx.lifecycle.lifecycleScope
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+class MainActivity : ComponentActivity() {
+    private val origin = "https://appassets.androidplatform.net"
+    private val appLink = "https://jkharris27.github.io/Nutrition-App/"
+    private val stepsPermission = HealthPermission.getReadPermission(StepsRecord::class)
+    private val weightPermission = HealthPermission.getReadPermission(WeightRecord::class)
+    private val permissions = setOf(stepsPermission, weightPermission)
+    private var reply: JavaScriptReplyProxy? = null
+    private var syncing = false
+    private lateinit var web: WebView
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var exportText: String? = null
+
+    private val permissionRequest = registerForActivityResult(
+        PermissionController.createRequestPermissionResultContract()
+    ) { refresh(false) }
+
+    private val chooseFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        fileCallback?.onReceiveValue(uri?.let { arrayOf(it) })
+        fileCallback = null
+    }
+
+    private val saveFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val text = exportText
+        exportText = null
+        val uri = result.data?.data
+        if (result.resultCode == RESULT_OK && uri != null && text != null) {
+            lifecycleScope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        requireNotNull(contentResolver.openOutputStream(uri)).use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                    }
+                    Toast.makeText(this@MainActivity, "File saved", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "Could not save file", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        web = WebView(this)
+        setContentView(web, ViewGroup.LayoutParams(-1, -1))
+        ViewCompat.setOnApplyWindowInsetsListener(web) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        val loader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build()
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            javaScriptCanOpenWindowsAutomatically = false
+        }
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                return loader.shouldInterceptRequest(request.url)
+                    ?: WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), java.io.ByteArrayInputStream(byteArrayOf()))
+            }
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                return request.url.scheme != "https" || request.url.host != "appassets.androidplatform.net" || !request.url.path.orEmpty().startsWith("/assets/")
+            }
+        }
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                fileCallback?.onReceiveValue(null)
+                fileCallback = callback
+                chooseFile.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                return true
+            }
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(web, "ThriveHealth", setOf(origin)) { _, message, _, mainFrame, proxy ->
+                if (mainFrame) {
+                    reply = proxy
+                    try {
+                        val request = JSONObject(message.data.orEmpty())
+                        when (request.optString("action")) {
+                            "connect" -> refresh(true)
+                            "refresh" -> refresh(false)
+                            "export" -> export(request)
+                            "copyLink" -> {
+                                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                    .setPrimaryClip(ClipData.newPlainText("ThriveStride", appLink))
+                                Toast.makeText(this, "Link copied", Toast.LENGTH_SHORT).show()
+                            }
+                            "shareLink" -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"; putExtra(Intent.EXTRA_TEXT, appLink)
+                            }, "Share ThriveStride"))
+                        }
+                    } catch (_: Exception) { }
+                }
+            }
+        }
+        web.loadUrl("$origin/assets/index.html")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (reply != null) refresh(false)
+    }
+
+    private fun send(data: JSONObject) {
+        runCatching { reply?.postMessage(data.toString()) }
+    }
+
+    private fun refresh(ask: Boolean) {
+        if (syncing) return
+        syncing = true
+        lifecycleScope.launch {
+            try {
+                val status = HealthConnectClient.getSdkStatus(this@MainActivity)
+                if (status != HealthConnectClient.SDK_AVAILABLE) {
+                    send(JSONObject().put("connected", false).put("status", "Health Connect unavailable. Check your Android settings or update Health Connect."))
+                    return@launch
+                }
+                val client = HealthConnectClient.getOrCreate(this@MainActivity)
+                val granted = client.permissionController.getGrantedPermissions()
+                val missing = permissions - granted
+                if (ask && missing.isNotEmpty()) {
+                    permissionRequest.launch(missing)
+                    return@launch
+                }
+                val zone = ZoneId.systemDefault()
+                val date = LocalDate.now(zone)
+                val now = Instant.now()
+                val result = JSONObject().put("date", date.toString()).put("connected", granted.any { it in permissions })
+                val notes = mutableListOf<String>()
+                if (stepsPermission in granted) {
+                    try {
+                        val count = client.aggregate(AggregateRequest(
+                            metrics = setOf(StepsRecord.COUNT_TOTAL),
+                            timeRangeFilter = TimeRangeFilter.between(date.atStartOfDay(zone).toInstant(), now)
+                        ))[StepsRecord.COUNT_TOTAL]
+                        if (count != null) result.put("steps", count)
+                        notes.add(if (count != null) "Steps synced" else "No steps available yet")
+                    } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("Steps could not sync") }
+                }
+                if (weightPermission in granted) {
+                    try {
+                        val response = client.readRecords(ReadRecordsRequest(
+                            recordType = WeightRecord::class,
+                            timeRangeFilter = TimeRangeFilter.between(now.minusSeconds(29L * 86400), now),
+                            ascendingOrder = false, pageSize = 1
+                        ))
+                        val weight = response.records.firstOrNull()
+                        if (weight != null) {
+                            result.put("weightLb", weight.weight.inKilograms * 2.20462262185)
+                            result.put("weightTime", weight.time.toEpochMilli())
+                            result.put("weightDate", weight.time.atZone(weight.zoneOffset ?: zone).toLocalDate().toString())
+                        }
+                        notes.add(if (weight != null) "Weight synced" else "No recent weight available")
+                    } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("Weight could not sync") }
+                }
+                if (missing.isNotEmpty()) notes.add("Tap Connect to grant missing permissions")
+                send(result.put("status", notes.joinToString(" · ")))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                send(JSONObject().put("connected", false).put("status", "Health Connect could not be read. Check permissions and try again."))
+            } finally {
+                syncing = false
+            }
+        }
+    }
+
+    private fun export(request: JSONObject) {
+        if (exportText != null) return
+        val data = request.optString("text")
+        if (data.length > 10_000_000) {
+            Toast.makeText(this, "Backup too large", Toast.LENGTH_LONG).show(); return
+        }
+        exportText = data
+        val mime = request.optString("mime").takeIf { it in setOf("application/json", "text/csv", "text/calendar") } ?: "text/plain"
+        saveFile.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mime
+            putExtra(Intent.EXTRA_TITLE, request.optString("name", "thrivestride-backup.json").take(120))
+        })
+    }
+
+    override fun onDestroy() {
+        reply = null
+        fileCallback?.onReceiveValue(null)
+        fileCallback = null
+        web.destroy()
+        super.onDestroy()
+    }
+}

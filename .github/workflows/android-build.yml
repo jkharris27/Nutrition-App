@@ -13,9 +13,13 @@ on:
       - 'icon-*.png'
       - 'share-qr.svg'
       - 'sw.js'
+      - 'install.html'
       - '.github/workflows/android-build.yml'
 permissions:
-  contents: read
+  contents: write
+concurrency:
+  group: fuel-forward-android-release
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -94,3 +98,23 @@ jobs:
           name: ThriveStride-Android-test
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Publish signed Android APK to GitHub Releases
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]]; then
+            echo "A newer main revision exists; skipping publication of this older build."
+            exit 0
+          fi
+          VERSION=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' android/app/build.gradle.kts)
+          TAG="v$VERSION"
+          cp android/app/build/outputs/apk/debug/app-debug.apk Fuel-Forward.apk
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" Fuel-Forward.apk --clobber
+            gh release edit "$TAG" --latest
+          else
+            gh release create "$TAG" Fuel-Forward.apk --target "$GITHUB_SHA" --title "Fuel Forward $VERSION" --notes "Signed Android installer. Each installation stores its own personal records locally." --latest
+          fi

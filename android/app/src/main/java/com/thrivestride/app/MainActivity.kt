@@ -49,7 +49,7 @@ import java.time.ZoneId
 
 class MainActivity : ComponentActivity() {
     private val origin = "https://appassets.androidplatform.net"
-    private val appLink = "https://jkharris27.github.io/Nutrition-App/"
+    private val appLink = "https://jkharris27.github.io/Nutrition-App/install.html"
     private val stepsPermission = HealthPermission.getReadPermission(StepsRecord::class)
     private val weightPermission = HealthPermission.getReadPermission(WeightRecord::class)
     private val fatPermission = HealthPermission.getReadPermission(BodyFatRecord::class)
@@ -194,12 +194,12 @@ class MainActivity : ComponentActivity() {
                             "export" -> export(request)
                             "copyLink" -> {
                                 (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                                    .setPrimaryClip(ClipData.newPlainText("ThriveStride", appLink))
+                                    .setPrimaryClip(ClipData.newPlainText("Fuel Forward", appLink))
                                 Toast.makeText(this, "Link copied", Toast.LENGTH_SHORT).show()
                             }
                             "shareLink" -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"; putExtra(Intent.EXTRA_TEXT, appLink)
-                            }, "Share ThriveStride"))
+                            }, "Share Fuel Forward"))
                         }
                     } catch (_: Exception) { }
                 }

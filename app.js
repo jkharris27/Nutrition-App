@@ -289,6 +289,13 @@ function exampleScaleColor(key,v,source,sex,confirmed){
   default:return 'neutral';
  }
 }
+// ESPEN / GLIM low FFMI thresholds: 15 female, 17 male (kg/m²).
+// The additional 1 kg/m² yellow buffer is a Fuel Forward design choice, not a validated cutoff.
+function fatFreeMassReference(pounds,height,sex){
+ if(!Number.isFinite(pounds)||pounds<=0||!Number.isFinite(height)||height<0.508||height>2.54||!['female','male'].includes(sex))return null;
+ const index=pounds*0.45359237/(height*height),low=sex==='female'?15:17;
+ return {index,level:index+1e-9<low?'red':index+1e-9<low+1?'yellow':'green'};
+}
 function compositionClassification(key,m,date=today(),context={}){
  if(!Number.isFinite(m?.value))return {level:'neutral',basis:''};
  const v=m.value;
@@ -306,6 +313,10 @@ function compositionClassification(key,m,date=today(),context={}){
   const h=profileHeight(date),pairedBmi=context.bmi&&Number.isFinite(context.bmi.time)&&Number.isFinite(m.time)&&Math.abs(context.bmi.time-m.time)<=15*60000?context.bmi.value:null;
   const bmi=key==='bmi'?v:h>0?v*0.45359237/(h*h):pairedBmi;
   if(Number.isFinite(bmi)&&bmi>0)return {level:bmi>=30?'red':bmi>=25||bmi<18.5?'yellow':'green',basis:'Adult BMI screening'+ageNote};
+ }
+ if(key==='fatFreeLb'){
+  const ff=fatFreeMassReference(v,profileHeight(date),routine.profile?.sex);
+  if(ff)return {level:ff.level,basis:'FFMI '+ff.index.toFixed(1)+' kg/m² · low-mass screening'+ageNote};
  }
  const sex=routine.profile?.sex,confirmed=!!routine.exampleScaleRanges&&sex!=='female';
  const level=exampleScaleColor(key,v,m.source,sex,confirmed);

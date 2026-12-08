@@ -1,4 +1,4 @@
-# ThriveStride Android (first test build)
+# Fuel Forward Android (native wrapper)
 
 Uses the same HTML, JavaScript and styles as the web app, packaged offline in a native Android WebView. Health Connect requests only read permissions for steps, weight and body fat. Daily step totals use Health Connect's aggregation, not a sum of overlapping device records. Weight and body fat readings from the past 29 days are stored by measurement date, retaining the latest reading per day. The daily tracking display uses Health Connect readings only; manual entry is no longer offered. Existing local food, water and workout logs remain intact. Water entry uses 8, 12, 20 and 40 fl oz buttons. Body fat is a percentage, not a muscle mass measurement. Refresh occurs when the app opens, resumes and every minute while visible, not in the background.
 
@@ -12,7 +12,7 @@ Uses the same HTML, JavaScript and styles as the web app, packaged offline in a 
 1. In the browser app, Settings → About, updates & backups → Privacy and backups → Export all records.
 2. Install the built Android APK from a trusted source. Do not remove the browser app yet.
 3. In the installed app, use the same Settings area and Restore a backup. Confirm the transferred records before removing the original.
-4. In Samsung Health, enable sharing steps and weight with Health Connect. In ThriveStride, open Settings → Daily tracking & health sync → Connect Health Connect, and grant read access.
+4. In Samsung Health, enable sharing steps and weight with Health Connect. In Fuel Forward, open Settings → Daily tracking & health sync → Connect Health Connect, and grant read access.
 5. Verify totals against Health Connect/Samsung Health. Exact synchronization depends on source permissions and when the source last wrote its data.
 
 No personal information is sent to GitHub or a server. The browser app and Android app have separate local storage. Backup files contain private records. Starting with native version 1.0.19, the app uses HTTPS to fetch public revision-pinned interface assets from this repository, while its embedded browser remains offline. The native wrapper keeps the appassets origin and local records. On cold launch it checks for a compatible update; in Settings, Check for updates applies available interface changes. Failed downloads leave the last complete interface in place. Native changes (including permissions) still require a new APK. The code is not yet verified on a physical device.
@@ -23,3 +23,5 @@ Version 1.0.18 adds all 13 body composition fields, optional Health Connect read
 
 ## Interface update compatibility
 For web-only changes, update the shared assets and bump the visible web version and `native-web.json` webVersion when appropriate. Keep minimumNativeVersion at 19 unless changes require new native functionality; then bump it along with the APK versionCode. The updater fetches only a fixed allowlist of public files at the main branch's resolved commit, rejects incompatible versions, and stages the entire set before activation. No user records go to GitHub. This is a first implementation; device testing and stable APK signing are still required.
+
+Web release 1.0.25 (December 8, 2026) requires native version 19 or newer and does not require a new APK on a compatible installation. The Android launcher label may still show ThriveStride until a native APK update. The package ID, data origin, signing configuration and health permissions remain unchanged. Verify actual delivery through Check for updates; export a backup before any uninstall.

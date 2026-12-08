@@ -1,4 +1,4 @@
-# Fuel Forward · v1.0.24
+# Fuel Forward · v1.0.25
 
 Your Metabolic Health Companion. Independent, unofficial lifestyle companion. Deploy using Settings → Pages → Deploy from a branch → main → / (root).
 
@@ -17,3 +17,5 @@ Version 1.0.22 — The existing sliding marker follows the usual fueling day, wh
 Version 1.0.23 — Snack and condiment confirmations count servings of the selected item only during the currently open popup. Closing and reopening resets the confirmation counter without deleting earlier food logs.
 
 Version 1.0.24 — Added an explicit Hide workout button beneath the expanded workout. The selected calendar date can also still be tapped to collapse it. Existing workout completion and calendar status are unchanged.
+
+Version 1.0.25 — Consolidated December 8 interface release. Synchronizes the Android web-update manifest with the visible app version (minimum native version remains 19), shows early-morning fueling warnings even before the time marker starts moving, avoids projecting extra meals after the planned meals are complete, and closes an old workout at the date rollover. Existing logs, four one-tap food controls, session serving counts, calendar and health-sync bridge remain intact. Native clinical measurements, proprietary scale integrations, and on-device testing remain separate work.

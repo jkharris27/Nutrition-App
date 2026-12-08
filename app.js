@@ -502,8 +502,19 @@ function renderDailyTracking(d){
 function addWater(oz){if(!Number.isFinite(oz)||oz<1||oz>200)return;foodDay(today()).water.push({oz,time:Date.now(),zone:phoneZone()});routineSave();renderRoutine()}
 for(const oz of [8,12,20,40])$('water'+oz).onclick=()=>addWater(oz);
 const healthBridge=window.ThriveHealth;
-function requestHealth(action){if(!healthBridge){$('healthStatus').textContent='Install the native Android app to sync steps, weight and body fat.';return}try{healthBridge.postMessage(JSON.stringify({action}))}catch(e){$('healthStatus').textContent='Health Connect is unavailable.'}}
-function applyHealthResult(data){if(!data||typeof data!=='object')return;$('healthStatus').textContent=String(data.status||'Health Connect').slice(0,300);$('healthRefresh').hidden=!data.connected;$('dailyHealthStatus').textContent=String(data.status||'Health Connect').slice(0,300);
+function requestHealth(action){if(!healthBridge){$('healthStatus').textContent='Install the native Android app to sync steps, weight and body fat.';return}try{healthBridge.postMessage(JSON.stringify({action}))}catch(e){$('healthStatus').textContent='Health Connect is unavailable.';renderDashboardHealthStatus({connected:false,status:'Health Connect is unavailable.'})}}
+// Keep routine sync diagnostics in Settings, not on the main dashboard.
+function renderDashboardHealthStatus(data){
+ const el=$('dailyHealthStatus'),status=String(data.status||'');
+ if(data.connected===true){
+  el.textContent='';
+  el.hidden=true;
+  return;
+ }
+ el.hidden=false;
+ el.textContent=/unavailable|could not be read/i.test(status)?'Health Connect unavailable. Check Settings to reconnect.':'Connect Health Connect in Settings to sync current data.';
+}
+function applyHealthResult(data){if(!data||typeof data!=='object')return;$('healthStatus').textContent=String(data.status||'Health Connect').slice(0,300);$('healthRefresh').hidden=!data.connected;renderDashboardHealthStatus(data);
  if(typeof data.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.date)){
  let d=foodDay(data.date);
  if(Number.isInteger(data.steps)&&data.steps>=0&&data.steps<=200000){d.steps=data.steps;d.stepSource='Health Connect';}
@@ -517,7 +528,7 @@ function applyHealthResult(data){if(!data||typeof data!=='object')return;$('heal
  routineSave();renderRoutine();
  }
 }
-if(healthBridge){healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){$('updateStatus').textContent=String(msg.status||'Update check complete.');$('checkUpdate').disabled=false;}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect once to read steps, weight and body fat.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';}
+if(healthBridge){healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){$('updateStatus').textContent=String(msg.status||'Update check complete.');$('checkUpdate').disabled=false;}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect once to read steps, weight and body fat.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}
 $('healthConnect').onclick=()=>requestHealth('connect');$('healthRefresh').onclick=()=>requestHealth('refresh');
 setupComposition();setupMetricPanels();renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
 

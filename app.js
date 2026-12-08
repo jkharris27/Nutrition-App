@@ -73,7 +73,8 @@ function renderFoodHistory(activeDay){
  for(let event of events){let row=document.createElement('div');row.className='fuelRow'+(event.kind==='fuel'?'':' snackRow');let a=document.createElement('span'),b=document.createElement('small');a.textContent=event.label+((event.item.quantity??1)!==1?' · '+num(event.item.quantity)+' servings':'');b.textContent=originalLabel(event.item)+(event.item.zoneEstimated?' *':'');if(event.item.zoneEstimated)b.title='Original time zone was not recorded; current zone was assumed during update.';row.append(a,b);row.tabIndex=0;row.setAttribute('role','button');row.style.cursor='pointer';row.onclick=()=>editFoodEntry(event.item,event.list,day);row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();row.click()}};$('fuelList').append(row)}
  if(day===activeDay&&!plannedMealsComplete(d.fuel)){for(let j=n;j<meals.length;j++){let row=document.createElement('div');row.className='fuelRow'+(j===n?' current':'');let a=document.createElement('span'),b=document.createElement('small');a.textContent=j===n?'Next '+nextName(d.fuel):meals[j].name;b.textContent=j===n?timeLabel(target)+' target':timeLabel(dayTime(day,meals[j].lo))+(meals[j].lo!==meals[j].hi?' – '+timeLabel(dayTime(day,meals[j].hi)):'');row.append(a,b);$('fuelList').append(row)}}else if(!events.length){$('fuelList').textContent='No food logged for this date.'}
 }
-function fuelTick(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel),now=Date.now();if(lastRoutineDate!==today()||lastFoodDate!==activeFoodDate()||lastZone!==phoneZone())renderRoutine();if(target===null)return;$('fuelCountdown').textContent=now>=target?'Due now':countdown(target-now);$('fuelAlert').textContent=now>=target?'Time for your next '+nextName(d.fuel)+'.':now>=target-15*60000?'Your next '+nextName(d.fuel)+' is coming up.':'';if(now>=target-15*60000&&now<target+30*60000){let k='target-'+target;if(!routine.notified[k]){routine.notified[k]=true;routineSave();if('Notification'in window&&Notification.permission==='granted'){try{new Notification('ThriveStride · Next '+nextName(d.fuel),{body:'Your target is '+timeLabel(target)+'.'})}catch(e){}}if(navigator.vibrate)navigator.vibrate([200,100,200])}}}
+let lastMeterMinute=-1;
+function fuelTick(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel),now=Date.now();if(lastRoutineDate!==today()||lastFoodDate!==activeFoodDate()||lastZone!==phoneZone())renderRoutine();let minute=Math.floor(now/60000);if(lastMeterMinute!==minute){lastMeterMinute=minute;renderNutritionMeter(d,routine.extraLimits,day,day)}if(target===null)return;$('fuelCountdown').textContent=now>=target?'Due now':countdown(target-now);$('fuelAlert').textContent=now>=target?'Time for your next '+nextName(d.fuel)+'.':now>=target-15*60000?'Your next '+nextName(d.fuel)+' is coming up.':'';if(now>=target-15*60000&&now<target+30*60000){let k='target-'+target;if(!routine.notified[k]){routine.notified[k]=true;routineSave();if('Notification'in window&&Notification.permission==='granted'){try{new Notification('ThriveStride · Next '+nextName(d.fuel),{body:'Your target is '+timeLabel(target)+'.'})}catch(e){}}if(navigator.vibrate)navigator.vibrate([200,100,200])}}}
 function recordMeal(type){let d=routineDay(),c=mealCounts(d.fuel);if((type==='fuel'?c.fuel>=5:c.lean>=1)&&!confirm('This is beyond your planned daily meals. Record it anyway?'))return;if(d.fuel.length&&Date.now()-d.fuel.at(-1).time<60000&&!confirm("Another meal was logged within the last minute. Log this meal too?"))return;d.fuel.push({...newFoodTime(),type});d.fuel.sort((a,b)=>a.time-b.time);routineSave();renderRoutine()}$('fuelNow').onclick=()=>recordMeal('fuel');$('leanNow').onclick=()=>recordMeal('lean');$('fuelUndo').onclick=()=>{let d=routineDay();let a=[d.fuel,d.snacks,d.condiments].filter(x=>x.length).sort((x,y)=>y.at(-1).time-x.at(-1).time);if(a.length){a[0].pop();routineSave();renderRoutine()}};
 function editFoodEntry(item,list,day){
  let dlg=document.createElement('dialog'),z=item?entryZone(item):phoneZone(),p=zoneParts(item?.time??Date.now(),z),originalKind=item?(list===foodDay(day).fuel?item.type:list===foodDay(day).snacks?'snack':'condiment'):'fuel';
@@ -89,7 +90,20 @@ let extraKind='snack';const limitFields={snack:'snackLimit',condiment:'condiment
 function extraStats(d){let all=[...d.snacks,...d.condiments],sum=a=>a.reduce((n,x)=>n+(x.quantity??1),0);return {snack:sum(d.snacks),condiment:sum(d.condiments),carb:all.reduce((n,x)=>n+(x.grams??0)*(x.quantity??1),0),unknown:all.filter(x=>x.grams==null).length}}
 const num=n=>String(Math.round(n*100)/100);
 function extraMessages(d){let t=extraStats(d),over=[],hit=[];for(let k of ['snack','condiment','carb']){let limit=routine.extraLimits[k];if(limit==null)continue;let name=k==='carb'?'Extra carbs':k==='snack'?'Snack servings':'Condiment servings';if(t[k]>limit+1e-8)over.push(name+' over by '+num(t[k]-limit)+(k==='carb'?' g':''));else if(t[k]>=limit-1e-8)hit.push(name+' limit reached')}return {over,hit}}
-function nutritionMeterState(d,l,forecast=true){
+// Estimate future eating opportunities at the normal 2.5-hour interval, through the last preferred meal time.
+function projectMealPace(logs,day,now){
+ const recorded=logs.filter(x=>Number.isFinite(x.time)&&x.time<=now);
+ const consumed=recorded.reduce((sum,x)=>sum+(x.quantity??1),0);
+ if(!recorded.length)return {consumed,future:0,total:consumed,excess:0};
+ const last=Math.max(...recorded.map(x=>x.time));
+ const end=dayTime(day,preferred.at(-1));
+ const interval=150*60000;
+ const next=Math.max(now,last+interval);
+ const future=next<=end?1+Math.floor((end-next)/interval):0;
+ const total=consumed+future;
+ return {consumed,future,total,excess:Math.max(0,total-6)};
+}
+function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now()){
  const c=mealCounts(d.fuel),t=extraStats(d),portion=d.fuel.reduce((n,x)=>n+Math.max(0,(x.quantity??1)-1),0);
  const fuelPortions=d.fuel.filter(x=>x.type==='fuel').reduce((n,x)=>n+(x.quantity??1),0),leanPortions=d.fuel.filter(x=>x.type==='lean').reduce((n,x)=>n+(x.quantity??1),0);
  const planned=Math.min(fuelPortions,5)+Math.min(leanPortions,1);
@@ -113,7 +127,10 @@ function nutritionMeterState(d,l,forecast=true){
    const meaningful=k==='carb'?(extraServings>=2||used>=0.75):t[k]>1;
    return meaningful&&used>=0.5&&projected>1+1e-8;
  }):[];
- const trending=trends.length>0&&!over;
+ const pace=forecast?projectMealPace(d.fuel,day,now):null;
+ const trending=!over&&(trends.length>0||(pace?.excess??0)>1e-8);
+ const projectedExtra=trends.length?Math.max(...trends.map(k=>ratio(k)*6/stages-1)):0;
+ const risk=Math.max(0,Math.min(1,Math.max((pace?.excess??0)/6,projectedExtra)));
  const allowed=keys.length?Math.max(0,...keys.map(k=>Math.min(1,ratio(k)))):0;
  const base=Math.min(100,(planned+allowed*0.5)/6*100);
  const value=over?(severe?Math.min(150,125+Math.max(0,extraMeals-2)*8+Math.max(0,Math.min(2,worst)-1.5)*50):100+Math.max(3,Math.min(24,extraMeals*12+(worst-1)*40))):base;
@@ -123,12 +140,13 @@ function nutritionMeterState(d,l,forecast=true){
  if(c.lean>1)reasons.push((c.lean-1)+' extra Lean & Green meal(s)');
  if(portion>0)reasons.push(num(portion)+' additional meal portion(s)');
  reasons.push(...extraMessages(d).over);
- if(trending){const names={snack:'snack servings',condiment:'condiment servings',carb:'extra carbs'};reasons.push('Early caution: '+trends.map(k=>names[k]+' ('+Math.round(ratio(k)*100)+'% of daily allowance used)').join(', ')+' could exceed the daily allowance if the current pace continues. Keep your remaining planned fuelings and Lean & Green; stay within remaining extra allowances. This is an estimate, not a measured calorie or carb total.');}
+ if(trending&&pace?.excess>0)reasons.push('Timing forecast: '+num(pace.consumed)+' meal portions logged, plus about '+pace.future+' more eating opportunities at 2½-hour intervals through the usual final meal time. That projects '+num(pace.total)+' portions versus 6 planned. This is a pace warning, not a recommendation to skip planned meals.');
+ if(trending&&trends.length){const names={snack:'snack servings',condiment:'condiment servings',carb:'extra carbs'};reasons.push('Early caution: '+trends.map(k=>names[k]+' ('+Math.round(ratio(k)*100)+'% of daily allowance used)').join(', ')+' could exceed the daily allowance if the current pace continues. Keep your remaining planned fuelings and Lean & Green; stay within remaining extra allowances. This is an estimate, not a measured calorie or carb total.');}
  if(incomplete)reasons.push('Extra-food data or allowances incomplete; exact intake cannot be assessed.');
  if(!keys.length)reasons.push('Set your program extra limits in food settings.');
  const ordered=d.fuel.slice().sort((a,b)=>a.time-b.time),gaps=ordered.slice(1).map((x,i)=>(x.time-ordered[i].time)/60000);
  if(gaps.some(g=>g<120||g>180))reasons.push('Some meal intervals are outside the 2–3 hour target; timing does not imply excess intake.');
- return {progress:Math.min(100,planned/6*100),trending,over,value,state,label:over?'Above plan':trending?'Trending above plan':incomplete?'Intake not fully known':planned===6?'Planned meals complete':'On track so far',reasons};
+ return {progress:Math.min(100,planned/6*100),trending,over,value,state,risk,label:over?'Above plan':trending?'Trending above plan':incomplete?'Intake not fully known':planned===6?'Planned meals complete':'On track so far',reasons};
 }
 function nutritionBarVisual(m){
  const green='#70bd79',futureGreen='#70bd79',yellow='#efc453',red='#ee8078',unknown='#87969a';
@@ -136,11 +154,13 @@ function nutritionBarVisual(m){
  // Actual overages cannot disappear by simply finishing the planned meals.
  const completed=m.over?red:m.state==='neutral'?unknown:green;
  const remaining=m.over?completed:m.trending?yellow:m.state==='neutral'?unknown:futureGreen;
- const background=marker===100?completed:marker===0?remaining:'linear-gradient(to right,'+completed+' 0%,'+completed+' '+marker+'%,'+remaining+' '+marker+'%,'+remaining+' 100%)';
+ const warningWidth=m.trending?Math.min(100-marker,Math.max(8,m.risk*100)):0;
+ const warningStart=100-warningWidth;
+ const background=m.over?red:m.trending&&marker<100?'linear-gradient(to right,'+green+' 0%,'+green+' '+warningStart+'%,'+yellow+' '+warningStart+'%,'+yellow+' 100%)':m.trending?yellow:remaining;
  return {marker,background,completed,remaining};
 }
 function renderNutritionMeter(d,l,day=activeFoodDate(),activeDay=activeFoodDate()){
- const m=nutritionMeterState(d,l,day===activeDay),colors={green:'#a8e4a8',yellow:'#f4cc65',red:'#ff9b91',neutral:'#b3c1c3'};
+ const m=nutritionMeterState(d,l,day===activeDay,day),colors={green:'#a8e4a8',yellow:'#f4cc65',red:'#ff9b91',neutral:'#b3c1c3'};
  let meter=$('dailyNutritionMeter');
  if(!meter){
   meter=document.createElement('details');meter.id='dailyNutritionMeter';meter.style.cssText='margin:6px 0 12px';

@@ -59,3 +59,9 @@ nav.navlinks{flex-wrap:wrap;position:sticky;top:0;z-index:2;background:var(--bg)
 #workout{margin-top:10px}
 #workout .workout-calendar{margin-top:0;padding-top:0;border-top:0}
 #workout .workout-calendar h2{margin:0 0 10px}
+
+/* Current challenge week by default; expand to see the complete adaptive schedule. */
+.calendar-heading{gap:6px;margin-bottom:8px}
+#workout .calendar-heading h2{margin:0;font-size:clamp(17px,5vw,22px)}
+.calendar-expand{flex:none;min-height:44px;padding:5px 8px;font-size:12px;white-space:nowrap}
+.calendar-expand[hidden]{display:none!important}

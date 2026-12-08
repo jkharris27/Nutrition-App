@@ -63,8 +63,8 @@ jobs:
           FUEL_FORWARD_SIGNING: ${{ secrets.FUEL_FORWARD_SIGNING }}
         run: |
           if [[ -z "$FUEL_FORWARD_SIGNING" ]]; then
-            echo "::warning::Permanent signing secret not configured. This test APK must not be used as a stable update."
-            exit 0
+            echo "::error::Permanent signing secret not configured. Refusing to publish an unstable APK."
+            exit 1
           fi
           umask 077
           KEY_DIR="$(mktemp -d)"
@@ -76,11 +76,12 @@ jobs:
           folder = pathlib.Path(os.environ["KEY_DIR"])
           (folder / "signing.p12").write_bytes(base64.b64decode(bundle["keystore_b64"], validate=True))
           (folder / "password").write_text(bundle["password"] + "\n")
+          (folder / "key-password").write_text(bundle["password"] + "\n")
           PY
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           SIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$SIGNER" sign --ks "$KEY_DIR/signing.p12" --ks-key-alias fuel-forward \
-            --ks-pass "file:$KEY_DIR/password" --key-pass "file:$KEY_DIR/password" \
+            --ks-pass "file:$KEY_DIR/password" --key-pass "file:$KEY_DIR/key-password" \
             --out "$KEY_DIR/signed.apk" "$APK"
           "$SIGNER" verify --verbose "$KEY_DIR/signed.apk"
           mv "$KEY_DIR/signed.apk" "$APK"

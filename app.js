@@ -324,6 +324,106 @@ function compositionClassification(key,m,date=today(),context={}){
  return {level:'neutral',basis:''};
 }
 function compositionColor(key,m,date=today(),context={}){return compositionClassification(key,m,date,context).level}
+
+// Metric details are inline and shared across both grids. The date axis is always 30 calendar days.
+let selectedMetric=null,metricHistory=[];
+const metricPaint={green:'#85dd91',yellow:'#f3cf59',red:'#ff8585',neutral:'#87969a'};
+function metricElement(key){return $(key==='weightLb'?'weightTotal':key==='bodyFatPct'?'bodyFatTotal':'metric_'+key)}
+function metricTile(key){return metricElement(key)?.closest('.compositionMetric')}
+function metricSeries(history,key,end){
+ const first=add(parse(end),-29),out=[];
+ for(const [date,c] of history){const day=diff(parse(date),first);if(day>=0&&day<=29&&Number.isFinite(c[key]?.value))out.push({date,day,value:c[key].value,source:c[key].source})}
+ return out.sort((a,b)=>a.day-b.day);
+}
+function metricFormat(v,unit){return num(Math.round(v*10)/10)+(unit==='lb'?' lb':unit)}
+function metricBoundaries(key,m,date,context){
+ const r=routine.compositionRanges?.[key];
+ // When source colors are supplied without boundaries, avoid pretending that local bands are the source's.
+ if(['red','yellow','green'].includes(m?.color))return null;
+ if(r&&[r.rl,r.gl,r.gh,r.rh].some(Number.isFinite))return {cuts:[r.rl,r.gl,r.gh,r.rh].filter(Number.isFinite),basis:'Personal reference'};
+ const age=profileAgeRange(routine.profile?.birthDate,date);if(age&&age.low<20)return null;
+ const h=profileHeight(date),sex=routine.profile?.sex,confirmed=!!routine.exampleScaleRanges&&sex!=='female';
+ const scale=/^(FITINDEX|RENPHO)$/i.test(m?.source||'');
+ if(key==='bmi')return {cuts:[18.5,25,30],basis:'Adult BMI screening'};
+ if(key==='weightLb'){
+  const b=context?.bmi,paired=b&&Number.isFinite(b.time)&&Number.isFinite(m?.time)&&Math.abs(b.time-m.time)<=15*60000&&b.value>0&&m.value>0;
+  const factor=h>0?h*h/0.45359237:paired?m.value/b.value:null;
+  if(factor)return {cuts:[18.5,25,30].map(x=>x*factor),basis:'Height-adjusted BMI screening'};
+ }
+ if(key==='fatFreeLb'&&h>0&&['male','female'].includes(sex)){const low=sex==='female'?15:17;return {cuts:[low,low+1].map(x=>x*h*h/0.45359237),basis:'Height-adjusted low-mass screening'}}
+ if(key==='bodyFatPct')return {cuts:sex==='male'?[6,25]:sex==='female'?[14,32]:[6,14,25,32],basis:'Adult body-fat reference'};
+ if(!confirmed&&!(sex==='male'&&scale))return null;
+ const bands={subFat:[8.6,16.7],visceral:[11,15],waterPct:[50],skeletal:[49],protein:[16]};
+ if(confirmed){bands.muscleLb=[111.2];bands.boneLb=[5.6];if(scale)bands.bmr=[1644]}
+ return bands[key]?{cuts:bands[key],basis:'Scale-app reference'}:null;
+}
+function metricRangeModel(key,m,date,context){
+ if(!Number.isFinite(m?.value))return null;
+ const bounds=metricBoundaries(key,m,date,context);
+ if(!bounds)return null;
+ const cuts=[...new Set(bounds.cuts)].sort((a,b)=>a-b);if(!cuts.length)return null;
+ const span=cuts.length>1?cuts.at(-1)-cuts[0]:Math.max(Math.abs(cuts[0])*.25,1);
+ // Include the current reading and leave room on either side of the thresholds.
+ const min=Math.min(cuts[0]-span*.35,m.value-span*.1),max=Math.max(cuts.at(-1)+span*.35,m.value+span*.1);
+ if(!Number.isFinite(min)||!Number.isFinite(max)||max<=min)return null;
+ const pos=v=>Math.max(0,Math.min(100,(v-min)/(max-min)*100));
+ const stops=[min,...cuts,max];
+ const segments=stops.slice(0,-1).map((a,i)=>{const b=stops[i+1],v=(a+b)/2;return {left:pos(a),right:pos(b),level:compositionColor(key,{...m,value:v},date,context)}});
+ return {cuts,segments,marker:pos(m.value),basis:bounds.basis,positions:cuts.map(pos)};
+}
+function metricNode(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n}
+function metricSvg(tag,attrs){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));return e}
+function makeMetricChart(series,unit,end){
+ const wrap=metricNode('div','metric-chart');
+ if(!series.length){wrap.append(metricNode('p','muted metric-empty','No readings in the last 30 days.'));return wrap}
+ const W=320,H=132,L=52,R=12,T=13,B=106,values=series.map(p=>p.value);
+ const floor=Math.min(...values),ceil=Math.max(...values),pad=Math.max((ceil-floor)*.12,Math.abs(ceil)*.005,.1),lo=floor-pad,hi=ceil+pad;
+ const x=d=>L+d/29*(W-L-R),y=v=>B-(v-lo)/(hi-lo)*(B-T);
+ const svg=metricSvg('svg',{viewBox:'0 0 '+W+' '+H,role:'img','aria-label':'30-day chart, '+series.length+' recorded days; first '+metricFormat(values[0],unit)+', latest '+metricFormat(values.at(-1),unit)});
+ for(const v of [hi,(hi+lo)/2,lo]){svg.append(metricSvg('line',{x1:L,x2:W-R,y1:y(v),y2:y(v),stroke:'var(--line)','stroke-width':1}));const t=metricSvg('text',{x:L-5,y:y(v)+3,'text-anchor':'end',fill:'var(--muted)','font-size':10});t.textContent=num(Math.round(v*10)/10);svg.append(t)}
+ if(series.length>1)svg.append(metricSvg('polyline',{points:series.map(p=>x(p.day)+','+y(p.value)).join(' '),fill:'none',stroke:'var(--accent)','stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'}));
+ for(const p of series){const dot=metricSvg('circle',{cx:x(p.day),cy:y(p.value),r:2.6,fill:'var(--accent)'}),tip=metricSvg('title',{});tip.textContent=fmt(parse(p.date),{month:'short',day:'numeric'})+': '+metricFormat(p.value,unit);dot.append(tip);svg.append(dot)}
+ for(const [d,anchor] of [[0,'start'],[29,'end']]){const t=metricSvg('text',{x:x(d),y:126,'text-anchor':anchor,fill:'var(--muted)','font-size':10});t.textContent=fmt(add(parse(end),d-29),{month:'short',day:'numeric'});svg.append(t)}
+ wrap.append(svg);if(series.length===1)wrap.append(metricNode('small','muted','One reading in the last 30 days.'));return wrap;
+}
+function renderMetricPanel(){
+ let panel=$('metricTrendPanel');
+ if(!selectedMetric){panel?.remove();return}
+ const tile=metricTile(selectedMetric);
+ if(!tile||tile.hidden||!tile.parentElement){selectedMetric=null;panel?.remove();return}
+ const field=compositionFields().find(f=>f[0]===selectedMetric);if(!field)return;
+ const [key,label,unit]=field,hit=metricHistory.find(([d,c])=>Number.isFinite(c[key]?.value)),m=hit?.[1]?.[key];
+ if(!panel){panel=metricNode('div','metric-trend-panel');panel.id='metricTrendPanel';panel.setAttribute('role','region')}
+ const visible=[...tile.parentElement.children].filter(e=>e.classList.contains('compositionMetric')&&!e.hidden);
+ const idx=visible.indexOf(tile),last=visible[Math.min(visible.length-1,Math.floor(idx/3)*3+2)];
+ if(last.nextElementSibling!==panel)last.after(panel);
+ panel.style.setProperty('--metric-pointer',((idx%3+.5)*100/3)+'%');
+ panel.setAttribute('aria-label',label+' details');panel.replaceChildren();
+ const title=metricNode('div','row metric-panel-title');title.append(metricNode('strong','',label+' · 30 days'));const close=metricNode('button','metric-panel-close','×');close.type='button';close.setAttribute('aria-label','Close metric details');close.onclick=()=>{selectedMetric=null;updateMetricSelection();renderMetricPanel();tile.focus({preventScroll:true})};title.append(close);panel.append(title);
+ const series=metricSeries(metricHistory,key,today());panel.append(makeMetricChart(series,unit,today()));
+ const range=metricRangeModel(key,m,hit?.[0]||today(),hit?.[1]||{});
+ if(m){
+  const head=metricNode('div','row metric-range-title'),caption=metricNode('small','muted',range?'Reference range':'Latest reading'),v=metricNode('strong','',metricFormat(m.value,unit));v.dataset.level=compositionColor(key,m,hit[0],hit[1]);head.append(caption,v);panel.append(head);
+  if(range){
+   const line=metricNode('div','metric-range');line.setAttribute('role','img');line.setAttribute('aria-label',range.basis+'; reference boundaries '+range.cuts.map(x=>metricFormat(x,unit)).join(', '));
+   for(const seg of range.segments){const b=metricNode('span','metric-range-segment');b.style.left=seg.left+'%';b.style.width=(seg.right-seg.left)+'%';b.style.background=metricPaint[seg.level]||metricPaint.neutral;line.append(b)}
+   range.cuts.forEach((cut,i)=>{const tick=metricNode('span','metric-range-tick',metricFormat(cut,unit));tick.style.left=range.positions[i]+'%';line.append(tick)});
+   const marker=metricNode('span','metric-range-marker');marker.style.left=range.marker+'%';marker.style.borderColor=metricPaint[v.dataset.level]||metricPaint.neutral;line.append(marker);panel.append(line);
+  }else panel.append(metricNode('small','muted','Reference boundaries not available for this reading.'));
+ }else panel.append(metricNode('small','muted','No measurement available for a reference marker.'));
+}
+function updateMetricSelection(){
+ for(const [key] of compositionFields()){const tile=metricTile(key);if(!tile)continue;const on=key===selectedMetric;tile.classList.toggle('metric-selected',on);tile.setAttribute('aria-expanded',String(on));if(on)tile.setAttribute('aria-controls','metricTrendPanel');else tile.removeAttribute('aria-controls')}
+}
+function setupMetricPanels(){
+ for(const [key,label] of compositionFields()){
+  const tile=metricTile(key);if(!tile)continue;tile.tabIndex=0;tile.setAttribute('role','button');tile.setAttribute('aria-label',label+' trend and reference range');
+  const toggle=()=>{selectedMetric=selectedMetric===key?null:key;updateMetricSelection();renderMetricPanel()};
+  tile.onclick=toggle;tile.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle()}};
+ }
+ const more=$('compositionExtra')?.closest('details');if(more)more.addEventListener('toggle',()=>{if(!more.open&&selectedMetric&&more.contains(metricTile(selectedMetric))){selectedMetric=null;updateMetricSelection();renderMetricPanel()}});
+ updateMetricSelection();
+}
 function renderComposition(){
  const history=Object.entries(routine.days).filter(([date])=>date<=today()).sort((a,b)=>b[0].localeCompare(a[0])).map(([date,d])=>[date,compositionDay(date,d)]);
  for(const [key,label,unit] of compositionFields()){
@@ -336,6 +436,7 @@ function renderComposition(){
  const core=['weightLb','bodyFatPct','fatFreeLb','muscleLb','visceral'];const secondary=$('compositionExtra');if(secondary){for(const [key] of compositionFields()){const metric=$(key==='weightLb'?'weightTotal':key==='bodyFatPct'?'bodyFatTotal':'metric_'+key)?.closest('.compositionMetric');if(metric&&secondary.contains(metric))metric.hidden=!history.some(([date,c])=>Number.isFinite(c[key]?.value))&&!core.includes(key);}}const box=$('weightHistory');box.replaceChildren();let count=0;
  for(const [date,c] of history){const available=compositionFields().filter(([key])=>Number.isFinite(c[key]?.value));if(!available.length)continue;if(++count>30)break;const item=document.createElement('details'),summary=document.createElement('summary');summary.textContent=fmt(parse(date),{month:'short',day:'numeric',year:'numeric'});item.append(summary);for(const [key,label,unit] of available){const row=document.createElement('div');row.className='row';const name=document.createElement('small');name.textContent=label;const v=document.createElement('span');v.textContent=num(Math.round(c[key].value*10)/10)+(unit==='lb'?' lb':unit);v.dataset.level=compositionColor(key,c[key],date,c);row.append(name,v);item.append(row)}box.append(item)}
  if(!count)box.textContent='No synced measurements yet.';
+ metricHistory=history;updateMetricSelection();renderMetricPanel();
 }
 function setupComposition(){
  const ft=$('profileFeet'),inch=$('profileInches'),year=$('profileYear'),month=$('profileMonth'),day=$('profileDay'),sex=$('profileSex'),status=$('profileStatus');
@@ -404,7 +505,7 @@ function applyHealthResult(data){if(!data||typeof data!=='object')return;$('heal
 }
 if(healthBridge){healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){$('updateStatus').textContent=String(msg.status||'Update check complete.');$('checkUpdate').disabled=false;}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect once to read steps, weight and body fat.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';}
 $('healthConnect').onclick=()=>requestHealth('connect');$('healthRefresh').onclick=()=>requestHealth('refresh');
-setupComposition();renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
+setupComposition();setupMetricPanels();renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
 
 const shareUrl='https://jkharris27.github.io/Nutrition-App/';async function copyShareLink(){if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'copyLink'}));return}try{await navigator.clipboard.writeText(shareUrl);$('shareStatus').textContent='Link copied.'}catch(e){prompt('Copy this app link:',shareUrl)}}$('openShare').onclick=()=>{$('shareStatus').textContent='';$('shareDialog').showModal()};$('closeShare').onclick=()=>$('shareDialog').close();$('copyShare').onclick=copyShareLink;$('shareApp').onclick=async()=>{if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'shareLink'}));return}try{if(navigator.share){await navigator.share({title:'Fuel Forward',url:shareUrl});return}await copyShareLink()}catch(e){if(e.name!=='AbortError')await copyShareLink()}};
 $('restoreInput').onchange=async()=>{let file=$('restoreInput').files?.[0];if(!file)return;try{let b=JSON.parse(await file.text());if(b.version!==1||!b.workout?.logs||typeof b.workout.start!=='string'||!b.routine?.days||typeof b.routine.days!=='object'||Array.isArray(b.routine.days))throw Error('Invalid Fuel Forward backup');if(!confirm('Replace the records on this device with this backup? Export current records first if needed.'))return;localStorage.setItem(key,JSON.stringify(b.workout));localStorage.setItem(routineKey,JSON.stringify(b.routine));location.reload()}catch(e){$('restoreStatus').textContent='Could not restore this backup.'}finally{$('restoreInput').value=''}};

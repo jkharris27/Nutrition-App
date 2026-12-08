@@ -76,3 +76,10 @@ section[id]{scroll-margin-top:110px}main{padding-bottom:calc(24px + env(safe-are
 .fuel-next-info #fuelTarget{font-size:inherit;white-space:nowrap}
 .fuel-next-info #fuelTarget:empty{display:none}
 .fuel-countdown{flex:none;white-space:nowrap;font-size:clamp(16px,4.5vw,23px);font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums;text-align:right}
+
+/* Shared dashboard hierarchy and activity tracking grouped with exercise. */
+#fueling .dashboard-heading h2,#workout .dashboard-heading h2,#steps .dashboard-heading h2{font-size:22px;line-height:1.2;margin:0;font-weight:700}
+#fueling .dashboard-heading,#steps .dashboard-heading{margin-bottom:10px}
+#workout .dashboard-heading{margin-bottom:8px}
+.exercise-steps{margin-top:12px;padding-top:12px}
+.body-metrics-content{margin:0;padding:0}

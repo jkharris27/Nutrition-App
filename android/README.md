@@ -1,0 +1,20 @@
+# ThriveStride Android (first test build)
+
+Uses the same HTML, JavaScript and styles as the web app, packaged offline in a native Android WebView. Health Connect requests only read permissions for steps and weight. Daily step totals use Health Connect's aggregation, not a sum of overlapping device records. The latest available recent weight is stored by its measurement date. Refresh occurs when the app opens, resumes and every minute while visible, not in the background.
+
+## Build and test
+- Java 17, Android SDK 36, Gradle 8.11.1.
+- From the repository root run: `gradle -p android :app:assembleDebug`.
+- The GitHub Actions Android workflow also builds a test APK. Its artifact must successfully complete before downloading it.
+- The debug APK is for testing only. Build signing is not yet configured for stable upgrades or Play Store distribution. Export a backup before uninstalling or replacing a debug build.
+
+## Transfer your existing records
+1. In the browser app, Settings → About, updates & backups → Privacy and backups → Export all records.
+2. Install the built Android APK from a trusted source. Do not remove the browser app yet.
+3. In the installed app, use the same Settings area and Restore a backup. Confirm the transferred records before removing the original.
+4. In Samsung Health, enable sharing steps and weight with Health Connect. In ThriveStride, open Settings → Daily tracking & health sync → Connect Health Connect, and grant read access.
+5. Verify totals against Health Connect/Samsung Health. Exact synchronization depends on source permissions and when the source last wrote its data.
+
+No personal information is sent to GitHub or a server. The browser app and Android app have separate local storage. Backup files contain private records. The Android app has no network permission and uses packaged assets; updates require a new APK. The code is not yet verified on a physical device.
+
+See Android developer documentation: https://developer.android.com/health-and-fitness/health-connect/get-started

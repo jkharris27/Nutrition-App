@@ -433,9 +433,10 @@ function renderMetricPanel(){
  const [key,label,unit]=field,hit=metricHistory.find(([d,c])=>Number.isFinite(c[key]?.value)),m=hit?.[1]?.[key];
  if(!panel){panel=metricNode('div','metric-trend-panel');panel.id='metricTrendPanel';panel.setAttribute('role','region')}
  const visible=[...tile.parentElement.children].filter(e=>e.classList.contains('compositionMetric')&&!e.hidden);
- const idx=visible.indexOf(tile),last=visible[Math.min(visible.length-1,Math.floor(idx/3)*3+2)];
+ const cols=tile.parentElement.id==='compositionGrid'?4:3;
+ const idx=visible.indexOf(tile),last=visible[Math.min(visible.length-1,Math.floor(idx/cols)*cols+cols-1)];
  if(last.nextElementSibling!==panel)last.after(panel);
- panel.style.setProperty('--metric-pointer',((idx%3+.5)*100/3)+'%');
+ panel.style.setProperty('--metric-pointer',((idx%cols+.5)*100/cols)+'%');
  panel.setAttribute('aria-label',label+' details');panel.replaceChildren();
  const title=metricNode('div','row metric-panel-title');title.append(metricNode('strong','',label+' · 30 days'));const close=metricNode('button','metric-panel-close','×');close.type='button';close.setAttribute('aria-label','Close metric details');close.onclick=()=>{selectedMetric=null;updateMetricSelection();renderMetricPanel();tile.focus({preventScroll:true})};title.append(close);panel.append(title);
  const series=metricSeries(metricHistory,key,today());panel.append(makeMetricChart(series,unit,today()));

@@ -198,7 +198,7 @@ function stepPaceState(count,goal,dayPosition,available){
  return {dayPosition,state:behind?'yellow':'green',risk:behind?Math.max(0,Math.min(1,1-count/Math.max(1,expected))):0,over:false};
 }
 function renderStepMeter(d,day=today(),now=Date.now()){
- const available=d.stepSource==='Health Connect'&&Number.isFinite(d.steps),count=available?Math.max(0,d.steps):0,goal=routine.goal;
+ const available=['Health Connect','Manual'].includes(d.stepSource)&&Number.isFinite(d.steps),count=available?Math.max(0,d.steps):0,goal=routine.goal;
  const position=nutritionDayPosition(day,now,day),m=stepPaceState(count,goal,position,available);
  const visual=nutritionBarVisual(m),bar=$('stepBar'),marker=$('stepMarker');
  $('stepTotal').textContent=count.toLocaleString();$('stepGoalLabel').textContent='Goal: '+goal.toLocaleString();
@@ -360,7 +360,7 @@ function compositionDay(date,d){
  if(d.weightSource==='Health Connect')set('weightLb',d.weightLb,d.weightTime,'Health Connect');
  set('bodyFatPct',d.bodyFatPct,d.bodyFatTime,d.bodyFatSource||'Health Connect');
  let w=out.weightLb, fat=out.bodyFatPct, water=out.waterLb;
- const paired=(a,b)=>a&&b&&Math.abs(a.time-b.time)<=15*60000;
+ const paired=(a,b)=>a&&b&&(Math.abs(a.time-b.time)<=15*60000||(a.source==='Manual'&&b.source==='Manual'));
  const height=profileHeight(date);
  if(w&&height>0&&!out.bmi)set('bmi',w.value*0.45359237/(height*height),w.time,'Calculated');
  if(w&&height&&!out.bmr){const age=profileAge(routine.profile?.birthDate,date),ree=estimateRestingEnergy(w.value,height,age,routine.profile?.sex);if(ree!==null)set('bmr',ree,w.time,'Estimated resting energy (Mifflin–St Jeor)');}
@@ -539,7 +539,7 @@ function renderComposition(){
  renderProfile();
  const core=['weightLb','bodyFatPct','fatFreeLb','muscleLb','visceral'];const secondary=$('compositionExtra');if(secondary){for(const [key] of compositionFields()){const metric=$(key==='weightLb'?'weightTotal':key==='bodyFatPct'?'bodyFatTotal':'metric_'+key)?.closest('.compositionMetric');if(metric&&secondary.contains(metric))metric.hidden=!history.some(([date,c])=>Number.isFinite(c[key]?.value))&&!core.includes(key);}}const box=$('weightHistory');box.replaceChildren();let count=0;
  for(const [date,c] of history){const available=compositionFields().filter(([key])=>Number.isFinite(c[key]?.value));if(!available.length)continue;if(++count>30)break;const item=document.createElement('details'),summary=document.createElement('summary');summary.textContent=fmt(parse(date),{month:'short',day:'numeric',year:'numeric'});item.append(summary);for(const [key,label,unit] of available){const row=document.createElement('div');row.className='row';const name=document.createElement('small');name.textContent=label;const v=document.createElement('span');v.textContent=num(Math.round(c[key].value*10)/10)+(unit==='lb'?' lb':unit);v.dataset.level=compositionColor(key,c[key],date,c);row.append(name,v);item.append(row)}box.append(item)}
- if(!count)box.textContent='No synced measurements yet.';
+ if(!count)box.textContent='No measurements yet.';
  metricHistory=history;updateMetricSelection();renderMetricPanel();
 }
 function setupComposition(){
@@ -639,6 +639,56 @@ $('suggestionCopy').onclick=async()=>{
 function applySuggestionResult(msg){suggestionStatus(msg.copied?'Pending suggestions copied.':'Select and copy the pending suggestions.')}
 renderSuggestions();
 
+const manualHealthFields=[["steps","Steps",0,200000,1],["weightLb","Weight (lb)",1,1500,0.1],["bodyFatPct","Body fat (%)",0,100,0.1],["fatFreeLb","Fat-free body weight (lb)",0,1500,0.1],["subFat","Subcutaneous fat (%)",0,100,0.1],["visceral","Visceral fat score",0,1000,0.1],["waterPct","Body water (%)",0,100,0.1],["skeletal","Skeletal muscle (%)",0,100,0.1],["muscleLb","Muscle mass (lb)",0,1500,0.1],["boneLb","Bone mass (lb)",0,200,0.1],["protein","Protein (%)",0,100,0.1],["bmr","BMR (kcal/day)",1,15000,1],["metAge","Metabolic age",1,150,1]];
+function manualHealthMessage(text){const el=$('manualHealthStatus');el.textContent=text;el.hidden=!text}
+function validManualDate(date,limit=today()){return /^\d{4}-\d{2}-\d{2}$/.test(date)&&date<=limit&&date>='1900-01-01'&&iso(parse(date))===date}
+function readManualValues(values){
+ const out={};
+ for(const [key,label,min,max,step] of manualHealthFields){
+  const raw=values[key];if(raw==null||String(raw).trim()==='')continue;
+  const value=Number(raw);
+  if(!Number.isFinite(value)||value<min||value>max||(step===1&&!Number.isInteger(value)))throw Error('Check '+label+'.');
+  out[key]=value;
+ }
+ if(!Object.keys(out).length)throw Error('Enter at least one measurement.');
+ return out;
+}
+function setupManualHealth(){
+ const form=$('manualHealthForm'),date=$('manualHealthDate');
+ function load(){
+  date.max=today();if(!validManualDate(date.value))date.value=today();
+  const d=routine.days[date.value]||{};
+  for(const [key] of manualHealthFields){
+   const el=$('manual_'+key);
+   if(key==='steps')el.value=d.stepSource==='Manual'&&Number.isFinite(d.steps)?d.steps:'';
+   else {const v=d.composition?.[key];el.value=v?.source==='Manual'&&Number.isFinite(v.value)?v.value:''}
+  }
+  manualHealthMessage('');
+ }
+ date.value=today();load();date.onchange=load;
+ $('manualHealth').addEventListener('toggle',()=>{if($('manualHealth').open){date.max=today()}});
+ form.onsubmit=e=>{
+  e.preventDefault();
+  if(!form.reportValidity()||!validManualDate(date.value)){manualHealthMessage('Choose a valid date through today.');return}
+  let values;try{values=readManualValues(Object.fromEntries(manualHealthFields.map(([key])=>[key,$('manual_'+key).value])))}catch(err){manualHealthMessage(err.message);return}
+  const d=foodDay(date.value),time=date.value===today()?Date.now():parse(date.value).getTime();
+  let saved=0,skippedSteps=false;
+  for(const [key,value] of Object.entries(values)){
+   if(key==='steps'){
+    if(d.stepSource==='Health Connect'){skippedSteps=true;continue}
+    d.steps=value;d.stepSource='Manual';saved++;
+   }else{
+    // Explicit manual corrections update the same day's own readings; other dates are untouched.
+    d.composition=d.composition||{};
+    d.composition[key]={value,time,source:'Manual'};
+    saved++;
+   }
+  }
+  routineSave();renderRoutine();
+  manualHealthMessage((saved?'Measurements saved.':'No changes saved.')+(skippedSteps?' Steps already sync from Health Connect.':''));
+ };
+}
+
 const healthBridge=window.ThriveHealth;
 function requestHealth(action){if(!healthBridge){$('healthStatus').textContent='Install the native Android app to sync steps, weight and body fat.';return}try{healthBridge.postMessage(JSON.stringify({action}))}catch(e){$('healthStatus').textContent='Health Connect is unavailable.';renderDashboardHealthStatus({connected:false,status:'Health Connect is unavailable.'})}}
 // Keep routine sync diagnostics in Settings, not on the main dashboard.
@@ -666,9 +716,9 @@ function applyHealthResult(data){if(!data||typeof data!=='object')return;$('heal
  routineSave();renderRoutine();
  }
 }
-if(healthBridge){healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){$('updateStatus').textContent=String(msg.status||'Update check complete.');$('checkUpdate').disabled=false;}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){applySuggestionResult(msg)}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect once to read steps, weight and body fat.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}
+if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){$('updateStatus').textContent=String(msg.status||'Update check complete.');$('checkUpdate').disabled=false;}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){applySuggestionResult(msg)}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect once to read steps, weight and body fat.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
 $('healthConnect').onclick=()=>requestHealth('connect');$('healthRefresh').onclick=()=>requestHealth('refresh');
-setupComposition();setupMetricPanels();if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
+setupComposition();setupMetricPanels();setupManualHealth();if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
 
 const shareUrl='https://jkharris27.github.io/Nutrition-App/install.html';async function copyShareLink(){if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'copyLink'}));return}try{await navigator.clipboard.writeText(shareUrl);$('shareStatus').textContent='Link copied.'}catch(e){prompt('Copy this app link:',shareUrl)}}$('openShare').onclick=()=>{$('shareStatus').textContent='';$('shareDialog').showModal()};$('closeShare').onclick=()=>$('shareDialog').close();$('copyShare').onclick=copyShareLink;$('shareApp').onclick=async()=>{if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'shareLink'}));return}try{if(navigator.share){await navigator.share({title:'Fuel Forward',url:shareUrl});return}await copyShareLink()}catch(e){if(e.name!=='AbortError')await copyShareLink()}};
 $('restoreInput').onchange=async()=>{let file=$('restoreInput').files?.[0];if(!file)return;try{let b=JSON.parse(await file.text());if(b.version!==1||!b.workout?.logs||typeof b.workout.start!=='string'||!b.routine?.days||typeof b.routine.days!=='object'||Array.isArray(b.routine.days))throw Error('Invalid Fuel Forward backup');if(!confirm('Replace the records on this device with this backup? Export current records first if needed.'))return;localStorage.setItem(key,JSON.stringify(b.workout));localStorage.setItem(routineKey,JSON.stringify(b.routine));if(b.suggestions){const restored=normalizeSuggestions(b.suggestions);const merged={draft:suggestionSaved.draft||restored.draft,items:[...new Map([...restored.items,...suggestionSaved.items].map(x=>[x.id,x])).values()]};persistSuggestions(merged)}location.reload()}catch(e){$('restoreStatus').textContent='Could not restore this backup.'}finally{$('restoreInput').value=''}};
@@ -703,3 +753,16 @@ if($('settingsOpen')){
 $('checkUpdate').onclick=async()=>{if(window.ThriveHealth){$('updateStatus').textContent='Checking for interface updates…';$('checkUpdate').disabled=true;try{window.ThriveHealth.postMessage(JSON.stringify({action:'checkUpdate'}));setTimeout(()=>{if($('checkUpdate').disabled){$('checkUpdate').disabled=false;$('updateStatus').textContent='No update response. Older Android versions require a new APK.'}},15000)}catch(e){$('checkUpdate').disabled=false;$('updateStatus').textContent='Update check unavailable.'}return}try{let reg=await navigator.serviceWorker.getRegistration();if(reg)await reg.update();$('updateStatus').textContent='Update check complete. Reload for the latest available build.'}catch(e){$('updateStatus').textContent='Update unavailable while offline.'}};
 if(!window.ThriveHealth&&'serviceWorker'in navigator&&location.protocol.startsWith('http')&&location.hostname!=='appassets.androidplatform.net')navigator.serviceWorker.register('./sw.js').catch(()=>{});
 let previousWorkoutDate=today();setInterval(()=>{if(today()!==previousWorkoutDate){previousWorkoutDate=today();closeTimer();workoutExpanded=false;calendarExpanded=false;selected=todayIndex();render()}},15000);
+
+if(!window.ThriveHealth){
+ const button=$('installWebHere'),status=$('installWebStatus');
+ const ios=/iPad|iPhone|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ const standalone=()=>navigator.standalone===true||window.matchMedia('(display-mode: standalone)').matches;
+ let promptEvent=null;
+ function hint(){status.hidden=false;status.textContent=ios?'In Safari, tap Share, then Add to Home Screen. If you opened a link inside another app, open it in Safari first.':'In your browser menu, choose Install app or Add to Home screen. If necessary, open this page in Chrome.';}
+ function refreshInstall(){button.hidden=standalone();if(standalone())status.hidden=true}
+ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();promptEvent=e;refreshInstall()});
+ window.addEventListener('appinstalled',()=>{promptEvent=null;refreshInstall()});
+ button.onclick=async()=>{if(!promptEvent){hint();return}const event=promptEvent;promptEvent=null;try{await event.prompt();const choice=await event.userChoice;if(choice.outcome!=='accepted')hint()}catch(e){hint()}refreshInstall()};
+ refreshInstall();
+}

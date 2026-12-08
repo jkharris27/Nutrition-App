@@ -126,3 +126,9 @@ main>#steps.card{margin-bottom:8px}
 .suggestion-body{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 8px}
 #suggestionCopy[hidden],#suggestionReviewed[hidden]{display:none!important}
 #suggestionCopyText{width:100%;font:inherit;color:inherit;background:#26363a;border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:8px}
+
+.manual-health-form{display:grid;gap:10px;margin-top:12px}
+.manual-health-form input{width:100%;margin-top:4px;min-width:0}
+.manual-health-form .form{margin-top:4px}
+#manualHealthStatus[hidden],#healthConnect[hidden],#installWebHere[hidden],#installWebStatus[hidden]{display:none!important}
+.share-platform-note{font-size:13px;text-align:center}

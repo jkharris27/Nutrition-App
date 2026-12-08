@@ -9,6 +9,7 @@ on:
       - 'app.js'
       - 'styles.css'
       - 'manifest.webmanifest'
+      - 'native-web.json'
       - 'icon-*.png'
       - 'share-qr.svg'
       - 'sw.js'
@@ -39,7 +40,7 @@ jobs:
         shell: bash
         run: |
           python3 - <<'PY'
-          import pathlib, re
+          import json, pathlib, re
           html = pathlib.Path("index.html").read_text()
           match = re.search(r'styles\.css\?v=(\d+)\.(\d+)\.(\d+)', html)
           if not match:
@@ -48,6 +49,9 @@ jobs:
           code = major * 1000000 + minor * 1000 + patch
           if not (0 <= minor < 1000 and 0 <= patch < 1000 and 0 < code <= 2100000000):
               raise SystemExit("Invalid Android version")
+          manifest = json.loads(pathlib.Path("native-web.json").read_text())
+          if manifest.get("schema") != 1 or manifest.get("webVersion") != code:
+              raise SystemExit(f"Update manifest webVersion must equal {code}")
           gradle = pathlib.Path("android/app/build.gradle.kts")
           src = gradle.read_text()
           src, n1 = re.subn(r'versionCode\s*=\s*\d+', f'versionCode = {code}', src)

@@ -255,29 +255,57 @@ function compositionDay(date,d){
  if(paired(w,water)&&w.value>0&&!out.waterPct&&water.value<=w.value)set('waterPct',100*water.value/w.value,Math.max(w.time,water.time),'Calculated');
  return out;
 }
-function compositionColor(key,m){
- if(!Number.isFinite(m?.value))return 'neutral';
- // A classification supplied with this reading by its source is authoritative.
- if(['red','yellow','green'].includes(m.color))return m.color;
- // When the source supplies only a number, use explicitly saved personal ranges.
- const r=routine.compositionRanges?.[key],v=m.value;
- if(!r)return 'neutral';
- if((Number.isFinite(r.rl)&&v<r.rl)||(Number.isFinite(r.rh)&&v>r.rh))return 'red';
- if((Number.isFinite(r.gl)&&v<r.gl)||(Number.isFinite(r.gh)&&v>r.gh))return 'yellow';
- if(Number.isFinite(r.gl)||Number.isFinite(r.gh))return 'green';
- return 'neutral';
+// Reference colors are screening / scale-app comparisons, not diagnoses.
+// Example profile cutoffs are opt-in, not generalized to every user.
+function exampleScaleColor(key,v,source){
+ switch(key){
+  case 'bodyFatPct':return v<6?'yellow':v<25?'green':'red';
+  case 'subFat':return v>=8.6&&v<=16.7?'green':'yellow';
+  case 'visceral':return v<11?'green':v<15?'yellow':'red';
+  case 'waterPct':return v>=50?'green':'yellow';
+  case 'skeletal':return v>=49?'green':'yellow';
+  case 'muscleLb':return v>=111.2?'green':'yellow';
+  case 'boneLb':return v>=5.6?'green':'yellow';
+  case 'protein':return v>=16?'green':'yellow';
+  case 'bmr':return source==='Estimated resting energy (Mifflin–St Jeor)'?'neutral':v>=1644?'green':'yellow';
+  default:return 'neutral';
+ }
 }
+function compositionClassification(key,m,date=today()){
+ if(!Number.isFinite(m?.value))return {level:'neutral',basis:''};
+ const v=m.value;
+ if(['red','yellow','green'].includes(m.color))return {level:m.color,basis:'Source classification'};
+ const r=routine.compositionRanges?.[key];
+ if(r){
+  if((Number.isFinite(r.rl)&&v<r.rl)||(Number.isFinite(r.rh)&&v>r.rh))return {level:'red',basis:'Personal reference range'};
+  if((Number.isFinite(r.gl)&&v<r.gl)||(Number.isFinite(r.gh)&&v>r.gh))return {level:'yellow',basis:'Personal reference range'};
+  if(Number.isFinite(r.gl)||Number.isFinite(r.gh))return {level:'green',basis:'Personal reference range'};
+ }
+ const age=profileAge(routine.profile?.birthDate,date);
+ const adult=age!==null?age>=20:!!routine.exampleScaleRanges;
+ if(!adult)return {level:'neutral',basis:''};
+ if(key==='weightLb'||key==='bmi'){
+  const h=profileHeight(date),bmi=key==='bmi'?v:h>0?v*0.45359237/(h*h):null;
+  if(Number.isFinite(bmi)&&bmi>0)return {level:bmi>=30?'red':bmi>=25||bmi<18.5?'yellow':'green',basis:'Adult BMI screening'};
+ }
+ if(routine.exampleScaleRanges){
+  const level=exampleScaleColor(key,v,m.source);
+  if(level!=='neutral')return {level,basis:'Example scale-app reference'};
+ }
+ return {level:'neutral',basis:''};
+}
+function compositionColor(key,m,date=today()){return compositionClassification(key,m,date).level}
 function renderComposition(){
  const history=Object.entries(routine.days).filter(([date])=>date<=today()).sort((a,b)=>b[0].localeCompare(a[0])).map(([date,d])=>[date,compositionDay(date,d)]);
  for(const [key,label,unit] of compositionFields()){
   const hit=history.find(([date,c])=>Number.isFinite(c[key]?.value)), m=hit?.[1]?.[key], el=$(key==='weightLb'?'weightTotal':key==='bodyFatPct'?'bodyFatTotal':'metric_'+key);
-  el.textContent=m?num(Math.round(m.value*10)/10)+(unit==='lb'?' lb':unit):'—';el.dataset.level=compositionColor(key,m);
+  el.textContent=m?num(Math.round(m.value*10)/10)+(unit==='lb'?' lb':unit):'—';const classification=compositionClassification(key,m,hit?.[0]||today());el.dataset.level=classification.level;
   if(key==='bmr'&&$('bmrLabel'))$('bmrLabel').textContent=m?.source==='Estimated resting energy (Mifflin–St Jeor)'?'Estimated resting energy':'BMR';
-  el.title=m?fmt(parse(hit[0]),{month:'short',day:'numeric'})+' · '+m.source+(el.dataset.level==='neutral'?' · No source classification or personal range':''):'Not available';
+  el.title=m?fmt(parse(hit[0]),{month:'short',day:'numeric'})+' · '+m.source+(classification.basis?' · '+classification.basis:' · No applicable reference range'):'Not available';
  }
  renderProfile();
  const core=['weightLb','bodyFatPct','fatFreeLb','muscleLb','visceral'];const secondary=$('compositionExtra');if(secondary){for(const [key] of compositionFields()){const metric=$(key==='weightLb'?'weightTotal':key==='bodyFatPct'?'bodyFatTotal':'metric_'+key)?.closest('.compositionMetric');if(metric&&secondary.contains(metric))metric.hidden=!history.some(([date,c])=>Number.isFinite(c[key]?.value))&&!core.includes(key);}}const box=$('weightHistory');box.replaceChildren();let count=0;
- for(const [date,c] of history){const available=compositionFields().filter(([key])=>Number.isFinite(c[key]?.value));if(!available.length)continue;if(++count>30)break;const item=document.createElement('details'),summary=document.createElement('summary');summary.textContent=fmt(parse(date),{month:'short',day:'numeric',year:'numeric'});item.append(summary);for(const [key,label,unit] of available){const row=document.createElement('div');row.className='row';const name=document.createElement('small');name.textContent=label;const v=document.createElement('span');v.textContent=num(Math.round(c[key].value*10)/10)+(unit==='lb'?' lb':unit);v.dataset.level=compositionColor(key,c[key]);row.append(name,v);item.append(row)}box.append(item)}
+ for(const [date,c] of history){const available=compositionFields().filter(([key])=>Number.isFinite(c[key]?.value));if(!available.length)continue;if(++count>30)break;const item=document.createElement('details'),summary=document.createElement('summary');summary.textContent=fmt(parse(date),{month:'short',day:'numeric',year:'numeric'});item.append(summary);for(const [key,label,unit] of available){const row=document.createElement('div');row.className='row';const name=document.createElement('small');name.textContent=label;const v=document.createElement('span');v.textContent=num(Math.round(c[key].value*10)/10)+(unit==='lb'?' lb':unit);v.dataset.level=compositionColor(key,c[key],date);row.append(name,v);item.append(row)}box.append(item)}
  if(!count)box.textContent='No synced measurements yet.';
 }
 function setupComposition(){
@@ -292,6 +320,7 @@ function setupComposition(){
   routineSave();renderRoutine();status.textContent='Profile saved on this device.';
  };
  renderProfile();
+ const preset=$('exampleScaleRanges');preset.checked=!!routine.exampleScaleRanges;preset.onchange=()=>{routine.exampleScaleRanges=preset.checked;routineSave();renderRoutine();};
  const ids={rl:'referenceRedLow',gl:'referenceGreenLow',gh:'referenceGreenHigh',rh:'referenceRedHigh'};
  function load(){const r=routine.compositionRanges?.[$('referenceMetric').value]||{};for(const [k,id] of Object.entries(ids))$(id).value=Number.isFinite(r[k])?r[k]:'';$('referenceStatus').textContent=''}
  $('referenceMetric').onchange=load;load();

@@ -1,4 +1,4 @@
-# Fuel Forward · v1.0.34
+# Fuel Forward · v1.0.35
 
 Your Metabolic Health Companion. Independent, unofficial lifestyle companion. Deploy using Settings → Pages → Deploy from a branch → main → / (root).
 
@@ -37,3 +37,5 @@ Version 1.0.32 — Tap any visible body-composition metric to expand one inline 
 Version 1.0.33 — Two independent checkboxes per exercise. A daily challenge is complete if every exercise is checked in either session, including mixed sessions. Each exercise checked in both sessions earns one fifth of a bright-green inner calendar perimeter once the daily challenge is complete; all five brighten the tile and complete the perimeter. Today's outer outline, rest and extension colors, and once-daily adaptive progression are preserved. Existing first-session logs remain valid. Complete workout fills only exercises not checked in either session; CSV retains aggregate completion columns and adds both session columns. Bonus workouts are optional, not required for progression.
 
 Version 1.0.34 — Check for updates is a prominent top-level button immediately below the Settings header. Browser Back dismisses Settings and returns to the dashboard using a history entry; the Close button and dialog cancellation remove that entry. Android native wrapper 1.0.20 adds an explicit system-back callback that dismisses Settings instead of closing the activity; outside Settings the normal Android Back behavior remains. Web assets remain compatible with native version 19; the native gesture fix requires a newly built and installed compatible APK. Saved data and app package identity remain unchanged.
+
+Version 1.0.35 — Replace the generic PWA and browser icons with the selected custom Fuel Forward artwork: a stylized F, upward arrow and red-to-green progress ring. The supplied original image is resized to 192 and 512 pixels without changing its design. Android native 1.0.21 includes the matching launcher icon and Fuel Forward label plus the previous Settings Back correction. Web interface remains compatible with native 19 and later; launcher icon changes require the new APK. No changes to package ID, permissions or saved data.

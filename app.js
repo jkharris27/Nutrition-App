@@ -92,16 +92,29 @@ const num=n=>String(Math.round(n*100)/100);
 function extraMessages(d){let t=extraStats(d),over=[],hit=[];for(let k of ['snack','condiment','carb']){let limit=routine.extraLimits[k];if(limit==null)continue;let name=k==='carb'?'Extra carbs':k==='snack'?'Snack servings':'Condiment servings';if(t[k]>limit+1e-8)over.push(name+' over by '+num(t[k]-limit)+(k==='carb'?' g':''));else if(t[k]>=limit-1e-8)hit.push(name+' limit reached')}return {over,hit}}
 // Estimate future eating opportunities at the normal 2.5-hour interval, through the last preferred meal time.
 function projectMealPace(logs,day,now){
- const recorded=logs.filter(x=>Number.isFinite(x.time)&&x.time<=now);
+ const recorded=logs.filter(x=>Number.isFinite(x.time)&&x.time<=now).sort((a,b)=>a.time-b.time);
  const consumed=recorded.reduce((sum,x)=>sum+(x.quantity??1),0);
- if(!recorded.length)return {consumed,future:0,total:consumed,excess:0};
- const last=Math.max(...recorded.map(x=>x.time));
  const end=dayTime(day,preferred.at(-1));
- const interval=150*60000;
+ const nominal=150*60000;
+ if(!recorded.length)return {consumed,future:0,total:consumed,excess:0,intervalMinutes:150};
+ // Use the typical observed gap, bounded by the normal 2–3 hour range.
+ // A single early meal is not enough to establish a faster pattern.
+ const gaps=recorded.slice(1).map((x,i)=>x.time-recorded[i].time).sort((a,b)=>a-b);
+ const mid=Math.floor(gaps.length/2);
+ const typical=gaps.length?(gaps.length%2?gaps[mid]:(gaps[mid-1]+gaps[mid])/2):nominal;
+ const interval=Math.max(120*60000,Math.min(180*60000,typical));
+ const last=recorded.at(-1).time;
  const next=Math.max(now,last+interval);
  const future=next<=end?1+Math.floor((end-next)/interval):0;
  const total=consumed+future;
- return {consumed,future,total,excess:Math.max(0,total-6)};
+ // Compare with the usual daily schedule as well as projected opportunities.
+ // A faster morning pace should be visible before any actual allowance is exceeded.
+ const expected=preferred.filter(m=>dayTime(day,m)<=now).length;
+ const ahead=recorded.length>=2&&now<=end&&future>0?Math.max(0,consumed-expected):0;
+ const excess=Math.max(0,total-6,ahead);
+ // Do not label a lone, early standard portion as an established overage trend.
+ const warning=recorded.length>=2||consumed>1?excess:0;
+ return {consumed,future,total,excess:warning,ahead,expected,intervalMinutes:Math.round(interval/60000)};
 }
 function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now()){
  const c=mealCounts(d.fuel),t=extraStats(d),portion=d.fuel.reduce((n,x)=>n+Math.max(0,(x.quantity??1)-1),0);
@@ -140,7 +153,7 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  if(c.lean>1)reasons.push((c.lean-1)+' extra Lean & Green meal(s)');
  if(portion>0)reasons.push(num(portion)+' additional meal portion(s)');
  reasons.push(...extraMessages(d).over);
- if(trending&&pace?.excess>0)reasons.push('Timing forecast: '+num(pace.consumed)+' meal portions logged, plus about '+pace.future+' more eating opportunities at 2½-hour intervals through the usual final meal time. That projects '+num(pace.total)+' portions versus 6 planned. This is a pace warning, not a recommendation to skip planned meals.');
+ if(trending&&pace?.excess>0)reasons.push('Timing forecast: '+num(pace.consumed)+' meal portions logged'+(pace.ahead>0?' ('+num(pace.ahead)+' ahead of the usual schedule)':'')+'. At your observed pace (about '+pace.intervalMinutes+' minutes between meals, bounded to 2–3 hours), there are about '+pace.future+' more eating opportunities through the usual final meal time, projecting '+num(pace.total)+' portions versus 6 planned. This is a pace warning, not a recommendation to skip planned meals.');
  if(trending&&trends.length){const names={snack:'snack servings',condiment:'condiment servings',carb:'extra carbs'};reasons.push('Early caution: '+trends.map(k=>names[k]+' ('+Math.round(ratio(k)*100)+'% of daily allowance used)').join(', ')+' could exceed the daily allowance if the current pace continues. Keep your remaining planned fuelings and Lean & Green; stay within remaining extra allowances. This is an estimate, not a measured calorie or carb total.');}
  if(incomplete)reasons.push('Extra-food data or allowances incomplete; exact intake cannot be assessed.');
  if(!keys.length)reasons.push('Set your program extra limits in food settings.');

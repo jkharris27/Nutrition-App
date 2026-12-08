@@ -10,3 +10,11 @@ nav.navlinks{flex-wrap:wrap;position:sticky;top:0;z-index:2;background:var(--bg)
 .waterButtons{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}.waterButtons button{min-width:0;min-height:44px;padding:5px 2px;font-size:14px;font-weight:650;white-space:nowrap}#dailyHealthStatus{font-size:13px;margin:6px 0 14px}
 
 .compositionGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:10px 0}.compositionMetric{text-align:center;border-bottom:1px solid var(--line);padding:12px 3px;display:flex;flex-direction:column;gap:4px;min-width:0}.compositionMetric strong{font-size:clamp(16px,4.5vw,23px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.compositionMetric small{font-size:11px;overflow-wrap:anywhere}.compositionMetric .metricMeta{font-size:10px;color:var(--muted)}[data-level=green]{color:#85dd91}[data-level=yellow]{color:#f3cf59}[data-level=red]{color:#ff8585}[data-level=neutral]{color:var(--muted)}
+
+/* Calendar-first workout navigation; today remains outlined even when collapsed. */
+.workout-calendar{border-top:0;margin-top:8px;padding-top:0}
+#workoutDay{border-top:1px solid var(--line);margin-top:16px;padding-top:16px}
+.day.active{outline:none;box-shadow:inset 0 0 0 2px currentColor}
+.day.today{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+.day.rest{background:#9a7355;border-color:#9a7355;color:#fff}
+.compositionMetric[hidden]{display:none!important}

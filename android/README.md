@@ -18,3 +18,5 @@ Uses the same HTML, JavaScript and styles as the web app, packaged offline in a 
 No personal information is sent to GitHub or a server. The browser app and Android app have separate local storage. Backup files contain private records. The Android app has no network permission and uses packaged assets; updates require a new APK. The code is not yet verified on a physical device.
 
 See Android developer documentation: https://developer.android.com/health-and-fitness/health-connect/get-started
+
+Version 1.0.18 adds all 13 body composition fields, optional Health Connect reads for height, lean mass, body water mass, bone mass and BMR, calculated BMI and paired fat-free/body water estimates, local CSV import for recognized scale columns, and customizable reference colors. Missing measurements remain unavailable; vendor thresholds are not assumed. CSV formats vary and must be tested against real exports. No personal data is committed.

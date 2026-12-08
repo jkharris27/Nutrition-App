@@ -19,6 +19,11 @@ import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.records.BodyFatRecord
+import androidx.health.connect.client.records.HeightRecord
+import androidx.health.connect.client.records.LeanBodyMassRecord
+import androidx.health.connect.client.records.BodyWaterMassRecord
+import androidx.health.connect.client.records.BoneMassRecord
+import androidx.health.connect.client.records.BasalMetabolicRateRecord
 import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -43,7 +48,12 @@ class MainActivity : ComponentActivity() {
     private val stepsPermission = HealthPermission.getReadPermission(StepsRecord::class)
     private val weightPermission = HealthPermission.getReadPermission(WeightRecord::class)
     private val fatPermission = HealthPermission.getReadPermission(BodyFatRecord::class)
-    private val permissions = setOf(stepsPermission, weightPermission, fatPermission)
+    private val permissions = setOf(stepsPermission, weightPermission, fatPermission,
+        HealthPermission.getReadPermission(HeightRecord::class),
+        HealthPermission.getReadPermission(LeanBodyMassRecord::class),
+        HealthPermission.getReadPermission(BodyWaterMassRecord::class),
+        HealthPermission.getReadPermission(BoneMassRecord::class),
+        HealthPermission.getReadPermission(BasalMetabolicRateRecord::class))
     private var reply: JavaScriptReplyProxy? = null
     private var syncing = false
     private lateinit var web: WebView
@@ -109,7 +119,7 @@ class MainActivity : ComponentActivity() {
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = callback
-                chooseFile.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                chooseFile.launch(arrayOf("application/json", "text/plain", "text/csv", "application/csv", "application/octet-stream"))
                 return true
             }
         }
@@ -221,6 +231,98 @@ class MainActivity : ComponentActivity() {
                         notes.add(if (fats.length() > 0) "Body fat history synced" else "No recent body fat available")
                     } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("Body fat could not sync") }
                 }
+                val composition = JSONArray()
+                if (HealthPermission.getReadPermission(HeightRecord::class) in granted) {
+                    try {
+                        var token: String? = null
+                        do {
+                            val response = client.readRecords(ReadRecordsRequest(
+                                recordType = HeightRecord::class,
+                                timeRangeFilter = TimeRangeFilter.between(historyStart, now),
+                                ascendingOrder = false, pageSize = 1000, pageToken = token
+                            ))
+                            response.records.forEach { item ->
+                                composition.put(JSONObject().put("key", "heightM").put("value", item.height.inMeters)
+                                    .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
+                                    .put("time", item.time.toEpochMilli()))
+                            }
+                            token = response.pageToken
+                        } while (token != null)
+                    } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("heightM could not sync") }
+                }
+                if (HealthPermission.getReadPermission(LeanBodyMassRecord::class) in granted) {
+                    try {
+                        var token: String? = null
+                        do {
+                            val response = client.readRecords(ReadRecordsRequest(
+                                recordType = LeanBodyMassRecord::class,
+                                timeRangeFilter = TimeRangeFilter.between(historyStart, now),
+                                ascendingOrder = false, pageSize = 1000, pageToken = token
+                            ))
+                            response.records.forEach { item ->
+                                composition.put(JSONObject().put("key", "fatFreeLb").put("value", item.mass.inKilograms * 2.20462262185)
+                                    .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
+                                    .put("time", item.time.toEpochMilli()))
+                            }
+                            token = response.pageToken
+                        } while (token != null)
+                    } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("fatFreeLb could not sync") }
+                }
+                if (HealthPermission.getReadPermission(BodyWaterMassRecord::class) in granted) {
+                    try {
+                        var token: String? = null
+                        do {
+                            val response = client.readRecords(ReadRecordsRequest(
+                                recordType = BodyWaterMassRecord::class,
+                                timeRangeFilter = TimeRangeFilter.between(historyStart, now),
+                                ascendingOrder = false, pageSize = 1000, pageToken = token
+                            ))
+                            response.records.forEach { item ->
+                                composition.put(JSONObject().put("key", "waterLb").put("value", item.mass.inKilograms * 2.20462262185)
+                                    .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
+                                    .put("time", item.time.toEpochMilli()))
+                            }
+                            token = response.pageToken
+                        } while (token != null)
+                    } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("waterLb could not sync") }
+                }
+                if (HealthPermission.getReadPermission(BoneMassRecord::class) in granted) {
+                    try {
+                        var token: String? = null
+                        do {
+                            val response = client.readRecords(ReadRecordsRequest(
+                                recordType = BoneMassRecord::class,
+                                timeRangeFilter = TimeRangeFilter.between(historyStart, now),
+                                ascendingOrder = false, pageSize = 1000, pageToken = token
+                            ))
+                            response.records.forEach { item ->
+                                composition.put(JSONObject().put("key", "boneLb").put("value", item.mass.inKilograms * 2.20462262185)
+                                    .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
+                                    .put("time", item.time.toEpochMilli()))
+                            }
+                            token = response.pageToken
+                        } while (token != null)
+                    } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("boneLb could not sync") }
+                }
+                if (HealthPermission.getReadPermission(BasalMetabolicRateRecord::class) in granted) {
+                    try {
+                        var token: String? = null
+                        do {
+                            val response = client.readRecords(ReadRecordsRequest(
+                                recordType = BasalMetabolicRateRecord::class,
+                                timeRangeFilter = TimeRangeFilter.between(historyStart, now),
+                                ascendingOrder = false, pageSize = 1000, pageToken = token
+                            ))
+                            response.records.forEach { item ->
+                                composition.put(JSONObject().put("key", "bmr").put("value", item.basalMetabolicRate.inKilocaloriesPerDay)
+                                    .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
+                                    .put("time", item.time.toEpochMilli()))
+                            }
+                            token = response.pageToken
+                        } while (token != null)
+                    } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("bmr could not sync") }
+                }
+                result.put("composition", composition)
                 if (missing.isNotEmpty()) notes.add("Tap Connect to grant missing permissions")
                 send(result.put("status", notes.joinToString(" · ")))
             } catch (e: CancellationException) {

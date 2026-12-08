@@ -18,6 +18,7 @@ import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.records.BodyFatRecord
 import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -31,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONArray
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -40,7 +42,8 @@ class MainActivity : ComponentActivity() {
     private val appLink = "https://jkharris27.github.io/Nutrition-App/"
     private val stepsPermission = HealthPermission.getReadPermission(StepsRecord::class)
     private val weightPermission = HealthPermission.getReadPermission(WeightRecord::class)
-    private val permissions = setOf(stepsPermission, weightPermission)
+    private val fatPermission = HealthPermission.getReadPermission(BodyFatRecord::class)
+    private val permissions = setOf(stepsPermission, weightPermission, fatPermission)
     private var reply: JavaScriptReplyProxy? = null
     private var syncing = false
     private lateinit var web: WebView
@@ -177,21 +180,46 @@ class MainActivity : ComponentActivity() {
                         notes.add(if (count != null) "Steps synced" else "No steps available yet")
                     } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("Steps could not sync") }
                 }
+                val historyStart = now.minusSeconds(29L * 86400)
                 if (weightPermission in granted) {
                     try {
-                        val response = client.readRecords(ReadRecordsRequest(
-                            recordType = WeightRecord::class,
-                            timeRangeFilter = TimeRangeFilter.between(now.minusSeconds(29L * 86400), now),
-                            ascendingOrder = false, pageSize = 1
-                        ))
-                        val weight = response.records.firstOrNull()
-                        if (weight != null) {
-                            result.put("weightLb", weight.weight.inKilograms * 2.20462262185)
-                            result.put("weightTime", weight.time.toEpochMilli())
-                            result.put("weightDate", weight.time.atZone(weight.zoneOffset ?: zone).toLocalDate().toString())
-                        }
-                        notes.add(if (weight != null) "Weight synced" else "No recent weight available")
+                        val weights = JSONArray()
+                        var token: String? = null
+                        do {
+                            val response = client.readRecords(ReadRecordsRequest(
+                                recordType = WeightRecord::class,
+                                timeRangeFilter = TimeRangeFilter.between(historyStart, now),
+                                ascendingOrder = false, pageSize = 1000, pageToken = token
+                            ))
+                            response.records.forEach { weight ->
+                                weights.put(JSONObject().put("date", weight.time.atZone(weight.zoneOffset ?: zone).toLocalDate().toString())
+                                    .put("weightLb", weight.weight.inKilograms * 2.20462262185).put("time", weight.time.toEpochMilli()))
+                            }
+                            token = response.pageToken
+                        } while (token != null)
+                        result.put("weights", weights)
+                        notes.add(if (weights.length() > 0) "Weight history synced" else "No recent weight available")
                     } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("Weight could not sync") }
+                }
+                if (fatPermission in granted) {
+                    try {
+                        val fats = JSONArray()
+                        var token: String? = null
+                        do {
+                            val response = client.readRecords(ReadRecordsRequest(
+                                recordType = BodyFatRecord::class,
+                                timeRangeFilter = TimeRangeFilter.between(historyStart, now),
+                                ascendingOrder = false, pageSize = 1000, pageToken = token
+                            ))
+                            response.records.forEach { fat ->
+                                fats.put(JSONObject().put("date", fat.time.atZone(fat.zoneOffset ?: zone).toLocalDate().toString())
+                                    .put("percent", fat.percentage.value).put("time", fat.time.toEpochMilli()))
+                            }
+                            token = response.pageToken
+                        } while (token != null)
+                        result.put("bodyFats", fats)
+                        notes.add(if (fats.length() > 0) "Body fat history synced" else "No recent body fat available")
+                    } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("Body fat could not sync") }
                 }
                 if (missing.isNotEmpty()) notes.add("Tap Connect to grant missing permissions")
                 send(result.put("status", notes.joinToString(" · ")))

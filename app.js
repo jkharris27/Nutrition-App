@@ -217,6 +217,12 @@ function renderDailyTracking(d){
  const weight=lastWeight?lastWeight[1].weightLb:null;
  $('weightTotal').textContent=weight===null?'—':num(weight)+' lb'+(lastWeight[0]!==today()?' · '+fmt(parse(lastWeight[0]),{month:'short',day:'numeric'}):'');
  $('weightInput').placeholder=weight===null?'Weight (lb)':num(weight)+' lb';
+ const fat=Object.entries(routine.days).filter(([date,entry])=>date<=today()&&Number.isFinite(entry.bodyFatPct)).sort((a,b)=>b[0].localeCompare(a[0]))[0];
+ $('bodyFatTotal').textContent=fat?num(fat[1].bodyFatPct)+'%'+(fat[0]!==today()?' · '+fmt(parse(fat[0]),{month:'short',day:'numeric'}):''):'—';
+ const history=Object.entries(routine.days).filter(([date,entry])=>date<=today()&&(Number.isFinite(entry.weightLb)||Number.isFinite(entry.bodyFatPct))).sort((a,b)=>b[0].localeCompare(a[0])).slice(0,30);
+ const historyBox=$('weightHistory');historyBox.replaceChildren();
+ for(const [date,entry] of history){const row=document.createElement('div');row.className='row';const label=document.createElement('small');label.textContent=fmt(parse(date),{month:'short',day:'numeric'});const value=document.createElement('span');value.textContent=[Number.isFinite(entry.weightLb)?num(entry.weightLb)+' lb':'',Number.isFinite(entry.bodyFatPct)?num(entry.bodyFatPct)+'% fat':''].filter(Boolean).join(' · ');row.append(label,value);historyBox.append(row)}
+ if(!history.length)historyBox.textContent='No measurements logged yet.';
  $('waterTotal').textContent=num(d.water.reduce((n,e)=>n+(Number.isFinite(e.oz)?e.oz:0),0))+' oz';
  $('waterAdd').textContent='+ '+num(routine.bottleSize)+' oz';
  $('waterUndo').disabled=d.water.length===0;
@@ -237,10 +243,13 @@ function applyHealthResult(data){if(!data||typeof data!=='object')return;$('heal
  if(Number.isFinite(data.weightLb)&&data.weightLb>=1&&data.weightLb<=1500&&Number.isFinite(data.weightTime)){
  let date=typeof data.weightDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.weightDate)?data.weightDate:data.date;let wd=foodDay(date);
  if(!wd.weightTime||data.weightTime>=wd.weightTime){wd.weightLb=Math.round(data.weightLb*10)/10;wd.weightTime=data.weightTime;wd.weightSource='Health Connect';}}
+ const validDate=date=>typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&date<=today();
+ if(Array.isArray(data.weights))for(const w of data.weights){if(!w||!validDate(w.date)||!Number.isFinite(w.time)||!Number.isFinite(w.weightLb)||w.weightLb<1||w.weightLb>1500)continue;const day=foodDay(w.date);if(!day.weightTime||w.time>day.weightTime||(w.time===day.weightTime&&day.weightSource==='Health Connect')){day.weightLb=Math.round(w.weightLb*10)/10;day.weightTime=w.time;day.weightSource='Health Connect';}}
+ if(Array.isArray(data.bodyFats))for(const f of data.bodyFats){if(!f||!validDate(f.date)||!Number.isFinite(f.time)||!Number.isFinite(f.percent)||f.percent<0||f.percent>100)continue;const day=foodDay(f.date);if(!day.bodyFatTime||f.time>=day.bodyFatTime){day.bodyFatPct=Math.round(f.percent*10)/10;day.bodyFatTime=f.time;day.bodyFatSource='Health Connect';}}
  routineSave();renderRoutine();
  }
 }
-if(healthBridge){healthBridge.onmessage=e=>{try{applyHealthResult(JSON.parse(e.data))}catch(err){}};$('healthStatus').textContent='Connect once to read steps and weight.';}
+if(healthBridge){healthBridge.onmessage=e=>{try{applyHealthResult(JSON.parse(e.data))}catch(err){}};$('healthStatus').textContent='Connect once to read steps, weight and body fat.';}
 $('healthConnect').onclick=()=>requestHealth('connect');$('healthRefresh').onclick=()=>requestHealth('refresh');
 renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
 

@@ -1,4 +1,4 @@
-# Fuel Forward · v1.0.23
+# Fuel Forward · v1.0.24
 
 Your Metabolic Health Companion. Independent, unofficial lifestyle companion. Deploy using Settings → Pages → Deploy from a branch → main → / (root).
 
@@ -15,3 +15,5 @@ Version 1.0.21 — Calendar-first collapsible workout, continuous nutrition prog
 Version 1.0.22 — The existing sliding marker follows the usual fueling day, while colors show plan adherence; status explanations are inside expandable details. Saved snacks and condiments log repeatedly without dismissing their popup.
 
 Version 1.0.23 — Snack and condiment confirmations count servings of the selected item only during the currently open popup. Closing and reopening resets the confirmation counter without deleting earlier food logs.
+
+Version 1.0.24 — Added an explicit Hide workout button beneath the expanded workout. The selected calendar date can also still be tapped to collapse it. Existing workout completion and calendar status are unchanged.

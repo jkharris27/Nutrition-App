@@ -220,26 +220,36 @@ $('fuelCalendar').onclick=()=>{let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODI
 function compositionFields(){return [["weightLb","Weight","lb"],["bmi","BMI",""],["bodyFatPct","Body Fat","%"],["fatFreeLb","Fat-free Body Weight","lb"],["subFat","Subcutaneous Fat","%"],["visceral","Visceral Fat",""],["waterPct","Body Water","%"],["skeletal","Skeletal Muscle","%"],["muscleLb","Muscle Mass","lb"],["boneLb","Bone Mass","lb"],["protein","Protein","%"],["bmr","BMR"," kcal/day"],["metAge","Metabolic Age",""]]}
 function compositionPut(date,key,value,time,source,color){if(!Number.isFinite(value)||value<0||!Number.isFinite(time))return;let d=foodDay(date);d.composition=d.composition||{};let old=d.composition[key];if(!old||time>old.time||(time===old.time&&source!=='Health Connect'))d.composition[key]={value,time,source,...(color?{color}:{})}}
 // Optional local personal profile. Never infer sex or date of birth from measurements.
-function profileAge(birth,date){
- if(!/^\d{4}-\d{2}-\d{2}$/.test(birth||'')||!/^\d{4}-\d{2}-\d{2}$/.test(date||''))return null;
- const b=new Date(birth+'T00:00:00Z');if(!Number.isFinite(b.getTime())||b.toISOString().slice(0,10)!==birth)return null;
- const age=Number(date.slice(0,4))-Number(birth.slice(0,4))-(date.slice(5)<birth.slice(5)?1:0);
- return age>=0&&age<=120?age:null;
+// A partial ISO date preserves the user's actual precision instead of inventing a birthday.
+function profileAgeRange(birth,date){
+ if(!/^\d{4}(?:-\d{2}(?:-\d{2})?)?$/.test(birth||'')||!/^\d{4}-\d{2}-\d{2}$/.test(date||''))return null;
+ const [y,m,d]=birth.split('-').map(Number);
+ const [cy,cm,cd]=date.split('-').map(Number);
+ if(y<1900||y>cy||m!==undefined&&(m<1||m>12)||d!==undefined&&(d<1||d>new Date(Date.UTC(y,m,0)).getUTCDate()))return null;
+ const earliest=birth.length===4?birth+'-01-01':birth.length===7?birth+'-01':birth;
+ if(earliest>date)return null;
+ const latest=birth.length===4?birth+'-12-31':birth.length===7?birth+'-'+String(new Date(Date.UTC(y,m,0)).getUTCDate()).padStart(2,'0'):birth;
+ const ageAt=x=>cy-y-(date.slice(5)<x.slice(5)?1:0);
+ const low=Math.max(0,ageAt(latest)),high=ageAt(earliest);
+ return low<=120&&high>=0?{low,high:Math.min(120,high)}:null;
 }
+function profileAge(birth,date){const r=profileAgeRange(birth,date);return r?Math.round((r.low+r.high)/2):null}
+function heightParts(m){if(!Number.isFinite(m)||m<=0)return ['',''];const inches=Math.round(m/0.0254*10)/10,feet=Math.floor(inches/12);return [feet,Math.round((inches-feet*12)*10)/10]}
+function heightFromParts(feet,inches){if(feet===''&&inches==='')return null;if(feet==='')return NaN;const ft=Number(feet),inch=inches===''?0:Number(inches),total=ft*12+inch;return Number.isInteger(ft)&&ft>=1&&ft<=8&&Number.isFinite(inch)&&inch>=0&&inch<12&&total>=20&&total<=100?total*0.0254:NaN}
 function syncedHeight(date){
  const rows=Object.entries(routine.days).filter(([day,e])=>day<=date&&e.composition?.heightM?.value>=0.508&&e.composition.heightM.value<=2.54).sort((a,b)=>b[0].localeCompare(a[0]));
  return rows[0]?.[1]?.composition?.heightM||null;
 }
-function profileHeight(date){return syncedHeight(date)?.value||routine.compositionHeightM||null}
+function profileHeight(date){return syncedHeight(date)?.value||routine.compositionHeightM||syncedHeight(today())?.value||null}
 function estimateRestingEnergy(weightLb,heightM,age,sex){
  if(!Number.isFinite(weightLb)||weightLb<=0||!Number.isFinite(heightM)||heightM<0.508||heightM>2.54||!Number.isInteger(age)||age<19||age>78||!['male','female'].includes(sex))return null;
  const value=10*weightLb*0.45359237+625*heightM-5*age+(sex==='male'?5:-161);
  return value>0?Math.round(value):null;
 }
 function renderProfile(){
- const synced=syncedHeight(today()),note=$('profileHeightStatus'),age=profileAge(routine.profile?.birthDate,today());
- if(note)note.textContent=synced?'Synced height: '+Math.round(synced.value/0.0254*10)/10+' in. Used automatically.':'No synced height available. Your saved height is used if provided.';
- const el=$('profileAge');if(el)el.textContent=age===null?'':'Age: '+age+' years';
+ const synced=syncedHeight(today()),note=$('profileHeightStatus'),r=profileAgeRange(routine.profile?.birthDate,today());
+ if(note){const p=heightParts(synced?.value);note.textContent=synced?'Synced height: '+p[0]+' ft '+p[1]+' in. Used automatically.':'No synced height available. Your saved height is used if provided.'}
+ const el=$('profileAge');if(el)el.textContent=!r?'':r.low===r.high?'Age: '+r.low+' years':'Age: '+r.low+'–'+r.high+' years (approx.)';
 }
 function compositionDay(date,d){
  const out={...(d.composition||{})};
@@ -257,21 +267,29 @@ function compositionDay(date,d){
 }
 // Reference colors are screening / scale-app comparisons, not diagnoses.
 // Example profile cutoffs are opt-in, not generalized to every user.
-function exampleScaleColor(key,v,source){
+// Automatic adult screening references; source and personal ranges have priority.
+function exampleScaleColor(key,v,source,sex,confirmed){
+ if(key==='bodyFatPct'){
+  if(v<=0||v>100)return 'neutral';
+  if(sex==='male')return v<6?'yellow':v<25?'green':'red';
+  if(sex==='female')return v<14?'yellow':v<32?'green':'red';
+  return v<6?'yellow':v>=32?'red':v>=14&&v<25?'green':'neutral';
+ }
+ const scale=/^(FITINDEX|RENPHO)$/i.test(source||'');
+ if(!confirmed&&!(sex==='male'&&scale))return 'neutral';
  switch(key){
-  case 'bodyFatPct':return v<6?'yellow':v<25?'green':'red';
-  case 'subFat':return v>=8.6&&v<=16.7?'green':'yellow';
-  case 'visceral':return v<11?'green':v<15?'yellow':'red';
-  case 'waterPct':return v>=50?'green':'yellow';
-  case 'skeletal':return v>=49?'green':'yellow';
-  case 'muscleLb':return v>=111.2?'green':'yellow';
-  case 'boneLb':return v>=5.6?'green':'yellow';
-  case 'protein':return v>=16?'green':'yellow';
-  case 'bmr':return source==='Estimated resting energy (Mifflin–St Jeor)'?'neutral':v>=1644?'green':'yellow';
+  case 'subFat':return v>=0&&v<=100?(v>=8.6&&v<=16.7?'green':'yellow'):'neutral';
+  case 'visceral':return v>=0?(v<11?'green':v<15?'yellow':'red'):'neutral';
+  case 'waterPct':return v>0&&v<=100?(v>=50?'green':'yellow'):'neutral';
+  case 'skeletal':return v>0&&v<=100?(v>=49?'green':'yellow'):'neutral';
+  case 'protein':return v>0&&v<=100?(v>=16?'green':'yellow'):'neutral';
+  case 'muscleLb':return confirmed&&v>0?(v>=111.2?'green':'yellow'):'neutral';
+  case 'boneLb':return confirmed&&v>0?(v>=5.6?'green':'yellow'):'neutral';
+  case 'bmr':return confirmed&&scale&&v>0?(v>=1644?'green':'yellow'):'neutral';
   default:return 'neutral';
  }
 }
-function compositionClassification(key,m,date=today()){
+function compositionClassification(key,m,date=today(),context={}){
  if(!Number.isFinite(m?.value))return {level:'neutral',basis:''};
  const v=m.value;
  if(['red','yellow','green'].includes(m.color))return {level:m.color,basis:'Source classification'};
@@ -281,42 +299,49 @@ function compositionClassification(key,m,date=today()){
   if((Number.isFinite(r.gl)&&v<r.gl)||(Number.isFinite(r.gh)&&v>r.gh))return {level:'yellow',basis:'Personal reference range'};
   if(Number.isFinite(r.gl)||Number.isFinite(r.gh))return {level:'green',basis:'Personal reference range'};
  }
- const age=profileAge(routine.profile?.birthDate,date);
- const adult=age!==null?age>=20:!!routine.exampleScaleRanges;
- if(!adult)return {level:'neutral',basis:''};
+ const age=profileAgeRange(routine.profile?.birthDate,date);
+ if(age&&age.low<20)return {level:'neutral',basis:''};
+ const ageNote=!age?' (adult assumed)':'';
  if(key==='weightLb'||key==='bmi'){
-  const h=profileHeight(date),bmi=key==='bmi'?v:h>0?v*0.45359237/(h*h):null;
-  if(Number.isFinite(bmi)&&bmi>0)return {level:bmi>=30?'red':bmi>=25||bmi<18.5?'yellow':'green',basis:'Adult BMI screening'};
+  const h=profileHeight(date),pairedBmi=context.bmi&&Number.isFinite(context.bmi.time)&&Number.isFinite(m.time)&&Math.abs(context.bmi.time-m.time)<=15*60000?context.bmi.value:null;
+  const bmi=key==='bmi'?v:h>0?v*0.45359237/(h*h):pairedBmi;
+  if(Number.isFinite(bmi)&&bmi>0)return {level:bmi>=30?'red':bmi>=25||bmi<18.5?'yellow':'green',basis:'Adult BMI screening'+ageNote};
  }
- if(routine.exampleScaleRanges){
-  const level=exampleScaleColor(key,v,m.source);
-  if(level!=='neutral')return {level,basis:'Example scale-app reference'};
- }
+ const sex=routine.profile?.sex,confirmed=!!routine.exampleScaleRanges&&sex!=='female';
+ const level=exampleScaleColor(key,v,m.source,sex,confirmed);
+ if(level!=='neutral')return {level,basis:(key==='bodyFatPct'?'Adult body-fat reference':'Example scale-app reference')+ageNote};
  return {level:'neutral',basis:''};
 }
-function compositionColor(key,m,date=today()){return compositionClassification(key,m,date).level}
+function compositionColor(key,m,date=today(),context={}){return compositionClassification(key,m,date,context).level}
 function renderComposition(){
  const history=Object.entries(routine.days).filter(([date])=>date<=today()).sort((a,b)=>b[0].localeCompare(a[0])).map(([date,d])=>[date,compositionDay(date,d)]);
  for(const [key,label,unit] of compositionFields()){
   const hit=history.find(([date,c])=>Number.isFinite(c[key]?.value)), m=hit?.[1]?.[key], el=$(key==='weightLb'?'weightTotal':key==='bodyFatPct'?'bodyFatTotal':'metric_'+key);
-  el.textContent=m?num(Math.round(m.value*10)/10)+(unit==='lb'?' lb':unit):'—';const classification=compositionClassification(key,m,hit?.[0]||today());el.dataset.level=classification.level;
+  el.textContent=m?num(Math.round(m.value*10)/10)+(unit==='lb'?' lb':unit):'—';const classification=compositionClassification(key,m,hit?.[0]||today(),hit?.[1]||{});el.dataset.level=classification.level;
   if(key==='bmr'&&$('bmrLabel'))$('bmrLabel').textContent=m?.source==='Estimated resting energy (Mifflin–St Jeor)'?'Estimated resting energy':'BMR';
   el.title=m?fmt(parse(hit[0]),{month:'short',day:'numeric'})+' · '+m.source+(classification.basis?' · '+classification.basis:' · No applicable reference range'):'Not available';
  }
  renderProfile();
  const core=['weightLb','bodyFatPct','fatFreeLb','muscleLb','visceral'];const secondary=$('compositionExtra');if(secondary){for(const [key] of compositionFields()){const metric=$(key==='weightLb'?'weightTotal':key==='bodyFatPct'?'bodyFatTotal':'metric_'+key)?.closest('.compositionMetric');if(metric&&secondary.contains(metric))metric.hidden=!history.some(([date,c])=>Number.isFinite(c[key]?.value))&&!core.includes(key);}}const box=$('weightHistory');box.replaceChildren();let count=0;
- for(const [date,c] of history){const available=compositionFields().filter(([key])=>Number.isFinite(c[key]?.value));if(!available.length)continue;if(++count>30)break;const item=document.createElement('details'),summary=document.createElement('summary');summary.textContent=fmt(parse(date),{month:'short',day:'numeric',year:'numeric'});item.append(summary);for(const [key,label,unit] of available){const row=document.createElement('div');row.className='row';const name=document.createElement('small');name.textContent=label;const v=document.createElement('span');v.textContent=num(Math.round(c[key].value*10)/10)+(unit==='lb'?' lb':unit);v.dataset.level=compositionColor(key,c[key],date);row.append(name,v);item.append(row)}box.append(item)}
+ for(const [date,c] of history){const available=compositionFields().filter(([key])=>Number.isFinite(c[key]?.value));if(!available.length)continue;if(++count>30)break;const item=document.createElement('details'),summary=document.createElement('summary');summary.textContent=fmt(parse(date),{month:'short',day:'numeric',year:'numeric'});item.append(summary);for(const [key,label,unit] of available){const row=document.createElement('div');row.className='row';const name=document.createElement('small');name.textContent=label;const v=document.createElement('span');v.textContent=num(Math.round(c[key].value*10)/10)+(unit==='lb'?' lb':unit);v.dataset.level=compositionColor(key,c[key],date,c);row.append(name,v);item.append(row)}box.append(item)}
  if(!count)box.textContent='No synced measurements yet.';
 }
 function setupComposition(){
- const height=$('compositionHeight'),birth=$('profileBirth'),sex=$('profileSex'),status=$('profileStatus');
- height.value=routine.compositionHeightM?Math.round(routine.compositionHeightM/0.0254*10)/10:'';
- birth.max=today();birth.value=routine.profile?.birthDate||'';sex.value=routine.profile?.sex||'';
+ const ft=$('profileFeet'),inch=$('profileInches'),year=$('profileYear'),month=$('profileMonth'),day=$('profileDay'),sex=$('profileSex'),status=$('profileStatus');
+ const parts=heightParts(routine.compositionHeightM);ft.value=parts[0];inch.value=parts[1];
+ year.max=Number(today().slice(0,4));
+ const bp=(routine.profile?.birthDate||'').split('-');year.value=bp[0]||'';month.value=bp[1]||'';day.value=bp[2]?Number(bp[2]):'';sex.value=routine.profile?.sex||'';
+ function dayOptions(){day.disabled=!month.value;const y=Number(year.value)||2000,m=Number(month.value);day.max=m?new Date(Date.UTC(y,m,0)).getUTCDate():31;if(!m)day.value=''}
+ month.onchange=dayOptions;year.oninput=dayOptions;dayOptions();
  $('compositionHeightSave').onclick=()=>{
-  if(!height.reportValidity()||!birth.reportValidity())return;
-  if(birth.value&&profileAge(birth.value,today())===null){status.textContent='Enter a valid date of birth.';return;}
-  if(!height.value)delete routine.compositionHeightM;else routine.compositionHeightM=height.valueAsNumber*0.0254;
-  routine.profile={birthDate:birth.value||null,sex:['male','female'].includes(sex.value)?sex.value:null};
+  if(![ft,inch,year,month,day].every(e=>e.reportValidity()))return;
+  if(!year.value&&(month.value||day.value)){status.textContent='Enter the birth year first.';return;}
+  const birth=year.value?year.value+(month.value?'-'+month.value+(day.value?'-'+String(day.value).padStart(2,'0'):''):''):null;
+  if(birth&&!profileAgeRange(birth,today())){status.textContent='Enter a valid birth year or date.';return;}
+  const h=heightFromParts(ft.value,inch.value);
+  if(Number.isNaN(h)){status.textContent='Enter a valid height in feet and inches.';return;}
+  if(h===null)delete routine.compositionHeightM;else routine.compositionHeightM=h;
+  routine.profile={...(routine.profile||{}),birthDate:birth,sex:['male','female'].includes(sex.value)?sex.value:null};
   routineSave();renderRoutine();status.textContent='Profile saved on this device.';
  };
  renderProfile();

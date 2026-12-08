@@ -1,4 +1,4 @@
-# ThriveStride · v1.0.13
+# ThriveStride · v1.0.14
 
 Personal nutrition and exercise PWA. Deploy using Settings → Pages → Deploy from a branch → main → / (root).
 
@@ -6,6 +6,6 @@ Includes adaptive exercise targets with repeat days and manual difficulty contro
 
 Limits: Android Health Connect implementation is awaiting an APK build and on-device testing; no Apple Health sync, reliable background notifications, coaching insights or backup restore yet. Calendar export uses fixed reminders. Nutrition limits must be configured. Keep the same hosting origin and storage keys when updating. No personal health information included.
 
-Version 1.0.13 — Time-aware meal pace forecast, variable yellow warning band, daily steps, weight and water tracking.
+Version 1.0.14 — Forecast nutrition pace from observed meal intervals and usual schedule; warn before actual excess.
 
 Android build: see android/README.md. No background health access is requested; refresh runs in the foreground. The browser version still supports manual entry.

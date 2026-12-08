@@ -87,7 +87,7 @@ let extraKind='snack';const limitFields={snack:'snackLimit',condiment:'condiment
 function extraStats(d){let all=[...d.snacks,...d.condiments],sum=a=>a.reduce((n,x)=>n+(x.quantity??1),0);return {snack:sum(d.snacks),condiment:sum(d.condiments),carb:all.reduce((n,x)=>n+(x.grams??0)*(x.quantity??1),0),unknown:all.filter(x=>x.grams==null).length}}
 const num=n=>String(Math.round(n*100)/100);
 function extraMessages(d){let t=extraStats(d),over=[],hit=[];for(let k of ['snack','condiment','carb']){let limit=routine.extraLimits[k];if(limit==null)continue;let name=k==='carb'?'Extra carbs':k==='snack'?'Snack servings':'Condiment servings';if(t[k]>limit+1e-8)over.push(name+' over by '+num(t[k]-limit)+(k==='carb'?' g':''));else if(t[k]>=limit-1e-8)hit.push(name+' limit reached')}return {over,hit}}
-function nutritionMeterState(d,l){
+function nutritionMeterState(d,l,forecast=true){
  const c=mealCounts(d.fuel),t=extraStats(d),portion=d.fuel.reduce((n,x)=>n+Math.max(0,(x.quantity??1)-1),0);
  const fuelPortions=d.fuel.filter(x=>x.type==='fuel').reduce((n,x)=>n+(x.quantity??1),0),leanPortions=d.fuel.filter(x=>x.type==='lean').reduce((n,x)=>n+(x.quantity??1),0);
  const planned=Math.min(fuelPortions,5)+Math.min(leanPortions,1);
@@ -100,23 +100,36 @@ function nutritionMeterState(d,l){
  const severe=extraMeals>=2||worst>=2;
  const over=extraMeals>1e-8||excess.length>0;
  const incomplete=t.unknown>0||['snack','condiment','carb'].some(k=>l[k]==null&&t[k]>0)||((d.snacks.length+d.condiments.length)>0&&l.carb==null);
+ // Forecast uses logged extras per completed meal stage, assuming normal remaining meals.
+ // It is a caution about continued pace, not a prediction of actual food choices.
+ const stages=Math.max(1,Math.min(6,Math.min(c.fuel,5)+Math.min(c.lean,1)));
+ const extraServings=t.snack+t.condiment;
+ const trends=forecast&&stages<6&&!plannedMealsComplete(d.fuel)?keys.filter(k=>{
+   if(l[k]<=0||t[k]<=0||t[k]>l[k]+1e-8)return false;
+   const used=ratio(k), projected=used*6/stages;
+   // Avoid treating a single ordinary early serving as an established pattern.
+   const meaningful=k==='carb'?(extraServings>=2||used>=0.75):t[k]>1;
+   return meaningful&&used>=0.5&&projected>=2;
+ }):[];
+ const trending=trends.length>0&&!over;
  const allowed=keys.length?Math.max(0,...keys.map(k=>Math.min(1,ratio(k)))):0;
  const base=Math.min(100,(planned+allowed*0.5)/6*100);
  const value=over?(severe?Math.min(150,125+Math.max(0,extraMeals-2)*8+Math.max(0,Math.min(2,worst)-1.5)*50):100+Math.max(3,Math.min(24,extraMeals*12+(worst-1)*40))):base;
- const state=severe?'red':over?'yellow':incomplete?'neutral':'green';
+ const state=severe?'red':(over||trending)?'yellow':incomplete?'neutral':'green';
  const reasons=[];
  if(c.fuel>5)reasons.push((c.fuel-5)+' extra fueling(s)');
  if(c.lean>1)reasons.push((c.lean-1)+' extra Lean & Green meal(s)');
  if(portion>0)reasons.push(num(portion)+' additional meal portion(s)');
  reasons.push(...extraMessages(d).over);
+ if(trending){const names={snack:'snack servings',condiment:'condiment servings',carb:'extra carbs'};reasons.push('Early caution: '+trends.map(k=>names[k]+' ('+Math.round(ratio(k)*100)+'% of daily allowance used)').join(', ')+' could exceed the daily allowance if the current pace continues. Keep your remaining planned fuelings and Lean & Green; stay within remaining extra allowances. This is an estimate, not a measured calorie or carb total.');}
  if(incomplete)reasons.push('Extra-food data or allowances incomplete; exact intake cannot be assessed.');
  if(!keys.length)reasons.push('Set your program extra limits in food settings.');
  const ordered=d.fuel.slice().sort((a,b)=>a.time-b.time),gaps=ordered.slice(1).map((x,i)=>(x.time-ordered[i].time)/60000);
  if(gaps.some(g=>g<120||g>180))reasons.push('Some meal intervals are outside the 2–3 hour target; timing does not imply excess intake.');
- return {value,state,label:severe?'Well above plan':over?'Above plan':incomplete?'Intake not fully known':planned===6?'Planned meals complete':'On track so far',reasons};
+ return {value:trending?Math.max(103,Math.min(118,100+Math.max(...trends.map(k=>ratio(k)*6/stages))*4)):value,state,label:severe?'Well above plan':over?'Above plan':trending?'Trending above plan':incomplete?'Intake not fully known':planned===6?'Planned meals complete':'On track so far',reasons};
 }
 function renderNutritionMeter(d,l,day=activeFoodDate(),activeDay=activeFoodDate()){
- const m=nutritionMeterState(d,l),colors={green:'#a8e4a8',yellow:'#f4cc65',red:'#ff9b91',neutral:'#b3c1c3'};
+ const m=nutritionMeterState(d,l,day===activeDay),colors={green:'#a8e4a8',yellow:'#f4cc65',red:'#ff9b91',neutral:'#b3c1c3'};
  let meter=$('dailyNutritionMeter');
  if(!meter){
   meter=document.createElement('details');meter.id='dailyNutritionMeter';meter.style.cssText='margin:6px 0 12px';

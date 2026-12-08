@@ -109,7 +109,7 @@ function nutritionMeterState(d,l,forecast=true){
    const used=ratio(k), projected=used*6/stages;
    // Avoid treating a single ordinary early serving as an established pattern.
    const meaningful=k==='carb'?(extraServings>=2||used>=0.75):t[k]>1;
-   return meaningful&&used>=0.5&&projected>=2;
+   return meaningful&&used>=0.5&&projected>1+1e-8;
  }):[];
  const trending=trends.length>0&&!over;
  const allowed=keys.length?Math.max(0,...keys.map(k=>Math.min(1,ratio(k)))):0;
@@ -126,20 +126,29 @@ function nutritionMeterState(d,l,forecast=true){
  if(!keys.length)reasons.push('Set your program extra limits in food settings.');
  const ordered=d.fuel.slice().sort((a,b)=>a.time-b.time),gaps=ordered.slice(1).map((x,i)=>(x.time-ordered[i].time)/60000);
  if(gaps.some(g=>g<120||g>180))reasons.push('Some meal intervals are outside the 2–3 hour target; timing does not imply excess intake.');
- return {value:trending?Math.max(103,Math.min(118,100+Math.max(...trends.map(k=>ratio(k)*6/stages))*4)):value,state,label:severe?'Well above plan':over?'Above plan':trending?'Trending above plan':incomplete?'Intake not fully known':planned===6?'Planned meals complete':'On track so far',reasons};
+ return {progress:Math.min(100,planned/6*100),trending,over,value,state,label:severe?'Well above plan':over?'Above plan':trending?'Trending above plan':incomplete?'Intake not fully known':planned===6?'Planned meals complete':'On track so far',reasons};
+}
+function nutritionBarVisual(m){
+ const green='#70bd79',futureGreen='#4d8d59',yellow='#efc453',red='#ee8078',unknown='#87969a';
+ const marker=Math.max(0,Math.min(100,m.progress));
+ // Actual overages cannot disappear by simply finishing the planned meals.
+ const completed=m.over?(m.state==='red'?red:yellow):m.state==='neutral'?unknown:green;
+ const remaining=m.over?completed:m.trending?yellow:m.state==='neutral'?unknown:futureGreen;
+ const background=marker===100?completed:marker===0?remaining:'linear-gradient(to right,'+completed+' 0%,'+completed+' '+marker+'%,'+remaining+' '+marker+'%,'+remaining+' 100%)';
+ return {marker,background,completed,remaining};
 }
 function renderNutritionMeter(d,l,day=activeFoodDate(),activeDay=activeFoodDate()){
  const m=nutritionMeterState(d,l,day===activeDay),colors={green:'#a8e4a8',yellow:'#f4cc65',red:'#ff9b91',neutral:'#b3c1c3'};
  let meter=$('dailyNutritionMeter');
  if(!meter){
   meter=document.createElement('details');meter.id='dailyNutritionMeter';meter.style.cssText='margin:6px 0 12px';
-  meter.innerHTML='<summary style="list-style:none;cursor:pointer"><div style="display:flex;justify-content:space-between;gap:8px"><strong id="nutritionStatus"></strong><small>Details ▾</small></div><div id="nutritionTrack" role="meter" aria-label="Daily plan progress" aria-valuemin="0" aria-valuemax="150" style="position:relative;height:15px;border-radius:9px;background:linear-gradient(to right,#70bd79 0%,#70bd79 66.666%,#efc453 66.666%,#efc453 83.333%,#ee8078 83.333%,#ee8078 100%);overflow:visible;margin:10px 4px 6px"><span id="nutritionFill" style="position:absolute;top:-4px;width:8px;height:23px;border:2px solid #f7faf8;background:#172225;border-radius:4px;box-shadow:0 0 0 1px #172225;transform:translateX(-50%);transition:left .2s;z-index:1"></span></div><div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted)"><span>On plan</span><span>Above plan</span><span>Well above</span></div></summary><p id="nutritionDetails" class="muted" style="font-size:13px;margin-top:10px"></p>';
+  meter.innerHTML='<summary style="list-style:none;cursor:pointer"><div style="display:flex;justify-content:space-between;gap:8px"><strong id="nutritionStatus"></strong><small>Details ▾</small></div><div id="nutritionTrack" role="meter" aria-label="Daily plan progress" aria-valuemin="0" aria-valuemax="100" style="position:relative;height:15px;border-radius:9px;background:#4d8d59;overflow:visible;margin:10px 4px 6px"><span id="nutritionFill" style="position:absolute;top:-4px;width:8px;height:23px;border:2px solid #f7faf8;background:#172225;border-radius:4px;box-shadow:0 0 0 1px #172225;transform:translateX(-50%);transition:left .2s;z-index:1"></span></div><div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted)"><span>Start of day</span><span id="nutritionCompletion"></span><span>Daily plan complete</span></div></summary><p id="nutritionDetails" class="muted" style="font-size:13px;margin-top:10px"></p>';
   $('fuelBar').after(meter);$('fuelBar').style.display='none';
  }
- const marker=m.state==='red'?Math.max(84,m.value/150*100):m.state==='yellow'?Math.max(67,Math.min(83,m.value/150*100)):Math.min(66,m.value/150*100);$('nutritionFill').style.left=marker+'%';
+ const visual=nutritionBarVisual(m);$('nutritionTrack').style.background=visual.background;$('nutritionFill').style.left=visual.marker+'%';$('nutritionCompletion').textContent=Math.round(visual.marker)+'%';
  $('fuelProgress').textContent=day===activeDay?'Daily nutrition':'Nutrition · '+fmt(parse(day),{month:'short',day:'numeric'});$('nutritionStatus').textContent=m.label;$('nutritionStatus').style.color=colors[m.state];
- $('nutritionTrack').setAttribute('aria-valuenow',String(Math.round(m.value)));
- $('nutritionTrack').setAttribute('aria-valuetext',m.label);
+ $('nutritionTrack').setAttribute('aria-valuenow',String(Math.round(visual.marker)));
+ $('nutritionTrack').setAttribute('aria-valuetext',Math.round(visual.marker)+'% of planned meals, '+m.label);
  $('nutritionDetails').textContent=m.reasons.length?m.reasons.join(' • '):'Logged meals and extras are within configured plan limits. This is a plan indicator, not a measured calorie or carb total.';
  $('extraStatus').textContent='';
  return m;

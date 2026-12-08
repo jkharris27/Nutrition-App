@@ -170,21 +170,14 @@ class MainActivity : ComponentActivity() {
                             "connect" -> refresh(true)
                             "refresh" -> refresh(false)
                             "checkUpdate" -> checkInterfaceUpdate(false)
-                            "composeSuggestion" -> {
-                                val recipient = request.optString("recipient").trim()
-                                val body = request.optString("body").trim()
-                                val valid = recipient.length in 3..254 &&
-                                    android.util.Patterns.EMAIL_ADDRESS.matcher(recipient).matches() &&
-                                    body.length in 1..4000
-                                val opened = if (!valid) false else runCatching {
-                                    val mail = Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", recipient, null))
-                                        .putExtra(Intent.EXTRA_EMAIL, arrayOf(recipient))
-                                        .putExtra(Intent.EXTRA_SUBJECT, "Fuel Forward suggestion")
-                                        .putExtra(Intent.EXTRA_TEXT, body)
-                                    startActivity(mail)
+                            "copySuggestions" -> {
+                                val text = request.optString("text")
+                                val copied = if (text.isBlank() || text.length > 1_000_000) false else runCatching {
+                                    (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                        .setPrimaryClip(ClipData.newPlainText("Fuel Forward suggestions", text))
                                     true
                                 }.getOrDefault(false)
-                                send(JSONObject().put("type", "suggestionResult").put("opened", opened))
+                                send(JSONObject().put("type", "suggestionResult").put("copied", copied))
                             }
                             "fuelAlarmStatus" -> send(FuelAlarms.status(this))
                             "scheduleFuelAlarm" -> FuelAlarms.sync(this, request)

@@ -591,31 +591,53 @@ function renderDailyTracking(d){
 }
 function addWater(oz){if(!Number.isFinite(oz)||oz<1||oz>200)return;foodDay(today()).water.push({oz,time:Date.now(),zone:phoneZone()});routineSave();renderRoutine()}
 for(const oz of [8,12,20,40])$('water'+oz).onclick=()=>addWater(oz);
-// Suggestion drafts and destination are kept separately from health and workout records.
+// Suggestions stay on this device until a shared review backend is configured.
 const suggestionKey='fuel-forward-suggestions-v1';
-let suggestionSaved={email:'',draft:''};
-try{const v=JSON.parse(localStorage.getItem(suggestionKey));if(v&&typeof v==='object')suggestionSaved={email:typeof v.email==='string'?v.email:'',draft:typeof v.draft==='string'?v.draft:''}}catch(e){}
-$('suggestionEmail').value=suggestionSaved.email;$('suggestionText').value=suggestionSaved.draft;
-function saveSuggestionDraft(){try{localStorage.setItem(suggestionKey,JSON.stringify({email:$('suggestionEmail').value.trim(),draft:$('suggestionText').value}))}catch(e){}}
+function normalizeSuggestions(v){
+ const items=Array.isArray(v?.items)?v.items.filter(x=>x&&typeof x.id==='string'&&typeof x.text==='string'&&x.text.trim()).map(x=>({id:x.id.slice(0,100),text:x.text.slice(0,4000),created:typeof x.created==='string'?x.created:'',reviewed:!!x.reviewed})): [];
+ return {draft:typeof v?.draft==='string'?v.draft.slice(0,4000):'',items:[...new Map(items.map(x=>[x.id,x])).values()]};
+}
+let suggestionSaved=normalizeSuggestions(null);
+try{suggestionSaved=normalizeSuggestions(JSON.parse(localStorage.getItem(suggestionKey)))}catch(e){}
+function persistSuggestions(value=suggestionSaved){
+ try{localStorage.setItem(suggestionKey,JSON.stringify(value));return true}catch(e){return false}
+}
+// Remove any legacy receiving email address; preserve the typed draft.
+persistSuggestions();
+$('suggestionText').value=suggestionSaved.draft;
 function suggestionStatus(message){const el=$('suggestionStatus');el.textContent=message;el.hidden=!message}
-$('suggestionEmail').oninput=$('suggestionText').oninput=()=>{saveSuggestionDraft();suggestionStatus('')};
-let suggestionReplyTimer=null;
-$('suggestionForm').onsubmit=e=>{
- e.preventDefault();
- const recipient=$('suggestionEmail').value.trim(),body=$('suggestionText').value.trim();
- if(!$('suggestionForm').reportValidity())return;
- if(!body){suggestionStatus('Enter a suggestion first.');return}
- if(!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(recipient)){suggestionStatus('Enter one valid email address.');return}
- saveSuggestionDraft();
- if(window.ThriveHealth){
-  try{window.ThriveHealth.postMessage(JSON.stringify({action:'composeSuggestion',recipient,body}));clearTimeout(suggestionReplyTimer);suggestionReplyTimer=setTimeout(()=>suggestionStatus('If your email app did not open, install the latest Android APK.'),3500)}catch(e){suggestionStatus('Could not open email. Your draft is saved.')}
- }else{
-  const link='mailto:'+encodeURIComponent(recipient)+'?subject='+encodeURIComponent('Fuel Forward suggestion')+'&body='+encodeURIComponent(body);
-  suggestionStatus('Send the prepared message in your email app. Your draft is saved here.');
-  window.location.href=link;
+$('suggestionText').oninput=()=>{suggestionSaved.draft=$('suggestionText').value;const ok=persistSuggestions();suggestionStatus(ok?'':'Draft could not be saved on this device.')};
+function reviewSuggestion(id,reviewed){
+ const next={...suggestionSaved,items:suggestionSaved.items.map(x=>x.id===id?{...x,reviewed}:x)};
+ if(!persistSuggestions(next)){suggestionStatus('Could not save this change.');return}
+ suggestionSaved=next;renderSuggestions();suggestionStatus('');
+}
+function renderSuggestions(){
+ const pending=suggestionSaved.items.filter(x=>!x.reviewed),reviewed=suggestionSaved.items.filter(x=>x.reviewed);
+ $('suggestionCount').textContent='Pending suggestions ('+pending.length+')';$('suggestionCopy').hidden=!pending.length;$('suggestionReviewed').hidden=!reviewed.length;
+ function draw(container,items,done){
+  container.replaceChildren();
+  for(const item of items){const card=document.createElement('div');card.className='suggestion-item';const body=document.createElement('p');body.className='suggestion-body';body.textContent=item.text;const row=document.createElement('div');row.className='row';const status=document.createElement('small');status.textContent=done?'Reviewed':'Awaiting review';const action=document.createElement('button');action.type='button';action.className='smallButton';action.textContent=done?'Return to pending':'Mark reviewed';action.onclick=()=>{if(done||confirm('Mark this suggestion reviewed? It will remain in the app.'))reviewSuggestion(item.id,!done)};row.append(status,action);card.append(body,row);container.append(card)}
  }
+ draw($('suggestionList'),pending,false);draw($('suggestionReviewedList'),reviewed,true);
+}
+$('suggestionForm').onsubmit=e=>{
+ e.preventDefault();const text=$('suggestionText').value.trim();if(!text)return;
+ const id=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+ const next={draft:'',items:[...suggestionSaved.items,{id,text,created:new Date().toISOString(),reviewed:false}]};
+ if(!persistSuggestions(next)){suggestionStatus('Could not save. Your text has been kept here.');return}
+ suggestionSaved=next;$('suggestionText').value='';renderSuggestions();suggestionStatus('Suggestion saved.');
 };
-function applySuggestionResult(msg){clearTimeout(suggestionReplyTimer);suggestionStatus(msg.opened?'Send the prepared message in your email app. Your draft is saved here.':'Could not open an email app. Your draft is saved.')}
+$('suggestionCopy').onclick=async()=>{
+ const text='Fuel Forward — pending suggestions\n\n'+suggestionSaved.items.filter(x=>!x.reviewed).map((x,i)=>(i+1)+'. '+x.text).join('\n\n');
+ if(window.ThriveHealth){try{window.ThriveHealth.postMessage(JSON.stringify({action:'copySuggestions',text}));suggestionStatus('If clipboard copying is unavailable, use the selectable list below.')}catch(e){}}
+ else try{await navigator.clipboard.writeText(text);suggestionStatus('Pending suggestions copied.');return}catch(e){}
+ // Provide a reliable fallback for Android shells that have not yet been updated.
+ let field=$('suggestionCopyText');if(!field){field=document.createElement('textarea');field.id='suggestionCopyText';field.readOnly=true;field.rows=5;field.setAttribute('aria-label','Pending suggestions for review');$('suggestionList').after(field)}
+ field.value=text;field.focus();field.select();
+};
+function applySuggestionResult(msg){suggestionStatus(msg.copied?'Pending suggestions copied.':'Select and copy the pending suggestions.')}
+renderSuggestions();
 
 const healthBridge=window.ThriveHealth;
 function requestHealth(action){if(!healthBridge){$('healthStatus').textContent='Install the native Android app to sync steps, weight and body fat.';return}try{healthBridge.postMessage(JSON.stringify({action}))}catch(e){$('healthStatus').textContent='Health Connect is unavailable.';renderDashboardHealthStatus({connected:false,status:'Health Connect is unavailable.'})}}
@@ -649,8 +671,8 @@ $('healthConnect').onclick=()=>requestHealth('connect');$('healthRefresh').oncli
 setupComposition();setupMetricPanels();if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
 
 const shareUrl='https://jkharris27.github.io/Nutrition-App/';async function copyShareLink(){if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'copyLink'}));return}try{await navigator.clipboard.writeText(shareUrl);$('shareStatus').textContent='Link copied.'}catch(e){prompt('Copy this app link:',shareUrl)}}$('openShare').onclick=()=>{$('shareStatus').textContent='';$('shareDialog').showModal()};$('closeShare').onclick=()=>$('shareDialog').close();$('copyShare').onclick=copyShareLink;$('shareApp').onclick=async()=>{if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'shareLink'}));return}try{if(navigator.share){await navigator.share({title:'Fuel Forward',url:shareUrl});return}await copyShareLink()}catch(e){if(e.name!=='AbortError')await copyShareLink()}};
-$('restoreInput').onchange=async()=>{let file=$('restoreInput').files?.[0];if(!file)return;try{let b=JSON.parse(await file.text());if(b.version!==1||!b.workout?.logs||typeof b.workout.start!=='string'||!b.routine?.days||typeof b.routine.days!=='object'||Array.isArray(b.routine.days))throw Error('Invalid Fuel Forward backup');if(!confirm('Replace the records on this device with this backup? Export current records first if needed.'))return;localStorage.setItem(key,JSON.stringify(b.workout));localStorage.setItem(routineKey,JSON.stringify(b.routine));location.reload()}catch(e){$('restoreStatus').textContent='Could not restore this backup.'}finally{$('restoreInput').value=''}};
-$('backup').onclick=()=>download('thrivestride-backup-'+today()+'.json','application/json',JSON.stringify({version:1,workout:state,routine},null,2));
+$('restoreInput').onchange=async()=>{let file=$('restoreInput').files?.[0];if(!file)return;try{let b=JSON.parse(await file.text());if(b.version!==1||!b.workout?.logs||typeof b.workout.start!=='string'||!b.routine?.days||typeof b.routine.days!=='object'||Array.isArray(b.routine.days))throw Error('Invalid Fuel Forward backup');if(!confirm('Replace the records on this device with this backup? Export current records first if needed.'))return;localStorage.setItem(key,JSON.stringify(b.workout));localStorage.setItem(routineKey,JSON.stringify(b.routine));if(b.suggestions){const restored=normalizeSuggestions(b.suggestions);const merged={draft:suggestionSaved.draft||restored.draft,items:[...new Map([...restored.items,...suggestionSaved.items].map(x=>[x.id,x])).values()]};persistSuggestions(merged)}location.reload()}catch(e){$('restoreStatus').textContent='Could not restore this backup.'}finally{$('restoreInput').value=''}};
+$('backup').onclick=()=>download('thrivestride-backup-'+today()+'.json','application/json',JSON.stringify({version:1,workout:state,routine,suggestions:suggestionSaved},null,2));
 // Treat Settings as a dismissible layer, not a new screen or an app exit.
 function setupSettingsNavigation(dialog,opener,closer,nav,loc,events){
  const marked=()=>nav.state?.fuelForwardSettings===true;

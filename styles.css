@@ -120,3 +120,9 @@ main>#steps.card{margin-bottom:8px}
 .suggestion-form input,.suggestion-form textarea{display:block;width:100%;margin-top:4px}
 .suggestion-form textarea{font:inherit;color:inherit;background:#26363a;border:1px solid #4b6064;border-radius:10px;padding:10px;resize:vertical;min-height:88px}
 #suggestionStatus[hidden]{display:none!important}
+
+.suggestion-queue{margin-top:12px}
+.suggestion-item{border:1px solid var(--line);border-radius:10px;background:#26363a;padding:10px;margin:8px 0}
+.suggestion-body{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 8px}
+#suggestionCopy[hidden],#suggestionReviewed[hidden]{display:none!important}
+#suggestionCopyText{width:100%;font:inherit;color:inherit;background:#26363a;border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:8px}

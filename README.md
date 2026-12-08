@@ -1,4 +1,4 @@
-# Fuel Forward · v1.0.22
+# Fuel Forward · v1.0.23
 
 Your Metabolic Health Companion. Independent, unofficial lifestyle companion. Deploy using Settings → Pages → Deploy from a branch → main → / (root).
 
@@ -13,3 +13,5 @@ Android build: see android/README.md. No background health access is requested; 
 Version 1.0.21 — Calendar-first collapsible workout, continuous nutrition progress and timing colors, primary body-composition trends, and new branding. Existing storage keys, URL and workout progression are retained. Native integration and clinical metrics require separate on-device validation.
 
 Version 1.0.22 — The existing sliding marker follows the usual fueling day, while colors show plan adherence; status explanations are inside expandable details. Saved snacks and condiments log repeatedly without dismissing their popup.
+
+Version 1.0.23 — Snack and condiment confirmations count servings of the selected item only during the currently open popup. Closing and reopening resets the confirmation counter without deleting earlier food logs.

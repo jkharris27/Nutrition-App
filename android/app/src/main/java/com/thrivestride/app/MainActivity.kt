@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.webkit.*
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -174,6 +175,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                web.evaluateJavascript(
+                    "(function(){return typeof window.dismissFuelForwardSettings === 'function' && window.dismissFuelForwardSettings();})()"
+                ) { handled ->
+                    if (handled != "true" && !isFinishing && !isDestroyed) {
+                        // Outside Settings preserve Android's normal Back behavior.
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                        isEnabled = true
+                    }
+                }
+            }
+        })
         web.loadData("<html><body style='background:#10191c;color:white;font-family:sans-serif;padding:24px'>Opening ThriveStride…</body></html>", "text/html", "UTF-8")
         checkInterfaceUpdate(true)
     }

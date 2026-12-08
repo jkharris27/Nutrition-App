@@ -524,7 +524,33 @@ setupComposition();setupMetricPanels();renderRoutine();fuelTick();setInterval(fu
 const shareUrl='https://jkharris27.github.io/Nutrition-App/';async function copyShareLink(){if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'copyLink'}));return}try{await navigator.clipboard.writeText(shareUrl);$('shareStatus').textContent='Link copied.'}catch(e){prompt('Copy this app link:',shareUrl)}}$('openShare').onclick=()=>{$('shareStatus').textContent='';$('shareDialog').showModal()};$('closeShare').onclick=()=>$('shareDialog').close();$('copyShare').onclick=copyShareLink;$('shareApp').onclick=async()=>{if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'shareLink'}));return}try{if(navigator.share){await navigator.share({title:'Fuel Forward',url:shareUrl});return}await copyShareLink()}catch(e){if(e.name!=='AbortError')await copyShareLink()}};
 $('restoreInput').onchange=async()=>{let file=$('restoreInput').files?.[0];if(!file)return;try{let b=JSON.parse(await file.text());if(b.version!==1||!b.workout?.logs||typeof b.workout.start!=='string'||!b.routine?.days||typeof b.routine.days!=='object'||Array.isArray(b.routine.days))throw Error('Invalid Fuel Forward backup');if(!confirm('Replace the records on this device with this backup? Export current records first if needed.'))return;localStorage.setItem(key,JSON.stringify(b.workout));localStorage.setItem(routineKey,JSON.stringify(b.routine));location.reload()}catch(e){$('restoreStatus').textContent='Could not restore this backup.'}finally{$('restoreInput').value=''}};
 $('backup').onclick=()=>download('thrivestride-backup-'+today()+'.json','application/json',JSON.stringify({version:1,workout:state,routine},null,2));
-if($('settingsOpen')){$('settingsOpen').onclick=()=>$('settings').showModal();$('settingsClose').onclick=()=>$('settings').close();if(location.hash==='#settings'||location.hash==='#about')history.replaceState(null,'',location.pathname+location.search);}
+// Treat Settings as a dismissible layer, not a new screen or an app exit.
+function setupSettingsNavigation(dialog,opener,closer,nav,loc,events){
+ const marked=()=>nav.state?.fuelForwardSettings===true;
+ function show(){if(!dialog.open)dialog.showModal();dialog.scrollTop=0}
+ function open(){
+  if(dialog.open)return;
+  if(!marked())nav.pushState({...nav.state,fuelForwardSettings:true},'',loc.href);
+  show();
+ }
+ function dismiss(){
+  if(!dialog.open)return false;
+  dialog.close();
+  if(marked())nav.back();
+  return true;
+ }
+ opener.onclick=open;closer.onclick=dismiss;
+ dialog.addEventListener('cancel',e=>{e.preventDefault();dismiss()});
+ events.addEventListener('popstate',()=>{if(marked())show();else if(dialog.open)dialog.close()});
+ // A fresh interface load should start at the main dashboard, even after an update in Settings.
+ if(marked()){const state={...nav.state};delete state.fuelForwardSettings;nav.replaceState(state,'',loc.href)}
+ return dismiss;
+}
+if($('settingsOpen')){
+ if(location.hash==='#settings'||location.hash==='#about')history.replaceState(null,'',location.pathname+location.search);
+ window.dismissFuelForwardSettings=setupSettingsNavigation($('settings'),$('settingsOpen'),$('settingsClose'),history,location,window);
+}
+
 $('checkUpdate').onclick=async()=>{if(window.ThriveHealth){$('updateStatus').textContent='Checking for interface updates…';$('checkUpdate').disabled=true;try{window.ThriveHealth.postMessage(JSON.stringify({action:'checkUpdate'}));setTimeout(()=>{if($('checkUpdate').disabled){$('checkUpdate').disabled=false;$('updateStatus').textContent='No update response. Older Android versions require a new APK.'}},15000)}catch(e){$('checkUpdate').disabled=false;$('updateStatus').textContent='Update check unavailable.'}return}try{let reg=await navigator.serviceWorker.getRegistration();if(reg)await reg.update();$('updateStatus').textContent='Update check complete. Reload for the latest available build.'}catch(e){$('updateStatus').textContent='Update unavailable while offline.'}};
 if(!window.ThriveHealth&&'serviceWorker'in navigator&&location.protocol.startsWith('http')&&location.hostname!=='appassets.androidplatform.net')navigator.serviceWorker.register('./sw.js').catch(()=>{});
 let previousWorkoutDate=today();setInterval(()=>{if(today()!==previousWorkoutDate){previousWorkoutDate=today();closeTimer();workoutExpanded=false;selected=todayIndex();render()}},15000);

@@ -1,4 +1,4 @@
-# Fuel Forward · v1.0.33
+# Fuel Forward · v1.0.34
 
 Your Metabolic Health Companion. Independent, unofficial lifestyle companion. Deploy using Settings → Pages → Deploy from a branch → main → / (root).
 
@@ -35,3 +35,5 @@ Version 1.0.31 — Fat-free body weight automatically uses FFMI (fat-free mass i
 Version 1.0.32 — Tap any visible body-composition metric to expand one inline panel beneath its grid row. A chronological 30-calendar-day chart displays real readings at their measurement dates; the line connects observed readings, not fabricated daily data. Below it, a range bar uses available numerical reference boundaries and a marker in the metric's displayed units, with the existing green/yellow/red classification. A source status without numerical boundaries or an unsupported reference is explicitly identified rather than inventing a range. Tap the same tile or × to close. No new data permissions or changes to saved measurements.
 
 Version 1.0.33 — Two independent checkboxes per exercise. A daily challenge is complete if every exercise is checked in either session, including mixed sessions. Each exercise checked in both sessions earns one fifth of a bright-green inner calendar perimeter once the daily challenge is complete; all five brighten the tile and complete the perimeter. Today's outer outline, rest and extension colors, and once-daily adaptive progression are preserved. Existing first-session logs remain valid. Complete workout fills only exercises not checked in either session; CSV retains aggregate completion columns and adds both session columns. Bonus workouts are optional, not required for progression.
+
+Version 1.0.34 — Check for updates is a prominent top-level button immediately below the Settings header. Browser Back dismisses Settings and returns to the dashboard using a history entry; the Close button and dialog cancellation remove that entry. Android native wrapper 1.0.20 adds an explicit system-back callback that dismisses Settings instead of closing the activity; outside Settings the normal Android Back behavior remains. Web assets remain compatible with native version 19; the native gesture fix requires a newly built and installed compatible APK. Saved data and app package identity remain unchanged.

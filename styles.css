@@ -115,3 +115,8 @@ main>#steps.card{margin-bottom:8px}
 #fuelVolume{width:100%;min-height:32px;padding:0;accent-color:var(--accent)}
 #fuelVolumeRow[hidden],#fuelExact[hidden]{display:none!important}
 #fuelAlarmDialog{border-color:var(--accent)}
+
+.suggestion-form{display:grid;gap:10px;margin-top:10px}
+.suggestion-form input,.suggestion-form textarea{display:block;width:100%;margin-top:4px}
+.suggestion-form textarea{font:inherit;color:inherit;background:#26363a;border:1px solid #4b6064;border-radius:10px;padding:10px;resize:vertical;min-height:88px}
+#suggestionStatus[hidden]{display:none!important}

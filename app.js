@@ -591,6 +591,32 @@ function renderDailyTracking(d){
 }
 function addWater(oz){if(!Number.isFinite(oz)||oz<1||oz>200)return;foodDay(today()).water.push({oz,time:Date.now(),zone:phoneZone()});routineSave();renderRoutine()}
 for(const oz of [8,12,20,40])$('water'+oz).onclick=()=>addWater(oz);
+// Suggestion drafts and destination are kept separately from health and workout records.
+const suggestionKey='fuel-forward-suggestions-v1';
+let suggestionSaved={email:'',draft:''};
+try{const v=JSON.parse(localStorage.getItem(suggestionKey));if(v&&typeof v==='object')suggestionSaved={email:typeof v.email==='string'?v.email:'',draft:typeof v.draft==='string'?v.draft:''}}catch(e){}
+$('suggestionEmail').value=suggestionSaved.email;$('suggestionText').value=suggestionSaved.draft;
+function saveSuggestionDraft(){try{localStorage.setItem(suggestionKey,JSON.stringify({email:$('suggestionEmail').value.trim(),draft:$('suggestionText').value}))}catch(e){}}
+function suggestionStatus(message){const el=$('suggestionStatus');el.textContent=message;el.hidden=!message}
+$('suggestionEmail').oninput=$('suggestionText').oninput=()=>{saveSuggestionDraft();suggestionStatus('')};
+let suggestionReplyTimer=null;
+$('suggestionForm').onsubmit=e=>{
+ e.preventDefault();
+ const recipient=$('suggestionEmail').value.trim(),body=$('suggestionText').value.trim();
+ if(!$('suggestionForm').reportValidity())return;
+ if(!body){suggestionStatus('Enter a suggestion first.');return}
+ if(!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(recipient)){suggestionStatus('Enter one valid email address.');return}
+ saveSuggestionDraft();
+ if(window.ThriveHealth){
+  try{window.ThriveHealth.postMessage(JSON.stringify({action:'composeSuggestion',recipient,body}));clearTimeout(suggestionReplyTimer);suggestionReplyTimer=setTimeout(()=>suggestionStatus('If your email app did not open, install the latest Android APK.'),3500)}catch(e){suggestionStatus('Could not open email. Your draft is saved.')}
+ }else{
+  const link='mailto:'+encodeURIComponent(recipient)+'?subject='+encodeURIComponent('Fuel Forward suggestion')+'&body='+encodeURIComponent(body);
+  suggestionStatus('Send the prepared message in your email app. Your draft is saved here.');
+  window.location.href=link;
+ }
+};
+function applySuggestionResult(msg){clearTimeout(suggestionReplyTimer);suggestionStatus(msg.opened?'Send the prepared message in your email app. Your draft is saved here.':'Could not open an email app. Your draft is saved.')}
+
 const healthBridge=window.ThriveHealth;
 function requestHealth(action){if(!healthBridge){$('healthStatus').textContent='Install the native Android app to sync steps, weight and body fat.';return}try{healthBridge.postMessage(JSON.stringify({action}))}catch(e){$('healthStatus').textContent='Health Connect is unavailable.';renderDashboardHealthStatus({connected:false,status:'Health Connect is unavailable.'})}}
 // Keep routine sync diagnostics in Settings, not on the main dashboard.
@@ -618,7 +644,7 @@ function applyHealthResult(data){if(!data||typeof data!=='object')return;$('heal
  routineSave();renderRoutine();
  }
 }
-if(healthBridge){healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){$('updateStatus').textContent=String(msg.status||'Update check complete.');$('checkUpdate').disabled=false;}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect once to read steps, weight and body fat.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}
+if(healthBridge){healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){$('updateStatus').textContent=String(msg.status||'Update check complete.');$('checkUpdate').disabled=false;}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){applySuggestionResult(msg)}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect once to read steps, weight and body fat.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}
 $('healthConnect').onclick=()=>requestHealth('connect');$('healthRefresh').onclick=()=>requestHealth('refresh');
 setupComposition();setupMetricPanels();if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
 

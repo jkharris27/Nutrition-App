@@ -1,4 +1,4 @@
-# ThriveStride · v1.0.9
+# ThriveStride · v1.0.10
 
 Personal nutrition and exercise PWA. Deploy using Settings → Pages → Deploy from a branch → main → / (root).
 
@@ -6,4 +6,4 @@ Includes adaptive exercise targets with repeat days and manual difficulty contro
 
 Limits: no native health/scale sync, reliable background notifications, coaching insights or backup restore yet. Calendar export uses fixed reminders. Nutrition limits must be configured. Keep the same hosting origin and storage keys when updating. No personal health information included.
 
-Version 1.0.9 — Compact gear and QR share buttons modeled on Verse Study; settings open only on explicit tap.
+Version 1.0.10 — Three dashboard cards in Fueling, Workout, Steps order; unified workout calendar and checklist; simplified food history label and contextual return to today.

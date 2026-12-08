@@ -1,6 +1,6 @@
 # ThriveStride Android (first test build)
 
-Uses the same HTML, JavaScript and styles as the web app, packaged offline in a native Android WebView. Health Connect requests only read permissions for steps, weight and body fat. Daily step totals use Health Connect's aggregation, not a sum of overlapping device records. Weight and body fat readings from the past 29 days are stored by measurement date, retaining the latest reading per day. Newer manual weights are preserved. Body fat is a percentage, not a muscle mass measurement. Refresh occurs when the app opens, resumes and every minute while visible, not in the background.
+Uses the same HTML, JavaScript and styles as the web app, packaged offline in a native Android WebView. Health Connect requests only read permissions for steps, weight and body fat. Daily step totals use Health Connect's aggregation, not a sum of overlapping device records. Weight and body fat readings from the past 29 days are stored by measurement date, retaining the latest reading per day. The daily tracking display uses Health Connect readings only; manual entry is no longer offered. Existing local food, water and workout logs remain intact. Water entry uses 8, 12, 20 and 40 fl oz buttons. Body fat is a percentage, not a muscle mass measurement. Refresh occurs when the app opens, resumes and every minute while visible, not in the background.
 
 ## Build and test
 - Java 17, Android SDK 36, Gradle 8.11.1.

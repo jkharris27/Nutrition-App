@@ -1,6 +1,10 @@
 package com.thrivestride.app
 
+import android.Manifest
 import android.content.ClipData
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -67,6 +71,11 @@ class MainActivity : ComponentActivity() {
     private val permissionRequest = registerForActivityResult(
         PermissionController.createRequestPermissionResultContract()
     ) { refresh(false) }
+
+    private val fuelNotificationRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        FuelAlarms.restore(this)
+        send(FuelAlarms.status(this))
+    }
 
     private val chooseFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         fileCallback?.onReceiveValue(uri?.let { arrayOf(it) })
@@ -161,6 +170,18 @@ class MainActivity : ComponentActivity() {
                             "connect" -> refresh(true)
                             "refresh" -> refresh(false)
                             "checkUpdate" -> checkInterfaceUpdate(false)
+                            "fuelAlarmStatus" -> send(FuelAlarms.status(this))
+                            "scheduleFuelAlarm" -> FuelAlarms.sync(this, request)
+                            "fuelNotificationPermission" -> {
+                                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                    fuelNotificationRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                                }
+                            }
+                            "fuelExactPermission" -> if (Build.VERSION.SDK_INT >= 31 && !FuelAlarms.exact(this)) {
+                                runCatching { startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName"))) }
+                            }
                             "export" -> export(request)
                             "copyLink" -> {
                                 (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
@@ -212,7 +233,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (reply != null) refresh(false)
+        FuelAlarms.restore(this)
+        if (reply != null) { refresh(false); send(FuelAlarms.status(this)) }
     }
 
     private fun send(data: JSONObject) {

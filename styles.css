@@ -103,3 +103,15 @@ main{padding-top:0}
 main>header{position:sticky;top:0;z-index:20;background:var(--bg);margin:0 -16px;padding:8px 16px 6px;border-bottom:1px solid var(--line)}
 main>header>p.muted{margin:0 0 2px;font-size:12px;line-height:1.25}
 main>header h1{margin:2px 0}
+
+/* The page naturally scrolls only when content exceeds the viewport. */
+html,body{overscroll-behavior-y:none}
+main{padding-bottom:env(safe-area-inset-bottom,0px)}
+main>#steps.card{margin-bottom:8px}
+#calendarExpand:disabled{opacity:1;cursor:default}
+#calendarExpand:disabled .section-caret{display:none}
+.reminder-options{display:grid;gap:10px;margin:12px 0}
+.reminder-options label.row{font-size:16px;color:inherit;min-height:36px}
+#fuelVolume{width:100%;min-height:32px;padding:0;accent-color:var(--accent)}
+#fuelVolumeRow[hidden],#fuelExact[hidden]{display:none!important}
+#fuelAlarmDialog{border-color:var(--accent)}

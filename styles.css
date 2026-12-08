@@ -83,3 +83,12 @@ section[id]{scroll-margin-top:110px}main{padding-bottom:calc(24px + env(safe-are
 #workout .dashboard-heading{margin-bottom:8px}
 .exercise-steps{margin-top:12px;padding-top:12px}
 .body-metrics-content{margin:0;padding:0}
+
+/* Heading-level expansion and a common time-of-day meter. */
+.section-expand{display:inline-flex;align-items:center;gap:8px;background:transparent;border:0;border-radius:4px;padding:0;min-height:0;font:inherit;line-height:inherit;text-align:left;color:inherit}
+.section-caret{display:inline-block;width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg);color:var(--muted);flex:none;margin-right:3px}
+.section-expand[aria-expanded=true] .section-caret{transform:translateY(2px) rotate(225deg)}
+#nutritionExtra[hidden],#bodyMetricsExtra[hidden]{display:none!important}
+#dailyNutritionMeter{margin:6px 0 12px}
+.day-meter-track{position:relative;height:15px;border-radius:9px;background:#87969a;overflow:visible;margin:10px 4px 6px}
+.day-meter-marker{position:absolute;left:0%;top:-4px;width:8px;height:23px;border:2px solid #f7faf8;background:#172225;border-radius:4px;box-shadow:0 0 0 1px #172225;transform:translateX(-50%);transition:left .2s;z-index:1}

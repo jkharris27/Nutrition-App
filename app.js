@@ -76,7 +76,7 @@ function countdown(ms){let n=Math.max(0,Math.ceil(ms/1000));return [Math.floor(n
 let lastRoutineDate='',lastFoodDate='',lastZone='',historyDate=null;
 function renderRoutine(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel),now=Date.now(),complete=plannedMealsComplete(d.fuel);$('fuelBar').hidden=true;$('fuelLast').textContent=i?'Last: '+originalLabel(d.fuel[i-1]):'Not started';$('fuelLabel').textContent=complete?'Daily fuelings complete':'Next: '+nextName(d.fuel);$('fuelTarget').textContent=complete?'':timeLabel(target);$('fuelCountdown').textContent=complete?'✓':now>=target?'Due now':countdown(target-now);$('fuelNow').disabled=false;$('leanNow').disabled=false;$('fuelNow').textContent='Fueling';renderExtras(d);
 renderFoodHistory(day);
- let local=today(),stepsDay=foodDay(local);$('stepTotal').textContent=(stepsDay.stepSource==='Health Connect'?(stepsDay.steps||0):0).toLocaleString();$('stepGoalLabel').textContent='Goal: '+routine.goal.toLocaleString();$('stepBar').value=Math.min(1,(stepsDay.stepSource==='Health Connect'?(stepsDay.steps||0):0)/routine.goal);lastRoutineDate=local;renderDailyTracking(stepsDay);lastZone=phoneZone();lastFoodDate=day;
+ let local=today(),stepsDay=foodDay(local);renderStepMeter(stepsDay,local,now);lastRoutineDate=local;renderDailyTracking(stepsDay);lastZone=phoneZone();lastFoodDate=day;
 }
 function renderFoodHistory(activeDay){
  let bar=$('historyControls');if(!bar){bar=document.createElement('div');bar.id='historyControls';bar.innerHTML='<div class="row wrap" style="margin-top:12px"><label style="flex:1">Food log date<input id="foodHistoryDate" type="date"></label><button id="foodHistoryToday" class="smallButton">Today</button><button id="addPastFood" class="smallButton">Add missed entry</button></div>';$('fuelList').before(bar);$('foodHistoryDate').onchange=()=>{historyDate=$('foodHistoryDate').value||null;renderFoodHistory(activeFoodDate())};$('foodHistoryToday').onclick=()=>{historyDate=null;renderFoodHistory(activeFoodDate())};$('addPastFood').onclick=()=>editFoodEntry(null,null,historyDate||activeFoodDate())}
@@ -87,7 +87,7 @@ function renderFoodHistory(activeDay){
  if(day===activeDay&&!plannedMealsComplete(d.fuel)){for(let j=n;j<meals.length;j++){let row=document.createElement('div');row.className='fuelRow'+(j===n?' current':'');let a=document.createElement('span'),b=document.createElement('small');a.textContent=j===n?'Next '+nextName(d.fuel):meals[j].name;b.textContent=j===n?timeLabel(target)+' target':timeLabel(dayTime(day,meals[j].lo))+(meals[j].lo!==meals[j].hi?' – '+timeLabel(dayTime(day,meals[j].hi)):'');row.append(a,b);$('fuelList').append(row)}}else if(!events.length){$('fuelList').textContent='No food logged for this date.'}
 }
 let lastMeterMinute=-1;
-function fuelTick(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel),now=Date.now();if(lastRoutineDate!==today()||lastFoodDate!==activeFoodDate()||lastZone!==phoneZone())renderRoutine();let minute=Math.floor(now/60000);if(lastMeterMinute!==minute){lastMeterMinute=minute;const shown=historyDate||day;renderNutritionMeter(foodDay(shown),routine.extraLimits,shown,day)}if(target===null)return;$('fuelCountdown').textContent=now>=target?'Due now':countdown(target-now);if(now>=target-15*60000&&now<target+30*60000){let k='target-'+target;if(!routine.notified[k]){routine.notified[k]=true;routineSave();if('Notification'in window&&Notification.permission==='granted'){try{new Notification('Fuel Forward · Next '+nextName(d.fuel),{body:'Your target is '+timeLabel(target)+'.'})}catch(e){}}if(navigator.vibrate)navigator.vibrate([200,100,200])}}}
+function fuelTick(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel),now=Date.now();if(lastRoutineDate!==today()||lastFoodDate!==activeFoodDate()||lastZone!==phoneZone())renderRoutine();let minute=Math.floor(now/60000);if(lastMeterMinute!==minute){lastMeterMinute=minute;const shown=historyDate||day;renderNutritionMeter(foodDay(shown),routine.extraLimits,shown,day);renderStepMeter(foodDay(today()),today(),now)}if(target===null)return;$('fuelCountdown').textContent=now>=target?'Due now':countdown(target-now);if(now>=target-15*60000&&now<target+30*60000){let k='target-'+target;if(!routine.notified[k]){routine.notified[k]=true;routineSave();if('Notification'in window&&Notification.permission==='granted'){try{new Notification('Fuel Forward · Next '+nextName(d.fuel),{body:'Your target is '+timeLabel(target)+'.'})}catch(e){}}if(navigator.vibrate)navigator.vibrate([200,100,200])}}}
 function recordMeal(type){let d=routineDay(),c=mealCounts(d.fuel);if((type==='fuel'?c.fuel>=5:c.lean>=1)&&!confirm('This is beyond your planned daily meals. Record it anyway?'))return;if(d.fuel.length&&Date.now()-d.fuel.at(-1).time<60000&&!confirm("Another meal was logged within the last minute. Log this meal too?"))return;d.fuel.push({...newFoodTime(),type});d.fuel.sort((a,b)=>a.time-b.time);routineSave();renderRoutine()}$('fuelNow').onclick=()=>recordMeal('fuel');$('leanNow').onclick=()=>recordMeal('lean');
 function editFoodEntry(item,list,day){
  let dlg=document.createElement('dialog'),z=item?entryZone(item):phoneZone(),p=zoneParts(item?.time??Date.now(),z),originalKind=item?(list===foodDay(day).fuel?item.type:list===foodDay(day).snacks?'snack':'condiment'):'fuel';
@@ -190,15 +190,38 @@ function nutritionBarVisual(m){
  if(marker>0){const stops=m.state==='yellow'&&!m.over?[green+' 0%',green+' '+warningStart+'%',yellow+' '+marker+'%']:[completed+' 0%',completed+' '+marker+'%'];background='linear-gradient(to right,'+stops.join(',')+','+gray+' '+marker+'%,'+gray+' 100%)';}
  return {marker,background,completed,remaining:gray};
 }
+function stepPaceState(count,goal,dayPosition,available){
+ const elapsed=Math.max(0,Math.min(1,dayPosition/100)),expected=goal*elapsed;
+ if(!available)return {dayPosition,state:'neutral',risk:0,over:false};
+ // A short early-day grace period and 10% tolerance avoid premature warnings.
+ const behind=count<goal&&(elapsed>=1||(elapsed>=.10&&count<expected*.90));
+ return {dayPosition,state:behind?'yellow':'green',risk:behind?Math.max(0,Math.min(1,1-count/Math.max(1,expected))):0,over:false};
+}
+function renderStepMeter(d,day=today(),now=Date.now()){
+ const available=d.stepSource==='Health Connect'&&Number.isFinite(d.steps),count=available?Math.max(0,d.steps):0,goal=routine.goal;
+ const position=nutritionDayPosition(day,now,day),m=stepPaceState(count,goal,position,available);
+ const visual=nutritionBarVisual(m),bar=$('stepBar'),marker=$('stepMarker');
+ $('stepTotal').textContent=count.toLocaleString();$('stepGoalLabel').textContent='Goal: '+goal.toLocaleString();
+ bar.style.background=available?visual.background:'#87969a';marker.style.left=visual.marker+'%';
+ bar.setAttribute('aria-valuenow',String(Math.round(position)));
+ bar.setAttribute('aria-valuetext',Math.round(position)+'% of the day; '+(available?count+' of '+goal+' steps; '+(count>=goal?'goal reached':m.state==='yellow'?'behind pace':'on pace'):'step data unavailable'));
+}
+function wireSectionToggle(button,panel,onCollapse){
+ button.onclick=()=>{
+  const open=panel.hidden;panel.hidden=!open;button.setAttribute('aria-expanded',String(open));
+  if(!open&&onCollapse)onCollapse();
+ };
+}
 function renderNutritionMeter(d,l,day=activeFoodDate(),activeDay=activeFoodDate()){
  const m=nutritionMeterState(d,l,day===activeDay,day),colors={green:'#a8e4a8',yellow:'#f4cc65',red:'#ff9b91',neutral:'#b3c1c3'};
  let meter=$('dailyNutritionMeter');
  if(!meter){
-  meter=document.createElement('details');meter.id='dailyNutritionMeter';meter.style.cssText='margin:6px 0 12px';
-  meter.innerHTML='<summary style="list-style:none;cursor:pointer"><div style="display:flex;justify-content:flex-end"><small>Details ▾</small></div><div id="nutritionTrack" role="meter" aria-label="Fueling day progress" aria-valuemin="0" aria-valuemax="100" style="position:relative;height:15px;border-radius:9px;background:#70bd79;overflow:visible;margin:10px 4px 6px"><span id="nutritionFill" style="position:absolute;top:-4px;width:8px;height:23px;border:2px solid #f7faf8;background:#172225;border-radius:4px;box-shadow:0 0 0 1px #172225;transform:translateX(-50%);transition:left .2s;z-index:1"></span></div></summary><p style="margin:10px 0 4px"><strong id="nutritionStatus"></strong></p><p id="nutritionDetails" class="muted" style="font-size:13px;margin-top:10px"></p>';
+  meter=document.createElement('div');meter.id='dailyNutritionMeter';
+  meter.innerHTML='<div id="nutritionTrack" class="day-meter-track" role="meter" aria-label="Fueling day progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="nutritionFill" class="day-meter-marker" aria-hidden="true"></span></div><div id="nutritionExtra" hidden><p style="margin:10px 0 4px"><strong id="nutritionStatus"></strong></p><p id="nutritionDetails" class="muted" style="font-size:13px;margin-top:10px"></p></div>';
   $('fuelBar').after(meter);$('fuelBar').style.display='none';
-   const history=$('foodHistoryDetails');if(history)meter.append(history);
+  const panel=$('nutritionExtra'),history=$('foodHistoryDetails');if(history)panel.append(history);
   const breakdown=$('nutritionBreakdown');if(breakdown){$('nutritionDetails').before(breakdown);breakdown.hidden=false;}else{const legacy=$('extraCounts')?.parentElement;if(legacy){$('nutritionDetails').before(legacy);}}
+  wireSectionToggle($('fuelExpand'),panel);
  }
  const visual=nutritionBarVisual(m);$('nutritionTrack').style.background=visual.background;$('nutritionFill').style.left=visual.marker+'%';$('nutritionFill').style.borderColor=visual.marker===0&&m.state!=='green'?colors[m.state]:'#f7faf8';
  $('nutritionStatus').textContent=m.label;$('nutritionStatus').style.color=colors[m.state];
@@ -436,7 +459,7 @@ function setupMetricPanels(){
   const toggle=()=>{selectedMetric=selectedMetric===key?null:key;updateMetricSelection();renderMetricPanel()};
   tile.onclick=toggle;tile.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle()}};
  }
- const more=$('compositionExtra')?.closest('details');if(more)more.addEventListener('toggle',()=>{if(!more.open&&selectedMetric&&more.contains(metricTile(selectedMetric))){selectedMetric=null;updateMetricSelection();renderMetricPanel()}});
+ const more=$('bodyMetricsExtra');wireSectionToggle($('metricsExpand'),more,()=>{if(selectedMetric&&more.contains(metricTile(selectedMetric))){selectedMetric=null;updateMetricSelection();renderMetricPanel()}});
  updateMetricSelection();
 }
 function renderComposition(){

@@ -15,8 +15,11 @@ Uses the same HTML, JavaScript and styles as the web app, packaged offline in a 
 4. In Samsung Health, enable sharing steps and weight with Health Connect. In ThriveStride, open Settings → Daily tracking & health sync → Connect Health Connect, and grant read access.
 5. Verify totals against Health Connect/Samsung Health. Exact synchronization depends on source permissions and when the source last wrote its data.
 
-No personal information is sent to GitHub or a server. The browser app and Android app have separate local storage. Backup files contain private records. The Android app has no network permission and uses packaged assets; updates require a new APK. The code is not yet verified on a physical device.
+No personal information is sent to GitHub or a server. The browser app and Android app have separate local storage. Backup files contain private records. Starting with native version 1.0.19, the app uses HTTPS to fetch public revision-pinned interface assets from this repository, while its embedded browser remains offline. The native wrapper keeps the appassets origin and local records. On cold launch it checks for a compatible update; in Settings, Check for updates applies available interface changes. Failed downloads leave the last complete interface in place. Native changes (including permissions) still require a new APK. The code is not yet verified on a physical device.
 
 See Android developer documentation: https://developer.android.com/health-and-fitness/health-connect/get-started
 
 Version 1.0.18 adds all 13 body composition fields, optional Health Connect reads for height, lean mass, body water mass, bone mass and BMR, calculated BMI and paired fat-free/body water estimates, local CSV import for recognized scale columns, and customizable reference colors. Missing measurements remain unavailable; vendor thresholds are not assumed. CSV formats vary and must be tested against real exports. No personal data is committed.
+
+## Interface update compatibility
+For web-only changes, update the shared assets and bump the visible web version and `native-web.json` webVersion when appropriate. Keep minimumNativeVersion at 19 unless changes require new native functionality; then bump it along with the APK versionCode. The updater fetches only a fixed allowlist of public files at the main branch's resolved commit, rejects incompatible versions, and stages the entire set before activation. No user records go to GitHub. This is a first implementation; device testing and stable APK signing are still required.

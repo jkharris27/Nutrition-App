@@ -59,6 +59,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var exportText: String? = null
+    private lateinit var updater: WebUpdater
+    @Volatile private var updateDirectory: java.io.File? = null
+    private var checkingUpdate = false
 
     private val permissionRequest = registerForActivityResult(
         PermissionController.createRequestPermissionResultContract()
@@ -96,8 +99,28 @@ class MainActivity : ComponentActivity() {
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
+        updater = WebUpdater(this)
+        updateDirectory = updater.activeDirectory()
+        val bundled = WebViewAssetLoader.AssetsPathHandler(this)
         val loader = WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build()
+            .addPathHandler("/assets/", WebViewAssetLoader.PathHandler { path ->
+                val mime = WebUpdater.mime[path]
+                if (mime == null) null else {
+                    val dir = updateDirectory
+                    val downloaded = dir?.let { java.io.File(it, path) }
+                    val response = if (downloaded?.isFile == true) {
+                        runCatching {
+                            WebResourceResponse(mime, if (mime == "image/png") null else "UTF-8", downloaded.inputStream())
+                        }.getOrNull()
+                    } else if (dir == null) bundled.handle(path) else null
+                    response?.apply {
+                        responseHeaders = mapOf(
+                            "Cache-Control" to "no-store",
+                            "Content-Security-Policy" to "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; manifest-src 'self'"
+                        )
+                    }
+                }
+            }).build()
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -105,6 +128,10 @@ class MainActivity : ComponentActivity() {
             allowContentAccess = true
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             javaScriptCanOpenWindowsAutomatically = false
+            blockNetworkLoads = true
+            cacheMode = WebSettings.LOAD_NO_CACHE
+            allowFileAccessFromFileURLs = false
+            allowUniversalAccessFromFileURLs = false
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -132,6 +159,7 @@ class MainActivity : ComponentActivity() {
                         when (request.optString("action")) {
                             "connect" -> refresh(true)
                             "refresh" -> refresh(false)
+                            "checkUpdate" -> checkInterfaceUpdate(false)
                             "export" -> export(request)
                             "copyLink" -> {
                                 (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
@@ -146,7 +174,25 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        web.loadUrl("$origin/assets/index.html")
+        web.loadData("<html><body style='background:#10191c;color:white;font-family:sans-serif;padding:24px'>Opening ThriveStride…</body></html>", "text/html", "UTF-8")
+        checkInterfaceUpdate(true)
+    }
+
+    private fun checkInterfaceUpdate(startup: Boolean) {
+        if (checkingUpdate) return
+        checkingUpdate = true
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { updater.check() }
+            checkingUpdate = false
+            if (startup || result.changed) {
+                updateDirectory = updater.activeDirectory()
+                reply = null
+                web.loadUrl("$origin/assets/index.html")
+                if (result.changed) Toast.makeText(this@MainActivity, result.status, Toast.LENGTH_SHORT).show()
+            } else {
+                send(JSONObject().put("type", "update").put("status", result.status))
+            }
+        }
     }
 
     override fun onResume() {

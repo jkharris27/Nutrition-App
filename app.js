@@ -134,7 +134,7 @@ function nutritionDayPosition(day,now,activeDay=activeFoodDate()){
  const start=dayTime(day,preferred[0]),end=dayTime(day,preferred.at(-1));
  return Math.max(0,Math.min(100,100*(now-start)/Math.max(1,end-start)));
 }
-function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now(),snapshot=false){
+function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now(),snapshot=false,snapshotDue=undefined){
  const c=mealCounts(d.fuel),t=extraStats(d),portion=d.fuel.reduce((n,x)=>n+Math.max(0,(x.quantity??1)-1),0);
  const fuelPortions=d.fuel.filter(x=>x.type==='fuel').reduce((n,x)=>n+(x.quantity??1),0),leanPortions=d.fuel.filter(x=>x.type==='lean').reduce((n,x)=>n+(x.quantity??1),0);
  const planned=Math.min(fuelPortions,5)+Math.min(leanPortions,1);
@@ -161,7 +161,7 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
    return meaningful&&used>=0.5&&projected>1+1e-8;
  }):[];
  const pace=forecast&&!plannedMealsComplete(d.fuel)?projectMealPace(d.fuel,day,now):null;
- const ordered=d.fuel.filter(x=>Number.isFinite(x.time)).slice().sort((a,b)=>a.time-b.time),gaps=ordered.slice(1).map((x,i)=>(x.time-ordered[i].time)/60000);const lateGap=Math.max(0,...gaps.map(g=>g-180));const current=snapshot||day===activeFoodDate(), historical=!snapshot&&day<activeFoodDate(), due=nextFuel(day,ordered);const elapsedLate=due===null?0:current?Math.max(0,(now-due)/60000-30):historical&&ordered.length?Math.max(0,(dayTime(day,23*60+59)-due)/60000-30):0;const assessmentTime=historical?dayTime(day,preferred.at(-1)+30):now;const expected=preferred.filter(m=>dayTime(day,m)+30*60000<=assessmentTime).length;const missed=Math.max(0,expected-(Math.min(c.fuel,5)+Math.min(c.lean,1)));const timingRisk=Math.max(0,Math.min(1,Math.max(lateGap,elapsedLate)/180,));const timingIssue=timingRisk>0||missed>0||gaps.some(g=>g<120);const trending=!over&&(trends.length>0||(pace?.excess??0)>1e-8||timingIssue);
+ const ordered=d.fuel.filter(x=>Number.isFinite(x.time)).slice().sort((a,b)=>a.time-b.time),gaps=ordered.slice(1).map((x,i)=>(x.time-ordered[i].time)/60000);const lateGap=Math.max(0,...gaps.map(g=>g-180));const current=snapshot||day===activeFoodDate(), historical=!snapshot&&day<activeFoodDate(), due=snapshotDue===undefined?nextFuel(day,ordered):snapshotDue;const elapsedLate=due===null?0:current?Math.max(0,(now-due)/60000-30):historical&&ordered.length?Math.max(0,(dayTime(day,23*60+59)-due)/60000-30):0;const assessmentTime=historical?dayTime(day,preferred.at(-1)+30):now;const expected=preferred.filter(m=>dayTime(day,m)+30*60000<=assessmentTime).length;const missed=Math.max(0,expected-(Math.min(c.fuel,5)+Math.min(c.lean,1)));const timingRisk=Math.max(0,Math.min(1,Math.max(lateGap,elapsedLate)/180,));const timingIssue=timingRisk>0||missed>0||gaps.some(g=>g<120);const trending=!over&&(trends.length>0||(pace?.excess??0)>1e-8||timingIssue);
  const projectedExtra=trends.length?Math.max(...trends.map(k=>ratio(k)*6/stages-1)):0;
  const risk=Math.max(0,Math.min(1,Math.max((pace?.excess??0)/6,projectedExtra,timingRisk,missed/Math.max(1,expected),timingIssue?0.2:0)));
  const allowed=keys.length?Math.max(0,...keys.map(k=>Math.min(1,ratio(k)))):0;
@@ -237,13 +237,16 @@ function nutritionTimelineVisual(d,l,day,activeDay,m,now=Date.now()){
  for(let t=start+60000;t<through;t+=60000)times.add(t);
  for(const x of logged)if(x.time>=start&&x.time<=through)times.add(x.time);
  let previous=null,lockedRed=false,redReasons=[],transitions=[];
+ const dueCache=new Map();
  const stops=[];
  const position=t=>Math.max(0,Math.min(marker,100*(t-start)/(end-start)));
  const add=(col,p)=>stops.push(col+' '+p.toFixed(4)+'%');
  for(const t of [...times].sort((a,b)=>a-b)){
    const partial={...d,fuel:d.fuel.filter(x=>Number.isFinite(x.time)&&x.time<=t),snacks:d.snacks.filter(x=>Number.isFinite(x.time)&&x.time<=t),condiments:d.condiments.filter(x=>Number.isFinite(x.time)&&x.time<=t)};
    // Recompute at the actual event and each elapsed minute, without looking ahead.
-   const s=t===through&&day<activeDay?m:nutritionMeterState(partial,l,true,day,t,true);
+   const key=partial.fuel.length;
+   if(!dueCache.has(key))dueCache.set(key,nextFuel(day,partial.fuel));
+   const s=t===through&&day<activeDay?m:nutritionMeterState(partial,l,true,day,t,true,dueCache.get(key));
    if(s.state==='red'&&!lockedRed){lockedRed=true;redReasons=s.reasons.slice();}
    const current=lockedRed?'red':s.state;
    const col=current==='green'&&!partial.fuel.length&&!partial.snacks.length&&!partial.condiments.length?gray:colors[current];
@@ -299,7 +302,7 @@ function renderNutritionMeter(d,l,day=activeFoodDate(),activeDay=activeFoodDate(
  $('nutritionTrack').setAttribute('aria-valuetext','Approximate position in the fueling day, '+m.label);
  const firstYellow=visual.transitions?.find(x=>x.state==='yellow'),firstRed=visual.transitions?.find(x=>x.state==='red');
  const transitionText=[firstYellow?'Yellow '+timeLabel(firstYellow.time)+': '+(firstYellow.reasons[0]||'Off track'):null,firstRed?'Red '+timeLabel(firstRed.time)+': '+(firstRed.reasons[0]||'Daily target no longer achievable'):null].filter(Boolean);
- const detailReasons=[...new Set([...(visual.redReasons||[]),...m.reasons])];
+ const detailReasons=[...new Set([...(visual.redReasons||[]),...m.reasons])].filter(reason=>reason!==firstYellow?.reasons[0]&&reason!==firstRed?.reasons[0]);
  $('nutritionDetails').textContent=[...transitionText,...detailReasons,displayState==='red'?'Continue your planned meals.':null].filter(Boolean).join(' • ')|| (m.label==='Not started'?'':'Fueling on track.');
  $('nutritionDetails').style.color='#e4eaeb';
  $('extraStatus').textContent='';

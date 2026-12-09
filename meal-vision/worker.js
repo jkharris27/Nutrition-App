@@ -31,6 +31,7 @@ export default {async fetch(request,env) {
   if(path!=="/analyze")return json({error:"Not found"},404);
   if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{...headers,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type","Access-Control-Max-Age":"600"}});
   if(request.method!=="POST")return json({error:"Method not allowed"},405);
+  if(!origin)return json({error:"App origin required"},403);
   if(!env.AI||!env.MEAL_LIMIT)return json({error:"Service not configured"},503);
   if(!request.headers.get("Content-Type")?.toLowerCase().startsWith("application/json"))return json({error:"JSON required"},415);
   const ip=request.headers.get("CF-Connecting-IP")||"unknown";

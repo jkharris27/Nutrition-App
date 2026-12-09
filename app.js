@@ -191,7 +191,14 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  const intakeSeverity=Math.max(extraMeals/2,Math.max(0,worst-1),extremeSnacks?1:0);
  const timingSeverity=Math.min(1,cumulativeGapDeviation/180);
  const combinedSevere=over&&timingSeverity>=0.25&&intakeSeverity>=0.25&&intakeSeverity+timingSeverity>=1;
- const state=severe||severeTiming||combinedSevere?'red':over||trending||cumulativeGapDeviation>0?'yellow':'green';
+ // Continuous adherence score. Timing alone can approach yellow/orange but
+ // cannot make a recoverable day red. These are program UI heuristics.
+ const timingLoad=0.65*(1-Math.exp(-cumulativeGapDeviation/120));
+ const forecastLoad=Math.min(0.36,Math.max(0,projectedExtra)*0.22+Math.max(0,pace?.excess??0)*0.05);
+ const intakeLoad=Math.min(1,Math.max(0,intakeSeverity));
+ const red=severe||severeTiming||combinedSevere;
+ const severity=red?1:Math.min(0.92,timingLoad+intakeLoad*0.78+forecastLoad);
+ const state=red?'red':severity>=0.18||over||trending?'yellow':'green';
  const reasons=[];
  if(extremeSnacks)reasons.push(num(solidSnacks)+' snack servings logged');
  if(combinedSevere&&!severe&&!severeTiming)reasons.push('Excess intake and irregular fueling together');
@@ -210,7 +217,7 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  if(firstLate>0&&ordered.length)reasons.push('Late first meal');
  if(gaps.some(g=>g>180)||openGap>0)reasons.push('More than 3 hours between meals');
  if(gaps.some(g=>g<120))reasons.push('Meals less than 2 hours apart');
- return {dayPosition:nutritionDayPosition(day,now,snapshot?day:activeFoodDate()),progress:Math.max(0,Math.min(100,base)),trending,over,value,state,risk,label:state==='red'?'Daily target no longer achievable':state==='yellow'?(historical?'Off track':'Off track — adjust remaining fuelings'):planned===6?'Planned meals complete':planned===0&&extraServings===0?'Not started':'On track',reasons};
+ return {dayPosition:nutritionDayPosition(day,now,snapshot?day:activeFoodDate()),progress:Math.max(0,Math.min(100,base)),trending,over,value,state,risk,severity,label:state==='red'?'Daily target no longer achievable':state==='yellow'?(historical?'Off track':'Off track — adjust remaining fuelings'):planned===6?'Planned meals complete':planned===0&&extraServings===0?'Not started':'On track',reasons};
 }
 function nutritionBarVisual(m){
  const green='#70bd79',yellow='#efc453',red='#ee8078',gray='#87969a';
@@ -225,41 +232,53 @@ function nutritionBarVisual(m){
 }
 // Reconstruct the nutrition color history from logged entry times and elapsed fueling windows.
 // Keep the clock marker and steps meter behavior unchanged.
+// Continuous color mapping: green -> yellow -> orange -> red.
+function nutritionSeverityColor(value){
+ const stops=[[0,[112,189,121]],[0.46,[239,196,83]],[0.75,[239,151,79]],[1,[238,128,120]]];
+ const v=Math.max(0,Math.min(1,value));
+ for(let i=1;i<stops.length;i++)if(v<=stops[i][0]){
+   const [lo,a]=stops[i-1],[hi,b]=stops[i],f=(v-lo)/(hi-lo);
+   return 'rgb('+a.map((n,j)=>Math.round(n+(b[j]-n)*f)).join(',')+')';
+ }
+ return 'rgb(238,128,120)';
+}
 function nutritionTimelineVisual(d,l,day,activeDay,m,now=Date.now()){
- const visual=nutritionBarVisual(m),marker=visual.marker;
- const gray='#87969a',colors={green:'#70bd79',yellow:'#efc453',red:'#ee8078'};
- const logged=[...d.fuel,...d.snacks,...d.condiments].filter(x=>Number.isFinite(x.time));
+ const visual=nutritionBarVisual(m),marker=visual.marker,gray='#87969a';
  if(day>activeDay)return {...visual,background:gray,transitions:[],state:m.state};
  const start=dayTime(day,preferred[0]),end=dayTime(day,preferred.at(-1));
  const through=Math.min(dayTime(day,23*60+59),day<activeDay?dayTime(day,23*60+59):now);
  if(through<start)return {...visual,transitions:[],state:m.state};
+ const logged=[...d.fuel,...d.snacks,...d.condiments].filter(x=>Number.isFinite(x.time));
  const times=new Set([start,through]);
  for(let t=start+60000;t<through;t+=60000)times.add(t);
  for(const x of logged)if(x.time>=start&&x.time<=through)times.add(x.time);
- let previous=null,lockedRed=false,redReasons=[],transitions=[];
- const dueCache=new Map();
- const stops=[];
+ const dueCache=new Map(),points=[],transitions=[];
+ let lockedRed=false,redReasons=[],previousState='green',shown=0,previousTime=start,prevTarget=0;
  const position=t=>Math.max(0,Math.min(marker,100*(t-start)/(end-start)));
- const add=(col,p)=>stops.push(col+' '+p.toFixed(4)+'%');
  for(const t of [...times].sort((a,b)=>a-b)){
    const partial={...d,fuel:d.fuel.filter(x=>Number.isFinite(x.time)&&x.time<=t),snacks:d.snacks.filter(x=>Number.isFinite(x.time)&&x.time<=t),condiments:d.condiments.filter(x=>Number.isFinite(x.time)&&x.time<=t)};
-   // Recompute at the actual event and each elapsed minute, without looking ahead.
    const key=partial.fuel.length;
    if(!dueCache.has(key))dueCache.set(key,nextFuel(day,partial.fuel));
    const s=t===through&&day<activeDay?m:nutritionMeterState(partial,l,true,day,t,true,dueCache.get(key));
+   const elapsed=Math.max(0,(t-previousTime)/60000);
+   // Small events move color gently; larger events move it faster.
+   // Advance toward the previous target before processing a new event,
+   // so a new snack cannot recolor earlier history.
+   if(!lockedRed)shown+=Math.sign(prevTarget-shown)*Math.min(Math.abs(prevTarget-shown),elapsed*(0.004+0.016*Math.abs(prevTarget-shown)));
    if(s.state==='red'&&!lockedRed){lockedRed=true;redReasons=s.reasons.slice();}
-   const current=lockedRed?'red':s.state;
-   const col=current==='green'&&!partial.fuel.length&&!partial.snacks.length&&!partial.condiments.length?gray:colors[current];
-   if(previous!==col){
-     if(previous!==null)add(previous,position(t));
-     add(col,position(t));
-     if(current!=='green'||previous!==null)transitions.push({time:t,state:current,reasons:lockedRed?redReasons:s.reasons.slice()});
-     previous=col;
-   }
+   const state=lockedRed?'red':s.state;
+   if(state!==previousState){transitions.push({time:t,state,reasons:lockedRed?redReasons:s.reasons.slice()});previousState=state;}
+   if(lockedRed)shown=1;
+   prevTarget=lockedRed?1:s.severity;
+   previousTime=t;
+   // Preserve event timing and use continuous colors, rather than abrupt
+   // equal-position color stops at every green/yellow boundary.
+   points.push({p:position(t),color:nutritionSeverityColor(shown)});
  }
- if(!stops.length)return {...visual,transitions,state:m.state};
- add(previous,marker);
- add(gray,marker);add(gray,100);
+ const visible=points.filter((p,i)=>i===0||i===points.length-1||i%5===0||p.color!==points[i-1].color);
+ const stops=visible.map(p=>p.color+' '+p.p.toFixed(4)+'%');
+ const finalColor=lockedRed?nutritionSeverityColor(1):nutritionSeverityColor(shown);
+ stops.push(finalColor+' '+marker+'%',gray+' '+marker+'%',gray+' 100%');
  return {...visual,background:'linear-gradient(to right,'+stops.join(',')+')',transitions,state:lockedRed?'red':m.state,redReasons};
 }
 function stepPaceState(count,goal,dayPosition,available){

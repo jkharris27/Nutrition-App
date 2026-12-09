@@ -147,8 +147,18 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  // Explicit extreme-intake safeguard when no snack allowance is configured; counts solid snack servings, not gum pieces.
  const solidSnacks=d.snacks.filter(x=>!/\bgum\b/i.test(x.name||x.food||'')).reduce((n,x)=>n+(x.quantity??1),0);
  const extremeSnacks=solidSnacks>=15;
- const severe=extraMeals>=2||worst>=2||extremeSnacks;
- const over=extraMeals>1e-8||excess.length>0||extremeSnacks;
+ // If no personal allowance is set, use provisional adherence safeguards.
+ // A typical optional snack includes up to 3 gum pieces; 10g is a warning
+ // reference, not a verified Trilivy carbohydrate allowance or ketosis threshold.
+ const gumPieces=d.snacks.filter(x=>/\bgum\b/i.test(x.name||x.food||'')).reduce((n,x)=>n+(x.quantity??1),0);
+ const snackUnits=solidSnacks+gumPieces/3;
+ const fallbackCarbLoad=l.carb==null?Math.max(0,(t.carb-10)/40):0;
+ const fallbackSnackLoad=l.snack==null?Math.max(0,(snackUnits-1)/4):0;
+ const fallbackCondimentLoad=l.condiment==null?Math.max(0,(t.condiment-3)/9):0;
+ const fallbackLoad=Math.max(fallbackCarbLoad,fallbackSnackLoad,fallbackCondimentLoad);
+ const extremeCarbs=t.carb>=50;
+ const severe=extraMeals>=2||worst>=2||extremeSnacks||extremeCarbs||fallbackLoad>=1;
+ const over=extraMeals>1e-8||excess.length>0||extremeSnacks||extremeCarbs||fallbackLoad>0;
  // Forecast uses logged extras per completed meal stage, assuming normal remaining meals.
  // It is a caution about continued pace, not a prediction of actual food choices.
  const stages=Math.max(1,Math.min(6,Math.min(c.fuel,5)+Math.min(c.lean,1)));
@@ -188,7 +198,7 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  });
  // A single extended meal gap is a recoverable warning, not a failed day.
  const severeTiming=cannotFinish||wasImpossible;
- const intakeSeverity=Math.max(extraMeals/2,Math.max(0,worst-1),extremeSnacks?1:0);
+ const intakeSeverity=Math.max(extraMeals/2,Math.max(0,worst-1),fallbackLoad,extremeSnacks||extremeCarbs?1:0);
  const timingSeverity=Math.min(1,cumulativeGapDeviation/180);
  const combinedSevere=over&&timingSeverity>=0.25&&intakeSeverity>=0.25&&intakeSeverity+timingSeverity>=1;
  // Continuous adherence score. Timing alone can approach yellow/orange but
@@ -200,7 +210,10 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  const severity=red?1:Math.min(0.92,timingLoad+intakeLoad*0.78+forecastLoad);
  const state=red?'red':severity>=0.18||over||trending?'yellow':'green';
  const reasons=[];
- if(extremeSnacks)reasons.push(num(solidSnacks)+' snack servings logged');
+ if(extremeCarbs||fallbackCarbLoad>0)reasons.push(num(t.carb)+' g extra carbs logged');
+ if(gumPieces>3&&(fallbackSnackLoad>0||extremeCarbs))reasons.push(num(gumPieces)+' pieces of gum');
+ if(extremeSnacks||solidSnacks>1&&fallbackSnackLoad>0)reasons.push(num(solidSnacks)+' snack servings logged');
+ if(fallbackCondimentLoad>0)reasons.push(num(t.condiment)+' condiment servings logged');
  if(combinedSevere&&!severe&&!severeTiming)reasons.push('Excess intake and irregular fueling together');
  if(c.fuel>5)reasons.push((c.fuel-5)+' extra fueling'+(c.fuel-5===1?'':'s'));
  if(c.lean>1)reasons.push((c.lean-1)+' extra Lean & Green');

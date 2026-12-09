@@ -230,11 +230,11 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  else if(missed>0||elapsedLate>0)reasons.push('Behind fueling schedule');
  if(wasImpossible&&!cannotFinish)reasons.push('Regular fueling schedule could no longer be completed');
  if(recovered&&!red)reasons.push('4 & 2 completed — a constructive alternative to abandoning the plan.');
- else if(recoveryPossible&&state==='yellow')reasons.push('You can still finish with 4 Fuelings and 2 Lean & Green meals rather than abandoning your plan.');
+ else if(recoveryPossible&&state==='yellow'&&(timingIssue||c.lean===2))reasons.push('You can still finish with 4 Fuelings and 2 Lean & Green meals rather than abandoning your plan.');
  if(firstLate>0&&ordered.length)reasons.push('Late first meal');
  if(gaps.some(g=>g>180)||openGap>0)reasons.push('More than 3 hours between meals');
  if(gaps.some(g=>g<120))reasons.push('Meals less than 2 hours apart');
- return {dayPosition:nutritionDayPosition(day,now,snapshot?day:activeFoodDate()),progress:Math.max(0,Math.min(100,base)),trending,over,value,state,risk,severity,label:state==='red'?'Daily target no longer achievable':recovered?'4 & 2 completed':state==='yellow'?(historical?'Off track':'Off track — adjust remaining fuelings'):planned===6?'Planned meals complete':planned===0&&extraServings===0?'Not started':'On track',reasons};
+ return {dayPosition:nutritionDayPosition(day,now,snapshot?day:activeFoodDate()),progress:Math.max(0,Math.min(100,base)),trending,over,value,state,risk,severity,label:state==='red'?'Daily target no longer achievable':recovered?'4 & 2 completed':state==='yellow'?'Off track':planned===6?'Planned meals complete':planned===0&&extraServings===0?'Not started':'On track',reasons};
 }
 function nutritionBarVisual(m){
  const green='#70bd79',yellow='#efc453',red='#ee8078',gray='#87969a';
@@ -323,13 +323,14 @@ function wireSectionToggle(button,panel,onCollapse){
 function nutritionCoachingSummary(m,visual,historical){
  const state=visual.state||m.state;
  const reasons=[...(visual.redReasons||[]),...m.reasons].join(' ');
- const timing=/behind fueling|irregular fueling|hours between|hours apart|late first|missed fueling|missed Lean|schedule|remaining meals/i.test(reasons);
+ const timing=/behind fueling|irregular fueling|hours between|hours apart|late first|missed fueling|missed Lean|ahead of schedule|regular fueling schedule|remaining meals/i.test(reasons);
  const intake=/gum|snack|condiment|extra carb|excess intake|carbohydrate-heavy|extra fueling|extra meal|exceeds both/i.test(reasons);
  const recovery=/4 & 2 completed/i.test(reasons);
- const possible=/You can still finish with 4 Fuelings/i.test(reasons);
+ const possible=/You can still finish with 4 Fuelings/i.test(m.reasons.join(' '));
  if(state==='green')return m.label==='Not started'?'':m.label==='Planned meals complete'?'You completed your planned meals and stayed on track.':'You’re on track. Keep up the steady fueling routine.';
  if(recovery&&state!=='red')return 'You completed a 4 & 2 day rather than abandoning your plan. '+(historical?'Aim for your usual 5 & 1 next time.':'That is a constructive alternative.');
  const condimentOnly=!timing&&/condiment/i.test(reasons)&&! /gum|snack|carbohydrate-heavy|extra fueling|extra meal|exceeds both/i.test(reasons);
+ if(!historical&&state!=='red'&&condimentOnly)return 'Excess condiments are putting you off track. Avoid additional condiments and snacks today, and continue your regular fueling schedule to get back on track.'+(possible?' A 4 & 2 day is still an option.':'');
  const issue=timing&&intake?'Irregular fueling and extra food intake':timing?'Irregular fueling':condimentOnly?'Excess condiments':intake?'Extra food intake':'Nutrition deviations';
  const action=timing&&intake?'consistent fuelings and fewer extras':timing?'regular fueling intervals':intake?'keeping extras within the plan':'your planned fueling routine';
  if(state==='red'){
@@ -340,8 +341,13 @@ function nutritionCoachingSummary(m,visual,historical){
    }
    return issue+' put the daily target out of reach. Continue your planned meals and focus on '+action+'.';
  }
- if(possible&&!historical)return issue+' put you off track. A 4 & 2 day is still an option instead of abandoning your plan.';
- return issue+(historical?' took you off track. Next time, focus on ':' put you off track. Focus on ')+action+'.';
+ if(!historical){
+   if(possible&&!timing&&!intake)return 'A 4 & 2 day is still an option. Continue your remaining meals at regular intervals.';
+   const verb=issue==='Irregular fueling'||issue==='Extra food intake'?' is':' are';
+   const guidance=intake?'Avoid additional extras and continue your regular fueling schedule to get back on track.': 'Continue your planned meals at regular intervals.';
+   return issue+verb+' putting you off track. '+guidance+(possible?' A 4 & 2 day is still an option.':'');
+ }
+ return issue+' took you off track. Next time, focus on '+action+'.';
 }
 function renderNutritionMeter(d,l,day=activeFoodDate(),activeDay=activeFoodDate()){
  const m=nutritionMeterState(d,l,day===activeDay,day),colors={green:'#a8e4a8',yellow:'#f4cc65',red:'#ff9b91',neutral:'#b3c1c3'};

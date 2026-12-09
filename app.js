@@ -179,11 +179,18 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  const earliest=Math.max(assessAt,lastTime==null?dayTime(day,preferred[0]):lastTime+120*60000);
  const available=earliest<=deadline?1+Math.floor((deadline-earliest)/(120*60000)):0;
  const cannotFinish=remaining>available;
- const severeTiming=cannotFinish||cumulativeGapDeviation>=180;
+ // A late cluster of meals cannot erase a prior point when the regular schedule became impossible.
+ const wasImpossible=ordered.some((entry,i)=>{
+   const prior=mealCounts(ordered.slice(0,i)),left=Math.max(0,5-prior.fuel)+Math.max(0,1-prior.lean);
+   const next=Math.max(entry.time,i?ordered[i-1].time+120*60000:dayTime(day,preferred[0]));
+   const slots=next<=deadline?1+Math.floor((deadline-next)/(120*60000)):0;
+   return left>slots;
+ });
+ const severeTiming=cannotFinish||wasImpossible||cumulativeGapDeviation>=180;
  const intakeSeverity=Math.max(extraMeals/2,Math.max(0,worst-1),extremeSnacks?1:0);
  const timingSeverity=cumulativeGapDeviation/180;
  const combinedSevere=over&&timingSeverity>=0.25&&intakeSeverity>=0.25&&intakeSeverity+timingSeverity>=1;
- const state=severe||severeTiming||combinedSevere?'red':over||trending?'yellow':'green';
+ const state=severe||severeTiming||combinedSevere?'red':over||trending||cumulativeGapDeviation>0?'yellow':'green';
  const reasons=[];
  if(extremeSnacks)reasons.push(num(solidSnacks)+' snack servings logged');
  if(combinedSevere&&!severe&&!severeTiming)reasons.push('Excess intake and irregular fueling together');
@@ -198,10 +205,11 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
    if(c.lean<1)reasons.push('Missed Lean & Green');
  }else if(cannotFinish)reasons.push('Not enough time for all remaining meals at regular intervals');
  else if(missed>0||elapsedLate>0)reasons.push('Behind fueling schedule');
+ if(wasImpossible&&!cannotFinish)reasons.push('Regular fueling schedule could no longer be completed');
  if(firstLate>0&&ordered.length)reasons.push('Late first meal');
  if(gaps.some(g=>g>180)||openGap>0)reasons.push('More than 3 hours between meals');
  if(gaps.some(g=>g<120))reasons.push('Meals less than 2 hours apart');
- return {dayPosition:nutritionDayPosition(day,now,snapshot?day:activeFoodDate()),progress:Math.max(0,Math.min(100,base)),trending,over,value,state,risk,label:state==='red'?'Daily target no longer achievable':state==='yellow'?'Off track — adjust remaining fuelings':planned===6?'Planned meals complete':planned===0&&extraServings===0?'Not started':'On track',reasons};
+ return {dayPosition:nutritionDayPosition(day,now,snapshot?day:activeFoodDate()),progress:Math.max(0,Math.min(100,base)),trending,over,value,state,risk,label:state==='red'?'Daily target no longer achievable':state==='yellow'?(historical?'Off track':'Off track — adjust remaining fuelings'):planned===6?'Planned meals complete':planned===0&&extraServings===0?'Not started':'On track',reasons};
 }
 function nutritionBarVisual(m){
  const green='#70bd79',yellow='#efc453',red='#ee8078',gray='#87969a';

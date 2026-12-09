@@ -1,0 +1,22 @@
+{
+  "name": "fuel-forward-meal-vision",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-09",
+  "workers_dev": true,
+  "ai": {
+    "binding": "AI"
+  },
+  "ratelimits": [
+    {
+      "name": "MEAL_LIMIT",
+      "namespace_id": "773901",
+      "simple": {
+        "limit": 4,
+        "period": 60
+      }
+    }
+  ],
+  "observability": {
+    "enabled": false
+  }
+}

@@ -371,7 +371,7 @@ function renderNutritionMeter(d,l,day=activeFoodDate(),activeDay=activeFoodDate(
   const breakdown=$('nutritionBreakdown')||$('extraCounts')?.parentElement;
   const note=document.createElement('p');note.id='nutritionDetails';note.className='muted';note.style.cssText='font-size:13px;margin:10px 0 0';
   if(breakdown){panel.insertBefore(breakdown,history||null);breakdown.hidden=false;breakdown.append(note);}else{panel.insertBefore(note,history||null);}
-  const scan=document.createElement('button');scan.type='button';scan.className='wide';scan.id='openFoodScanner';scan.textContent='Scan food';scan.onclick=openFoodScanner;panel.prepend(scan);
+  $('openFoodScanner').onclick=openFoodScanner;
   wireSectionToggle($('fuelExpand'),panel);
  }
  const visual=nutritionTimelineVisual(d,l,day,activeDay,m);$('nutritionTrack').style.background=visual.background;$('nutritionFill').style.left=visual.marker+'%';$('nutritionFill').style.borderColor=visual.state==='red'?colors.red:visual.marker===0&&m.state!=='green'?colors[m.state]:'#f7faf8';

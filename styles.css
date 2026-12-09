@@ -134,5 +134,6 @@ main>#steps.card{margin-bottom:8px}
 .share-platform-note{font-size:13px;text-align:center}
 
 /* Respect Android system status bar and browser safe-area insets. */
-main{padding-top:max(32px,calc(env(safe-area-inset-top,0px) + 8px))}
+main{padding-top:0}
+main>header{padding-top:max(32px,calc(env(safe-area-inset-top,0px) + 8px))}
 .day.missed{background:#e87f78;color:#241111;border-color:#e87f78}.day.missed small{color:inherit}

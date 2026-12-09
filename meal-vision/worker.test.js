@@ -22,3 +22,17 @@ test("extracts a JSON estimate from model commentary",async()=>{
   const r=await worker.fetch(request({image}),e);
   assert.deepEqual((await r.json()).meal,good);
 });
+
+test("formats a descriptive vision response without sending the image again",async()=>{
+  const e=env(); let calls=0;
+  e.AI.run=async(model,args)=>{
+    calls++;
+    if(calls===1)return {response:"The image shows roast chicken with vegetables. The portion is about 300 kcal."};
+    assert.equal(args.image,undefined);
+    assert.equal(args.response_format.type,"json_schema");
+    return {response:good};
+  };
+  const r=await worker.fetch(request({image}),e);
+  assert.deepEqual((await r.json()).meal,good);
+  assert.equal(calls,2);
+});

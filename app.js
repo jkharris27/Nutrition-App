@@ -144,9 +144,11 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  const excess=keys.filter(k=>t[k]>l[k]+1e-8);
  const worst=excess.length?Math.max(...excess.map(ratio)):1;
  // Display bands are visual severity heuristics, not clinical thresholds.
- const severe=extraMeals>=2||worst>=2;
- const over=extraMeals>1e-8||excess.length>0;
- const incomplete=t.unknown>0||['snack','condiment','carb'].some(k=>l[k]==null&&t[k]>0)||((d.snacks.length+d.condiments.length)>0&&l.carb==null);
+ // Explicit extreme-intake safeguard when no snack allowance is configured; counts solid snack servings, not gum pieces.
+ const solidSnacks=d.snacks.filter(x=>!/\bgum\b/i.test(x.name||x.food||'')).reduce((n,x)=>n+(x.quantity??1),0);
+ const extremeSnacks=solidSnacks>=15;
+ const severe=extraMeals>=2||worst>=2||extremeSnacks;
+ const over=extraMeals>1e-8||excess.length>0||extremeSnacks;
  // Forecast uses logged extras per completed meal stage, assuming normal remaining meals.
  // It is a caution about continued pace, not a prediction of actual food choices.
  const stages=Math.max(1,Math.min(6,Math.min(c.fuel,5)+Math.min(c.lean,1)));
@@ -165,27 +167,41 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  const allowed=keys.length?Math.max(0,...keys.map(k=>Math.min(1,ratio(k)))):0;
  const base=Math.min(100,(planned+allowed*0.5)/6*100);
  const value=over?(severe?Math.min(150,125+Math.max(0,extraMeals-2)*8+Math.max(0,Math.min(2,worst)-1.5)*50):100+Math.max(3,Math.min(24,extraMeals*12+(worst-1)*40))):base;
- const severeTiming=missed>=3||elapsedLate>=240;
- // Combine actual intake deviations with actual timing deviations, not forecast alone.
- // Snack counts and extra carbs can describe the same food; use their maximum, not their sum.
- const intakeSeverity=Math.max(extraMeals/2,Math.max(0,worst-1));
- const cumulativeGapDeviation=gaps.reduce((sum,g)=>sum+Math.max(0,g-180,120-g),0);
- const timingSeverity=Math.max(missed/3,elapsedLate/240,cumulativeGapDeviation/180);
- const combinedSevere=over&&timingIssue&&intakeSeverity>=0.25&&timingSeverity>=0.25&&intakeSeverity+timingSeverity>=1;
+ // Red means a substantial deviation that remaining on-time meals cannot undo.
+ // Assess actual gaps and the ability to fit remaining meals at least two hours apart.
+ const remaining=Math.max(0,5-c.fuel)+Math.max(0,1-c.lean);
+ const deadline=dayTime(day,23*60+59);
+ const lastTime=ordered.at(-1)?.time;
+ const assessAt=historical?deadline:now;
+ const firstLate=Math.max(0,((ordered[0]?.time??Math.min(assessAt,deadline))-dayTime(day,preferred[0]))/60000-30);
+ const openGap=remaining&&lastTime!=null?Math.max(0,(assessAt-lastTime)/60000-180):0;
+ const cumulativeGapDeviation=firstLate+openGap+gaps.reduce((sum,g)=>sum+Math.max(0,g-180,120-g),0);
+ const earliest=Math.max(assessAt,lastTime==null?dayTime(day,preferred[0]):lastTime+120*60000);
+ const available=earliest<=deadline?1+Math.floor((deadline-earliest)/(120*60000)):0;
+ const cannotFinish=remaining>available;
+ const severeTiming=cannotFinish||cumulativeGapDeviation>=180;
+ const intakeSeverity=Math.max(extraMeals/2,Math.max(0,worst-1),extremeSnacks?1:0);
+ const timingSeverity=cumulativeGapDeviation/180;
+ const combinedSevere=over&&timingSeverity>=0.25&&intakeSeverity>=0.25&&intakeSeverity+timingSeverity>=1;
  const state=severe||severeTiming||combinedSevere?'red':over||trending?'yellow':'green';
  const reasons=[];
- if(combinedSevere&&!severe&&!severeTiming)reasons.push('Combined warning: excess intake and irregular fueling timing together are substantially off your configured plan.');
- if(c.fuel>5)reasons.push((c.fuel-5)+' extra fueling(s)');
- if(c.lean>1)reasons.push((c.lean-1)+' extra Lean & Green meal(s)');
- if(portion>0)reasons.push(num(portion)+' additional meal portion(s)');
+ if(extremeSnacks)reasons.push(num(solidSnacks)+' snack servings logged');
+ if(combinedSevere&&!severe&&!severeTiming)reasons.push('Excess intake and irregular fueling together');
+ if(c.fuel>5)reasons.push((c.fuel-5)+' extra fueling'+(c.fuel-5===1?'':'s'));
+ if(c.lean>1)reasons.push((c.lean-1)+' extra Lean & Green');
+ if(portion>0)reasons.push(num(portion)+' extra meal portions');
  reasons.push(...extraMessages(d).over);
- if(trending&&pace?.excess>0)reasons.push('Timing forecast: '+num(pace.consumed)+' meal portions logged'+(pace.ahead>0?' ('+num(pace.ahead)+' ahead of the usual schedule)':'')+'. At your observed pace (about '+pace.intervalMinutes+' minutes between meals, bounded to 2–3 hours), there are about '+pace.future+' more eating opportunities through the usual final meal time, projecting '+num(pace.total)+' portions versus 6 planned. This is a pace warning, not a recommendation to skip planned meals.');
- if(trending&&trends.length){const names={snack:'snack servings',condiment:'condiment servings',carb:'extra carbs'};reasons.push('Early caution: '+trends.map(k=>names[k]+' ('+Math.round(ratio(k)*100)+'% of daily allowance used)').join(', ')+' could exceed the daily allowance if the current pace continues. Keep your remaining planned fuelings and Lean & Green; stay within remaining extra allowances. This is an estimate, not a measured calorie or carb total.');}
- if(incomplete)reasons.push('Extra-food data or allowances incomplete; exact intake cannot be assessed.');
- if(!keys.length)reasons.push('Set your program extra limits in food settings.');
- if(elapsedLate>0||missed>0)reasons.push('You are behind your usual fueling schedule. Resume your regular fueling rhythm.');
- if(gaps.some(g=>g<120||g>180))reasons.push('Some meal intervals are outside the 2–3 hour target; timing does not imply excess intake.');
- return {dayPosition:nutritionDayPosition(day,now,snapshot?day:activeFoodDate()),progress:Math.max(0,Math.min(100,base)),trending,over,value,state,risk,label:combinedSevere?'Substantially off plan: intake and timing':state==='red'?(over?'Substantially above plan':'Fueling timing substantially off plan'):over?'Above plan':timingIssue?'Fueling timing needs attention':trending?'Trending above plan':planned===6?'Planned meals complete':planned===0&&extraServings===0?'No meals logged yet':'On track so far',reasons};
+ if(trending&&pace?.excess>0)reasons.push('Meals running ahead of schedule');
+ if(trending&&trends.length){const names={snack:'snacks',condiment:'condiments',carb:'extra carbs'};reasons.push('High pace of '+trends.map(k=>names[k]).join(', '));}
+ if(historical||assessAt>=deadline){
+   if(c.fuel<5)reasons.push((5-c.fuel)+' missed fueling'+(c.fuel===4?'':'s'));
+   if(c.lean<1)reasons.push('Missed Lean & Green');
+ }else if(cannotFinish)reasons.push('Not enough time for all remaining meals at regular intervals');
+ else if(missed>0||elapsedLate>0)reasons.push('Behind fueling schedule');
+ if(firstLate>0&&ordered.length)reasons.push('Late first meal');
+ if(gaps.some(g=>g>180)||openGap>0)reasons.push('More than 3 hours between meals');
+ if(gaps.some(g=>g<120))reasons.push('Meals less than 2 hours apart');
+ return {dayPosition:nutritionDayPosition(day,now,snapshot?day:activeFoodDate()),progress:Math.max(0,Math.min(100,base)),trending,over,value,state,risk,label:state==='red'?'Daily target no longer achievable':state==='yellow'?'Off track — adjust remaining fuelings':planned===6?'Planned meals complete':planned===0&&extraServings===0?'Not started':'On track',reasons};
 }
 function nutritionBarVisual(m){
  const green='#70bd79',yellow='#efc453',red='#ee8078',gray='#87969a';
@@ -260,7 +276,8 @@ function renderNutritionMeter(d,l,day=activeFoodDate(),activeDay=activeFoodDate(
  $('nutritionStatus').textContent=m.label;$('nutritionStatus').style.color=colors[m.state];
  $('nutritionTrack').setAttribute('aria-valuenow',String(Math.round(visual.marker)));
  $('nutritionTrack').setAttribute('aria-valuetext','Approximate position in the fueling day, '+m.label);
- $('nutritionDetails').textContent=m.reasons.length?m.reasons.join(' • '):'Logged meals and extras are within configured plan limits. This is a plan indicator, not a measured calorie or carb total.';
+ $('nutritionDetails').textContent=m.reasons.length?m.reasons.join(' • ')+(m.state==='red'?' · Continue your planned meals.':''):m.label==='Not started'?'':'Fueling on track.';
+ $('nutritionDetails').style.color='#e4eaeb';
  $('extraStatus').textContent='';
  renderExtraBreakdown(d,l,m);
  return m;
@@ -273,7 +290,7 @@ function renderExtraBreakdown(d,l,meter){
  $('extraCounts').textContent='Snacks: '+count('snack',t.snack)+'  ·  Condiments: '+count('condiment',t.condiment);
  $('extraCarbs').textContent='Extra carbs: '+count('carb',t.carb,'g')+(t.unknown?' known':'');
  $('extraCarbs').style.fontWeight='700';
- $('extraWarning').textContent=[...m.over,...m.hit,t.unknown?t.unknown+' extra(s) missing carb info.':''].filter(Boolean).join(' • ');
+ $('extraWarning').textContent='';
  $('extraWarning').style.color=meter.state==='red'?'#ff9b91':'#f4cc65';
 }
 

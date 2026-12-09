@@ -229,9 +229,9 @@ class MainActivity : ComponentActivity() {
         } finally { bitmap.recycle() }
     }
 
-    private fun analyzeMealPhoto(id: Int, photo: String, notes: String) {
+    private fun analyzeMealPhoto(id: Int, photo: String, notes: String, correcting: Boolean?) {
         lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
+            val response = withContext(Dispatchers.IO) {
                 runCatching {
                     require(mealVisionUrl.startsWith("https://"))
                     require(photo.length <= 1330000 && photo.startsWith("data:image/jpeg;base64,"))
@@ -239,18 +239,18 @@ class MainActivity : ComponentActivity() {
                     try {
                         c.instanceFollowRedirects = false
                         c.connectTimeout = 10000
-                        c.readTimeout = 60000
+                        c.readTimeout = 90000
                         c.useCaches = false
                         c.requestMethod = "POST"
                         c.setRequestProperty("Origin", origin)
                         c.setRequestProperty("Content-Type", "application/json")
                         c.setRequestProperty("Accept", "application/json")
                         c.doOutput = true
-                        val bytes = JSONObject().put("image", photo).put("notes", notes.take(500)).toString().toByteArray(Charsets.UTF_8)
+                        val bytes = JSONObject().put("image", photo).put("notes", notes.take(500)).put("correcting", correcting).toString().toByteArray(Charsets.UTF_8)
                         c.setFixedLengthStreamingMode(bytes.size)
                         c.outputStream.use { it.write(bytes) }
-                        check(c.responseCode == 200)
-                        val body = c.inputStream.use { input ->
+                        val stream = if (c.responseCode == 200) c.inputStream else c.errorStream
+                        val body = requireNotNull(stream).use { input ->
                             val out = ByteArrayOutputStream()
                             val buf = ByteArray(8192)
                             while (true) {
@@ -261,13 +261,18 @@ class MainActivity : ComponentActivity() {
                             }
                             out.toString("UTF-8")
                         }
-                        JSONObject(body).getJSONObject("meal")
+                        JSONObject(body)
                     } finally { c.disconnect() }
-                }.getOrNull()
+                }.getOrElse { error ->
+                    if (error is CancellationException) throw error
+                    val message = if (error is java.net.SocketTimeoutException) "The scan timed out. Try the same photo again."
+                        else "Could not reach the meal scanner. Check your connection and try again."
+                    JSONObject().put("error", message)
+                }
             }
             send(JSONObject().put("type", "foodMealEstimate").put("id", id)
-                .put("meal", result ?: JSONObject.NULL)
-                .put("status", if (result == null) "Unable to estimate the meal. Try again or enter values manually." else "Review estimate."))
+                .put("meal", response.optJSONObject("meal") ?: JSONObject.NULL)
+                .put("status", response.optString("error", "Review the meal estimate.")))
         }
     }
 
@@ -360,7 +365,7 @@ class MainActivity : ComponentActivity() {
                             "refresh" -> refresh(false)
                             "checkUpdate" -> checkInterfaceUpdate(false)
                             "foodScanCapability" -> send(JSONObject().put("type", "foodScanCapability").put("available", true).put("barcode", true).put("meal", true).put("mealVision", mealVisionUrl.startsWith("https://")))
-                            "analyzeMealPhoto" -> analyzeMealPhoto(request.getInt("id"), request.optString("photo"), request.optString("notes"))
+                            "analyzeMealPhoto" -> analyzeMealPhoto(request.getInt("id"), request.optString("photo"), request.optString("notes"), if (request.has("correcting")) request.optBoolean("correcting") else null)
                             "scanFoodCamera" -> startLabelScan(request.getInt("id"), true, request.optString("target"))
                             "scanFoodGallery" -> startLabelScan(request.getInt("id"), false, request.optString("target"))
                             "lookupFoodBarcode" -> lookupFoodBarcode(request.getInt("id"), request.optString("code"))

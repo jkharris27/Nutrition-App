@@ -66,3 +66,43 @@ test("a user correction overrides even a structured first estimate",async()=>{
  assert.deepEqual((await res.json()).meal,corrected);
  assert.equal(calls.length,2);
 });
+
+test("first scan with food notes keeps valid recognition without a second model call",async()=>{
+ const r=await worker.fetch(request({image,notes:"a little olive oil",correcting:false}),env());
+ assert.deepEqual((await r.json()).meal,good);
+});
+
+test("repairs a structured vision report whose items use a different shape",async()=>{
+ const e=env(); e.AI.run=async(_,args)=>({response:args.image?'{"foods":[{"name":"chicken"}]}':modelMeal(good)});
+ const r=await worker.fetch(request({image}),e);
+ assert.deepEqual((await r.json()).meal,good);
+});
+
+test("recognized foods survive a nutrition formatter outage without guessed numbers",async()=>{
+ const e=env();e.AI.run=async(_,args)=>{
+   if(args.image)return {response:{name:"Chicken and vegetables",items:["Chicken","Carrots"]}};
+   throw Error("provider unavailable");
+ };
+ const r=await worker.fetch(request({image}),e);
+ const {meal}=await r.json();assert.equal(r.status,200);assert.deepEqual(meal.items,["Chicken","Carrots"]);assert.equal(meal.grams,null);
+});
+
+test("legacy photo result survives a failed refinement; an explicit correction is never reported as applied",async()=>{
+ const e=env();e.AI.run=async(_,args)=>{
+   if(args.image)return {response:modelMeal(good)};
+   throw Error("provider unavailable");
+ };
+ const legacy=await worker.fetch(request({image,notes:"tofu"}),e);
+ assert.deepEqual((await legacy.json()).meal,{...good,detailsUnverified:true});
+ const revision=await worker.fetch(request({image,notes:"tofu",correcting:true}),e);
+ assert.equal(revision.status,503);assert.match((await revision.json()).error,/first estimate/);
+});
+
+test("returns the observed description when nutrition formatting is unavailable",async()=>{
+ const e=env();e.AI.run=async(_,args)=>{
+   if(args.image)return {response:"There are sliced cucumbers and carrots on a plate."};
+   throw Error("provider unavailable");
+ };
+ const r=await worker.fetch(request({image}),e);
+ assert.equal(r.status,200);assert.match((await r.json()).meal.photoDescription,/sliced cucumbers/);
+});

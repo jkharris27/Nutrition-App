@@ -1013,10 +1013,21 @@ async function lookupFoodBarcode(raw,parsed={}){
 }
 function mealResult(obj){
  const correction=$('mealEditPanel').hidden ? '' : $('mealCorrection').value.trim();
+ if(correction && (obj?.detailsUnverified || obj?.photoDescription)){
+  $('scanStatus').textContent='Your correction could not be calculated. Keep your first estimate or try Update estimate again.';
+  return true;
+ }
+ if(obj?.photoDescription){
+  fillScanFood({serving:'1 meal',notes:obj.photoDescription});
+  $('mealReview').hidden=false;$('mealConfirm').hidden=true;$('mealEdit').hidden=false;
+  $('mealReviewTitle').textContent='What was on your plate?';
+  $('scanStatus').textContent='The scanner returned a description, but no nutrition values. Tap Correct meal to identify the foods and try again.';
+  return true;
+ }
  if(!obj||typeof obj.name!=='string'||!obj.name.trim()||!Array.isArray(obj.items)||!obj.items.length)return false;
  const food={name:obj.name.trim().slice(0,80),serving:'1 photographed meal',source:'AI meal estimate (user reviewed)',estimated:true};
  for(const k of scanFields)food[k]=validNumber(obj[k])?Math.round(obj[k]*10)/10:null;
- if(!scanFields.some(k=>food[k]!==null))return false;
+ const hasNutrition=scanFields.some(k=>food[k]!==null);
  if(food.grams!==null&&food.fiber!==null&&food.fiber>food.grams)food.grams=null;
  food.notes=obj.items.slice(0,20).map(x=>typeof x==='string'?x.slice(0,150):'').filter(Boolean).join('\n')+(typeof obj.assumptions==='string'?'\n'+obj.assumptions.slice(0,700):'');
  if(correction)food.notes += '\nYour meal description: '+correction;
@@ -1028,6 +1039,8 @@ function mealResult(obj){
  $('mealReviewTitle').textContent='Does this look right? '+food.name;
  $('mealCorrection').value=(correction || [food.name,...obj.items,$('scanMealNotes').value.trim()].filter(Boolean).join('\n')).slice(0,500);
  $('scanStatus').textContent=correction?'Updated nutrition estimate. Review the foods and portions before logging.':'Review the identified foods and portions before logging.';
+ if(!hasNutrition)$('scanStatus').textContent='Foods identified. Nutrition values are unavailable. Review the foods or tap Correct meal to try again.';
+ else if(obj.detailsUnverified)$('scanStatus').textContent='Photo estimate ready. Check your meal notes and portions before logging.';
  scanControls();return true;
 }
 function clearMealPhoto(){ resetMealReview(); $('scanAnalyzeMeal').hidden=true; if(webMealPhotoURL){URL.revokeObjectURL(webMealPhotoURL);webMealPhotoURL=''}const img=$('scanMealPhoto');img.removeAttribute('src');img.hidden=true;$('scanWebMeal').value=''}
@@ -1051,7 +1064,7 @@ async function analyzeSelectedMeal(){
  const id=++scanSerial;scanPending=id;scanTarget='meal';scanControls();
  $('scanStatus').textContent=correcting?'Updating the nutrition estimate…':'Analyzing meal…';
  if(window.ThriveHealth){
-  try{window.ThriveHealth.postMessage(JSON.stringify({action:'analyzeMealPhoto',id,photo:img.src,notes}));return}catch(e){scanPending=null;scanControls();$('scanStatus').textContent='Meal analysis unavailable. Enter values manually.';return}
+  try{window.ThriveHealth.postMessage(JSON.stringify({action:'analyzeMealPhoto',id,photo:img.src,notes,correcting}));return}catch(e){scanPending=null;scanControls();$('scanStatus').textContent='Meal analysis unavailable. Enter values manually.';return}
  }
  try{
   await img.decode();
@@ -1064,7 +1077,7 @@ async function analyzeSelectedMeal(){
   let data=canvas.toDataURL('image/jpeg',.78);
   if(data.length>1330000)data=canvas.toDataURL('image/jpeg',.6);
   if(scanPending!==id)return;
-  const response=await fetch(MEAL_VISION_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:data,notes}),credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(60000)});
+  const response=await fetch(MEAL_VISION_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:data,notes,correcting}),credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(90000)});
   const result=await response.json();if(scanPending!==id)return;
   if(!response.ok){$('scanStatus').textContent=result.error||'Meal analysis unavailable. Try again.';return}
   if(!mealResult(result.meal))throw Error('No usable estimate. Try another photo.');
@@ -1160,7 +1173,7 @@ $('mealEdit').onclick=()=>{
 $('mealCancelEdit').onclick=()=>{
  $('mealCorrection').value=previousMealDescription;
  $('mealEditPanel').hidden=true;
- $('mealConfirm').hidden=false;
+ $('mealConfirm').hidden=!scanMeta.estimated;
  $('mealEdit').hidden=false;
  $('scanStatus').textContent='Review the current estimate before logging.';
  scanControls();

@@ -4,14 +4,14 @@ const model="@cf/meta/llama-3.2-11b-vision-instruct";
 const maxBody=1_400_000;
 const fields=["calories","grams","fiber","sugar","protein","fat"];
 const modelFields = fields.map(key => key === "grams" ? "totalCarbsGrams" : key);
-function normalize(raw) {
-  let result = raw;
-  if (typeof raw === "string") {
-    const first = raw.indexOf("{");
-    const last = raw.lastIndexOf("}");
-    if (first < 0 || last <= first) return null;
-    try { result = JSON.parse(raw.slice(first, last + 1)); } catch { return null; }
-  }
+function structuredReport(raw) {
+  if (typeof raw !== "string") return raw;
+  const start = raw.indexOf("{"), end = raw.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  try { return JSON.parse(raw.slice(start, end + 1)); } catch { return null; }
+}
+function normalize(result) {
+  result = structuredReport(result);
   if (!result || typeof result.name!=="string" || !result.name.trim() || !Array.isArray(result.items)) return null;
   const items=result.items.filter(x=>typeof x==="string"&&x.trim()).slice(0,20).map(x=>x.slice(0,150));
   if(!items.length) return null;
@@ -21,7 +21,7 @@ function normalize(raw) {
     out[key] = typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 10000 ? Math.round(value * 10) / 10 : null;
   }
   if (out.grams !== null && ((out.fiber ?? 0) > out.grams || (out.sugar ?? 0) > out.grams)) out.grams = null;
-  return fields.some(k=>out[k]!==null)?out:null;
+  return out;
 }
 // A broad plausibility check for ordinary meals. Fiber and polyols can supply less energy.
 function conflictingEnergy(meal) {
@@ -66,7 +66,7 @@ export default {async fetch(request,env) {
   const json=(value,status=200)=>Response.json(value,{status,headers});
   if(origin&&origin!==webOrigin&&origin!==nativeOrigin)return json({error:"Origin not allowed"},403);
   const path=new URL(request.url).pathname;
-  if(path==="/health"&&request.method==="GET")return json({service:"fuel-forward-meal-vision",version:3,configured:!!env.AI&&!!env.MEAL_LIMIT});
+  if(path==="/health"&&request.method==="GET")return json({service:"fuel-forward-meal-vision",version:4,configured:!!env.AI&&!!env.MEAL_LIMIT});
   if(path!=="/analyze")return json({error:"Not found"},404);
   if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{...headers,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type","Access-Control-Max-Age":"600"}});
   if(request.method!=="POST")return json({error:"Method not allowed"},405);
@@ -91,9 +91,31 @@ export default {async fetch(request,env) {
   try{
     const result = await env.AI.run(model, {prompt, image: body.image, max_tokens: 650, temperature: 0.1});
     const report = result?.response ?? result?.result;
-    let estimate = normalize(report);
-    if (notes.trim() || conflictingEnergy(estimate) || (!estimate && typeof report === "string" && report.trim() && !report.trim().startsWith("{"))) {
-      estimate = await formatVisionReport(env.AI, typeof report === "string" ? report : JSON.stringify(report ?? {}), notes);
+    const structured = structuredReport(report);
+    const first = normalize(structured);
+    let estimate = first;
+    const description = typeof report === "string" ? report.trim() : JSON.stringify(report ?? {});
+    // An explicit non-food result should never be converted into a nutrition estimate.
+    if (structured?.name === "" && Array.isArray(structured.items) && !structured.items.length)
+      return json({error:"No food was identified. Try a closer photo of the plate."},422);
+    const revise = !!notes.trim() && body.correcting !== false;
+    if (description && (revise || !first || !fields.some(key => first[key] !== null) || conflictingEnergy(first))) {
+      let refined;
+      let serviceFailed = false;
+      try { refined = await formatVisionReport(env.AI, description, notes); }
+      catch { serviceFailed = true; }
+      if (refined && (!first || fields.some(key => refined[key] !== null))) {
+        estimate = refined;
+      } else if (body.correcting === true) {
+        return json({error:"Your correction could not be calculated. Your first estimate is still available. Try Update estimate again."},serviceFailed ? 503 : 422);
+      } else if (first) {
+        // Older app versions send notes for both a first scan and a correction.
+        if (revise) estimate = {...first, detailsUnverified:true};
+      } else if (serviceFailed && !structured && typeof report === "string" && !description.startsWith("{")) {
+        return json({meal:{photoDescription:description.slice(0,2400), detailsUnverified:revise}});
+      } else if (serviceFailed) {
+        return json({error:"The nutrition service is temporarily unavailable. Try the same photo again."},503);
+      }
     }
     if (conflictingEnergy(estimate)) {
       estimate.grams = null;

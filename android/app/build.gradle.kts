@@ -9,8 +9,8 @@ android {
         applicationId = "com.thrivestride.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1002014
-        versionName = "1.2.14"
+        versionCode = 1002015
+        versionName = "1.2.15"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

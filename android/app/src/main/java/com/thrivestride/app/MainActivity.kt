@@ -477,28 +477,59 @@ class MainActivity : ComponentActivity() {
                 val notes = mutableListOf<String>()
                 if (stepsPermission in granted) {
                     try {
-                        val range = TimeRangeFilter.between(date.atStartOfDay(zone).toInstant(), now)
-                        // Compare independent, deduplicated totals. Never add overlapping sources.
+                        val start = date.atStartOfDay(zone).toInstant()
+                        val end = date.plusDays(1).atStartOfDay(zone).toInstant()
+                        // Use the entire calendar day, including records whose end is later
+                        // than the current time (some providers publish partial-day buckets).
+                        val range = TimeRangeFilter.between(start, end)
+                        val samsungOrigin = setOf(DataOrigin("com.sec.android.app.shealth"))
                         val combined = client.aggregate(AggregateRequest(
                             metrics = setOf(StepsRecord.COUNT_TOTAL), timeRangeFilter = range
                         ))[StepsRecord.COUNT_TOTAL]
                         val samsung = try {
                             client.aggregate(AggregateRequest(
                                 metrics = setOf(StepsRecord.COUNT_TOTAL), timeRangeFilter = range,
-                                dataOriginFilter = setOf(DataOrigin("com.sec.android.app.shealth"))
+                                dataOriginFilter = samsungOrigin
                             ))[StepsRecord.COUNT_TOTAL]
                         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-                        // Match the Samsung Health daily total when Samsung has recorded steps;
-                        // other devices continue to use Health Connect's combined total.
+                        // Inspect the same provider's individual records, but only use a raw
+                        // sum if the records describe one device and have no time overlap.
+                        var rawTotal: Long? = null
+                        var safeRaw: Long? = null
+                        var rawDetail = "raw unavailable"
+                        try {
+                            val rows = mutableListOf<StepsRecord>()
+                            var token: String? = null
+                            do {
+                                val response = client.readRecords(ReadRecordsRequest(
+                                    recordType = StepsRecord::class,
+                                    timeRangeFilter = range, dataOriginFilter = samsungOrigin,
+                                    pageSize = 1000, pageToken = token
+                                ))
+                                rows.addAll(response.records)
+                                token = response.pageToken
+                            } while (token != null && rows.size < 10000)
+                            val unique = rows.distinctBy { listOf(it.startTime, it.endTime, it.count, it.metadata.device) }
+                                .sortedBy { it.startTime }
+                            val complete = token == null
+                            val sameDevice = unique.isNotEmpty() && unique.all { it.metadata.device == unique.first().metadata.device }
+                            val noOverlap = unique.zipWithNext().all { (a, b) -> a.endTime <= b.startTime }
+                            val withinDay = unique.all { it.startTime >= start && it.startTime <= now && it.endTime <= end }
+                            if (complete && unique.isNotEmpty()) {
+                                rawTotal = unique.sumOf { it.count }
+                                if (sameDevice && noOverlap && withinDay) safeRaw = rawTotal
+                            }
+                            rawDetail = "${unique.size} records, raw ${rawTotal ?: "n/a"}" +
+                                if (safeRaw != null) " (nonoverlapping)" else " (aggregate retained)"
+                        } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                        val useRaw = safeRaw != null && safeRaw in 1L..200000L
                         val useSamsung = samsung != null && samsung > 0L
-                        val count = if (useSamsung) samsung else combined
-                        val source = if (useSamsung) "Samsung Health" else "Health Connect"
+                        val count = if (useRaw) safeRaw else if (useSamsung) samsung else combined
+                        val source = if (useRaw) "Samsung Health records" else if (useSamsung) "Samsung Health" else "Health Connect"
                         if (count != null) {
                             result.put("steps", count).put("stepsReadAt", System.currentTimeMillis())
                                 .put("stepsDataOrigin", source)
-                            val comparison = if (samsung != null && combined != null && samsung != combined)
-                                " (all sources: $combined)" else ""
-                            notes.add("Steps synced: $count via $source$comparison")
+                            notes.add("Steps synced: $count via $source · Samsung aggregate: ${samsung ?: "n/a"} · All sources: ${combined ?: "n/a"} · $rawDetail")
                             // Publish the live step count before fetching month-long body history.
                             send(JSONObject().put("type", "stepsSync").put("date", date.toString())
                                 .put("connected", true).put("steps", count)

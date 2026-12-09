@@ -281,11 +281,11 @@ function nutritionTimelineVisual(d,l,day,activeDay,m,now=Date.now()){
    // Small events move color gently; larger events move it faster.
    // Advance toward the previous target before processing a new event,
    // so a new snack cannot recolor earlier history.
-   if(!lockedRed)shown+=Math.sign(prevTarget-shown)*Math.min(Math.abs(prevTarget-shown),elapsed*(0.004+0.016*Math.abs(prevTarget-shown)));
+   shown+=Math.sign(prevTarget-shown)*Math.min(Math.abs(prevTarget-shown),elapsed*(lockedRed?(0.018+0.045*Math.abs(prevTarget-shown)):(0.004+0.016*Math.abs(prevTarget-shown))));
    if(s.state==='red'&&!lockedRed){lockedRed=true;redReasons=s.reasons.slice();}
    const state=lockedRed?'red':s.state;
    if(state!==previousState){transitions.push({time:t,state,reasons:lockedRed?redReasons:s.reasons.slice()});previousState=state;}
-   if(lockedRed)shown=1;
+   // Red locks the target immediately, but the visual color approaches it smoothly.
    prevTarget=lockedRed?1:s.severity;
    previousTime=t;
    // Preserve event timing and use continuous colors, rather than abrupt
@@ -294,7 +294,7 @@ function nutritionTimelineVisual(d,l,day,activeDay,m,now=Date.now()){
  }
  const visible=points.filter((p,i)=>i===0||i===points.length-1||i%5===0||p.color!==points[i-1].color);
  const stops=visible.map(p=>p.color+' '+p.p.toFixed(4)+'%');
- const finalColor=lockedRed?nutritionSeverityColor(1):nutritionSeverityColor(shown);
+ const finalColor=nutritionSeverityColor(shown);
  stops.push(finalColor+' '+marker+'%',gray+' '+marker+'%',gray+' 100%');
  return {...visual,background:'linear-gradient(to right,'+stops.join(',')+')',transitions,state:lockedRed?'red':m.state,redReasons};
 }
@@ -320,6 +320,28 @@ function wireSectionToggle(button,panel,onCollapse){
   if(!open&&onCollapse)onCollapse();
  };
 }
+function nutritionCoachingSummary(m,visual,historical){
+ const state=visual.state||m.state;
+ const reasons=[...(visual.redReasons||[]),...m.reasons].join(' ');
+ const timing=/behind fueling|irregular fueling|hours between|hours apart|late first|missed fueling|missed Lean|schedule|remaining meals/i.test(reasons);
+ const intake=/gum|snack|condiment|extra carb|excess intake|carbohydrate-heavy|extra fueling|extra meal|exceeds both/i.test(reasons);
+ const recovery=/4 & 2 completed/i.test(reasons);
+ const possible=/You can still finish with 4 Fuelings/i.test(reasons);
+ if(state==='green')return m.label==='Not started'?'':m.label==='Planned meals complete'?'You completed your planned meals and stayed on track.':'You’re on track. Keep up the steady fueling routine.';
+ if(recovery&&state!=='red')return 'You completed a 4 & 2 day rather than abandoning your plan. '+(historical?'Aim for your usual 5 & 1 next time.':'That is a constructive alternative.');
+ const issue=timing&&intake?'Irregular fueling and excess extras':timing?'Irregular fueling':intake?'Extra food intake':'Nutrition deviations';
+ const action=timing&&intake?'consistent fuelings and fewer extras':timing?'regular fueling intervals':intake?'keeping extras within the plan':'your planned fueling routine';
+ if(state==='red'){
+   if(historical){
+     const firstRed=visual.transitions?.find(x=>x.state==='red');
+     const when=firstRed?' by '+(new Date(firstRed.time).getHours()<12?'late morning':new Date(firstRed.time).getHours()<15?'early afternoon':new Date(firstRed.time).getHours()<18?'late afternoon':'evening'):'';
+     return issue+' put the daily target out of reach'+when+'. Next time, focus on '+action+'.';
+   }
+   return issue+' put the daily target out of reach. Continue your planned meals and focus on '+action+'.';
+ }
+ if(possible&&!historical)return issue+' have put you off track. A 4 & 2 day is still an option instead of abandoning your plan.';
+ return issue+(historical?' took you off track. Next time, focus on ':' are taking you off track. Focus on ')+action+'.';
+}
 function renderNutritionMeter(d,l,day=activeFoodDate(),activeDay=activeFoodDate()){
  const m=nutritionMeterState(d,l,day===activeDay,day),colors={green:'#a8e4a8',yellow:'#f4cc65',red:'#ff9b91',neutral:'#b3c1c3'};
  let meter=$('dailyNutritionMeter');
@@ -336,10 +358,7 @@ function renderNutritionMeter(d,l,day=activeFoodDate(),activeDay=activeFoodDate(
  $('nutritionStatus').textContent=displayState==='red'?'Daily target no longer achievable':m.label;$('nutritionStatus').style.color=colors[displayState];
  $('nutritionTrack').setAttribute('aria-valuenow',String(Math.round(visual.marker)));
  $('nutritionTrack').setAttribute('aria-valuetext','Approximate position in the fueling day, '+m.label);
- const firstYellow=visual.transitions?.find(x=>x.state==='yellow'),firstRed=visual.transitions?.find(x=>x.state==='red');
- const transitionText=[firstYellow?'Yellow '+timeLabel(firstYellow.time)+': '+(firstYellow.reasons[0]||'Off track'):null,firstRed?'Red '+timeLabel(firstRed.time)+': '+(firstRed.reasons[0]||'Daily target no longer achievable'):null].filter(Boolean);
- const detailReasons=[...new Set([...(visual.redReasons||[]),...m.reasons])].filter(reason=>reason!==firstYellow?.reasons[0]&&reason!==firstRed?.reasons[0]);
- $('nutritionDetails').textContent=[...transitionText,...detailReasons,displayState==='red'?'Continue your planned meals.':null].filter(Boolean).join(' • ')|| (m.label==='Not started'?'':'Fueling on track.');
+ $('nutritionDetails').textContent=nutritionCoachingSummary(m,visual,day<activeDay);
  $('nutritionDetails').style.color='#e4eaeb';
  $('extraStatus').textContent='';
  renderExtraBreakdown(d,l,m);

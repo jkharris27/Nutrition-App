@@ -134,7 +134,7 @@ function nutritionDayPosition(day,now,activeDay=activeFoodDate()){
  const start=dayTime(day,preferred[0]),end=dayTime(day,preferred.at(-1));
  return Math.max(0,Math.min(100,100*(now-start)/Math.max(1,end-start)));
 }
-function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now()){
+function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now(),snapshot=false){
  const c=mealCounts(d.fuel),t=extraStats(d),portion=d.fuel.reduce((n,x)=>n+Math.max(0,(x.quantity??1)-1),0);
  const fuelPortions=d.fuel.filter(x=>x.type==='fuel').reduce((n,x)=>n+(x.quantity??1),0),leanPortions=d.fuel.filter(x=>x.type==='lean').reduce((n,x)=>n+(x.quantity??1),0);
  const planned=Math.min(fuelPortions,5)+Math.min(leanPortions,1);
@@ -159,14 +159,22 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
    return meaningful&&used>=0.5&&projected>1+1e-8;
  }):[];
  const pace=forecast&&!plannedMealsComplete(d.fuel)?projectMealPace(d.fuel,day,now):null;
- const ordered=d.fuel.filter(x=>Number.isFinite(x.time)).slice().sort((a,b)=>a.time-b.time),gaps=ordered.slice(1).map((x,i)=>(x.time-ordered[i].time)/60000);const lateGap=Math.max(0,...gaps.map(g=>g-180));const current=day===activeFoodDate(), historical=day<activeFoodDate(), due=nextFuel(day,ordered);const elapsedLate=due===null?0:current?Math.max(0,(now-due)/60000-30):historical&&ordered.length?Math.max(0,(dayTime(day,23*60+59)-due)/60000-30):0;const assessmentTime=historical?dayTime(day,preferred.at(-1)+30):now;const expected=preferred.filter(m=>dayTime(day,m)+30*60000<=assessmentTime).length;const missed=Math.max(0,expected-(Math.min(c.fuel,5)+Math.min(c.lean,1)));const timingRisk=Math.max(0,Math.min(1,Math.max(lateGap,elapsedLate)/180,));const timingIssue=timingRisk>0||missed>0||gaps.some(g=>g<120);const trending=!over&&(trends.length>0||(pace?.excess??0)>1e-8||timingIssue);
+ const ordered=d.fuel.filter(x=>Number.isFinite(x.time)).slice().sort((a,b)=>a.time-b.time),gaps=ordered.slice(1).map((x,i)=>(x.time-ordered[i].time)/60000);const lateGap=Math.max(0,...gaps.map(g=>g-180));const current=snapshot||day===activeFoodDate(), historical=!snapshot&&day<activeFoodDate(), due=nextFuel(day,ordered);const elapsedLate=due===null?0:current?Math.max(0,(now-due)/60000-30):historical&&ordered.length?Math.max(0,(dayTime(day,23*60+59)-due)/60000-30):0;const assessmentTime=historical?dayTime(day,preferred.at(-1)+30):now;const expected=preferred.filter(m=>dayTime(day,m)+30*60000<=assessmentTime).length;const missed=Math.max(0,expected-(Math.min(c.fuel,5)+Math.min(c.lean,1)));const timingRisk=Math.max(0,Math.min(1,Math.max(lateGap,elapsedLate)/180,));const timingIssue=timingRisk>0||missed>0||gaps.some(g=>g<120);const trending=!over&&(trends.length>0||(pace?.excess??0)>1e-8||timingIssue);
  const projectedExtra=trends.length?Math.max(...trends.map(k=>ratio(k)*6/stages-1)):0;
  const risk=Math.max(0,Math.min(1,Math.max((pace?.excess??0)/6,projectedExtra,timingRisk,missed/Math.max(1,expected),timingIssue?0.2:0)));
  const allowed=keys.length?Math.max(0,...keys.map(k=>Math.min(1,ratio(k)))):0;
  const base=Math.min(100,(planned+allowed*0.5)/6*100);
  const value=over?(severe?Math.min(150,125+Math.max(0,extraMeals-2)*8+Math.max(0,Math.min(2,worst)-1.5)*50):100+Math.max(3,Math.min(24,extraMeals*12+(worst-1)*40))):base;
- const severeTiming=missed>=3||elapsedLate>=240;const state=severe||severeTiming?'red':over||trending?'yellow':'green';
+ const severeTiming=missed>=3||elapsedLate>=240;
+ // Combine actual intake deviations with actual timing deviations, not forecast alone.
+ // Snack counts and extra carbs can describe the same food; use their maximum, not their sum.
+ const intakeSeverity=Math.max(extraMeals/2,Math.max(0,worst-1));
+ const cumulativeGapDeviation=gaps.reduce((sum,g)=>sum+Math.max(0,g-180,120-g),0);
+ const timingSeverity=Math.max(missed/3,elapsedLate/240,cumulativeGapDeviation/180);
+ const combinedSevere=over&&timingIssue&&intakeSeverity>=0.25&&timingSeverity>=0.25&&intakeSeverity+timingSeverity>=1;
+ const state=severe||severeTiming||combinedSevere?'red':over||trending?'yellow':'green';
  const reasons=[];
+ if(combinedSevere&&!severe&&!severeTiming)reasons.push('Combined warning: excess intake and irregular fueling timing together are substantially off your configured plan.');
  if(c.fuel>5)reasons.push((c.fuel-5)+' extra fueling(s)');
  if(c.lean>1)reasons.push((c.lean-1)+' extra Lean & Green meal(s)');
  if(portion>0)reasons.push(num(portion)+' additional meal portion(s)');
@@ -177,7 +185,7 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  if(!keys.length)reasons.push('Set your program extra limits in food settings.');
  if(elapsedLate>0||missed>0)reasons.push('You are behind your usual fueling schedule. Resume your regular fueling rhythm.');
  if(gaps.some(g=>g<120||g>180))reasons.push('Some meal intervals are outside the 2–3 hour target; timing does not imply excess intake.');
- return {dayPosition:nutritionDayPosition(day,now),progress:Math.max(0,Math.min(100,base)),trending,over,value,state,risk,label:over?'Above plan':timingIssue?'Fueling timing needs attention':trending?'Trending above plan':planned===6?'Planned meals complete':planned===0&&extraServings===0?'No meals logged yet':'On track so far',reasons};
+ return {dayPosition:nutritionDayPosition(day,now,snapshot?day:activeFoodDate()),progress:Math.max(0,Math.min(100,base)),trending,over,value,state,risk,label:combinedSevere?'Substantially off plan: intake and timing':state==='red'?(over?'Substantially above plan':'Fueling timing substantially off plan'):over?'Above plan':timingIssue?'Fueling timing needs attention':trending?'Trending above plan':planned===6?'Planned meals complete':planned===0&&extraServings===0?'No meals logged yet':'On track so far',reasons};
 }
 function nutritionBarVisual(m){
  const green='#70bd79',yellow='#efc453',red='#ee8078',gray='#87969a';
@@ -189,6 +197,31 @@ function nutritionBarVisual(m){
  if(marker===0&&m.state!=='green')background='linear-gradient(to right,'+completed+' 0%,'+completed+' 4%,'+gray+' 4%,'+gray+' 100%)';
  if(marker>0){const stops=m.state==='yellow'&&!m.over?[green+' 0%',green+' '+warningStart+'%',yellow+' '+marker+'%']:[completed+' 0%',completed+' '+marker+'%'];background='linear-gradient(to right,'+stops.join(',')+','+gray+' '+marker+'%,'+gray+' 100%)';}
  return {marker,background,completed,remaining:gray};
+}
+// Reconstruct the nutrition color history from logged entry times and elapsed fueling windows.
+// Keep the clock marker and steps meter behavior unchanged.
+function nutritionTimelineVisual(d,l,day,activeDay,m,now=Date.now()){
+ const visual=nutritionBarVisual(m),marker=visual.marker;
+ const gray='#87969a',colors={green:'#70bd79',yellow:'#efc453',red:'#ee8078'};
+ const logged=[...d.fuel,...d.snacks,...d.condiments].filter(x=>Number.isFinite(x.time));
+ if(!logged.length&&m.state==='green')return {...visual,background:gray};
+ if(marker<=0)return visual;
+ const start=dayTime(day,preferred[0]),end=dayTime(day,preferred.at(-1));
+ const through=day<activeDay?dayTime(day,23*60+59):now;
+ const lastDisplayedTime=start+(end-start)*marker/100;
+ const stops=[];
+ const colorAt=t=>{
+   const partial={...d,fuel:d.fuel.filter(x=>Number.isFinite(x.time)&&x.time<=t),snacks:d.snacks.filter(x=>Number.isFinite(x.time)&&x.time<=t),condiments:d.condiments.filter(x=>Number.isFinite(x.time)&&x.time<=t)};
+   if(!partial.fuel.length&&!partial.snacks.length&&!partial.condiments.length&&t<=start)return gray;
+   return colors[nutritionMeterState(partial,l,true,day,t,true).state];
+ };
+ // Thirty-minute samples approximate the progression; the final point uses the actual final assessment.
+ for(let i=0;i<20;i++){
+   const fraction=i/20,pos=marker*fraction,t=Math.min(through,start+(lastDisplayedTime-start)*fraction);
+   stops.push(colorAt(t)+' '+pos.toFixed(2)+'%');
+ }
+ stops.push(colors[m.state]+' '+marker+'%',gray+' '+marker+'%',gray+' 100%');
+ return {...visual,background:'linear-gradient(to right,'+stops.join(',')+')'};
 }
 function stepPaceState(count,goal,dayPosition,available){
  const elapsed=Math.max(0,Math.min(1,dayPosition/100)),expected=goal*elapsed;
@@ -223,7 +256,7 @@ function renderNutritionMeter(d,l,day=activeFoodDate(),activeDay=activeFoodDate(
   const breakdown=$('nutritionBreakdown');if(breakdown){$('nutritionDetails').before(breakdown);breakdown.hidden=false;}else{const legacy=$('extraCounts')?.parentElement;if(legacy){$('nutritionDetails').before(legacy);}}
   wireSectionToggle($('fuelExpand'),panel);
  }
- const visual=nutritionBarVisual(m);$('nutritionTrack').style.background=visual.background;$('nutritionFill').style.left=visual.marker+'%';$('nutritionFill').style.borderColor=visual.marker===0&&m.state!=='green'?colors[m.state]:'#f7faf8';
+ const visual=nutritionTimelineVisual(d,l,day,activeDay,m);$('nutritionTrack').style.background=visual.background;$('nutritionFill').style.left=visual.marker+'%';$('nutritionFill').style.borderColor=visual.marker===0&&m.state!=='green'?colors[m.state]:'#f7faf8';
  $('nutritionStatus').textContent=m.label;$('nutritionStatus').style.color=colors[m.state];
  $('nutritionTrack').setAttribute('aria-valuenow',String(Math.round(visual.marker)));
  $('nutritionTrack').setAttribute('aria-valuetext','Approximate position in the fueling day, '+m.label);

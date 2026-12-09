@@ -934,7 +934,7 @@ function scanControls(){
  const busy=scanPending!==null;
  for(const id of ['scanFrontCamera','scanFrontGallery','scanCamera','scanGallery'])$(id).disabled=!scanSupported||busy;
  for(const id of ['scanBarcodeCamera','scanBarcodeGallery'])$(id).disabled=busy||!(scanBarcodeSupported||(!window.ThriveHealth&&typeof BarcodeDetector!=='undefined'));
- for(const id of ['scanMealCamera','scanMealGallery'])$(id).disabled=busy;
+ for(const id of ['scanMealCamera','scanMealGallery','scanAnalyzeMeal'])$(id).disabled=busy;
  for(const id of ['scanLookup','scanLog','scanSave','scanBoth'])$(id).disabled=busy;
 }
 function openFoodScanner(){
@@ -1012,27 +1012,39 @@ function mealResult(obj){
  fillScanFood(food);if(!scanKinds.includes($('scanKind').value))$('scanKind').value='lean';renderScanCatalog();$('scanMealEstimate').hidden=false;
  $('scanStatus').textContent='Estimated meal nutrition. Confirm portions, add hidden oils or dressings, and correct the values before logging. No automatic plan-color change from the photo alone.';return true;
 }
-function clearMealPhoto(){if(webMealPhotoURL){URL.revokeObjectURL(webMealPhotoURL);webMealPhotoURL=''}const img=$('scanMealPhoto');img.removeAttribute('src');img.hidden=true;$('scanWebMeal').value=''}
+function clearMealPhoto(){ $('scanAnalyzeMeal').hidden=true; if(webMealPhotoURL){URL.revokeObjectURL(webMealPhotoURL);webMealPhotoURL=''}const img=$('scanMealPhoto');img.removeAttribute('src');img.hidden=true;$('scanWebMeal').value=''}
 function prepareMealEntry(photo){
+ const canAnalyze = !!photo && (!window.ThriveHealth || scanMealVisionSupported);
+ $('scanAnalyzeMeal').hidden = !canAnalyze;
  if(photo){const img=$('scanMealPhoto');img.src=photo;img.hidden=false}
  const notes=$('scanMealNotes').value.trim().slice(0,500);
  fillScanFood({serving:'1 meal',source:'manual meal nutrition (user reviewed)',estimated:false,notes});
  if(!scanKinds.includes($('scanKind').value))$('scanKind').value='lean';renderScanCatalog();
- $('scanStatus').textContent='Photo ready. Review the photo or enter nutrition manually.';
+ $('scanStatus').textContent=canAnalyze ? 'Photo ready. Tap Analyze photo for an editable estimate.' : 'Enter the meal nutrition manually.';
 }
-async function analyzeSelectedMeal(photo,file){
+async function analyzeSelectedMeal(){
+ if(scanPending!==null || !$('scanFoodDialog').open)return;
+ const img=$('scanMealPhoto');
+ if(!img.getAttribute('src'))return;
  if(!MEAL_VISION_URL|| (window.ThriveHealth&&!scanMealVisionSupported)){$('scanStatus').textContent='Meal analysis service is not available yet. Enter values manually.';return}
- if(!confirm('Send this resized meal photo and food notes to the Fuel Forward vision service for estimated nutrition?')){$('scanStatus').textContent='Photo kept locally. Enter values manually.';return}
  const notes=$('scanMealNotes').value.trim().slice(0,500),id=++scanSerial;scanPending=id;scanTarget='meal';scanControls();$('scanStatus').textContent='Analyzing meal…';
  if(window.ThriveHealth){
-  try{window.ThriveHealth.postMessage(JSON.stringify({action:'analyzeMealPhoto',id,photo,notes}));return}catch(e){scanPending=null;scanControls();$('scanStatus').textContent='Meal analysis unavailable. Enter values manually.';return}
+  try{window.ThriveHealth.postMessage(JSON.stringify({action:'analyzeMealPhoto',id,photo:img.src,notes}));return}catch(e){scanPending=null;scanControls();$('scanStatus').textContent='Meal analysis unavailable. Enter values manually.';return}
  }
  try{
-  const img=await createImageBitmap(file);let data;try{const c=document.createElement('canvas'),scale=Math.min(1,1024/Math.max(img.width,img.height));c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));c.getContext('2d').drawImage(img,0,0,c.width,c.height);data=c.toDataURL('image/jpeg',.78);if(data.length>1330000)data=c.toDataURL('image/jpeg',.6)}finally{img.close()}
+  await img.decode();
+  if(scanPending!==id)return;
+  const canvas=document.createElement('canvas');
+  const scale=Math.min(1,1024/Math.max(img.naturalWidth,img.naturalHeight));
+  canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+  canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+  canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+  let data=canvas.toDataURL('image/jpeg',.78);
+  if(data.length>1330000)data=canvas.toDataURL('image/jpeg',.6);
   if(scanPending!==id)return;
   const response=await fetch(MEAL_VISION_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:data,notes}),credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(60000)});
   const result=await response.json();if(scanPending!==id)return;
-  if(!response.ok)throw Error(result.error||'Meal analysis unavailable.');
+  if(!response.ok){$('scanStatus').textContent=result.error||'Meal analysis unavailable. Try again.';return}
   if(!mealResult(result.meal))throw Error('No usable estimate. Try another photo.');
  }catch(e){if(scanPending===id)$('scanStatus').textContent='Unable to estimate the meal. Try again or enter values manually.'}
  finally{if(scanPending===id){scanPending=null;scanControls()}}
@@ -1056,7 +1068,7 @@ function applyFoodScan(msg){
  scanPending=null;scanControls();
  if(msg.type==='foodMealEstimate'){if(!mealResult(msg.meal))$('scanStatus').textContent=msg.status||'Meal analysis unavailable. Enter values manually.';return}
  if(msg.type==='foodBarcodeResult'){const code=normalizeBarcode(msg.code);if(code)lookupResult(offProduct(msg.product,code),code);return}
- if(scanTarget==='meal'){if(typeof msg.photo==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(msg.photo)){clearMealPhoto();prepareMealEntry(msg.photo);analyzeSelectedMeal(msg.photo,null)}else if(/cancel/i.test(msg.status||'')){$('scanStatus').textContent='Photo cancelled.'}else{clearMealPhoto();prepareMealEntry(null);$('scanStatus').textContent='Meal photo preview unavailable. Enter values manually or install the updated Android app.'}return}
+ if(scanTarget==='meal'){if(typeof msg.photo==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(msg.photo)){clearMealPhoto();prepareMealEntry(msg.photo)}else if(/cancel/i.test(msg.status||'')){$('scanStatus').textContent='Photo cancelled.'}else{clearMealPhoto();prepareMealEntry(null);$('scanStatus').textContent='Meal photo preview unavailable. Enter values manually or install the updated Android app.'}return}
  const raw=typeof msg.text==='string'?msg.text:'';
  if(scanTarget==='front'){
   if(!raw.trim()){$('scanStatus').textContent=msg.status||'No product name found.';return}
@@ -1082,7 +1094,8 @@ $('scanWebBarcode').onchange=async()=>{
 $('scanWebMeal').onchange=()=>{
  const file=$('scanWebMeal').files?.[0];if(!file||scanPending!==null)return;
  if(file.type&&!file.type.startsWith('image/')){$('scanStatus').textContent='Choose an image file.';return}
- clearMealPhoto();webMealPhotoURL=URL.createObjectURL(file);prepareMealEntry(webMealPhotoURL);analyzeSelectedMeal(null,file);
+ if(webMealPhotoURL)URL.revokeObjectURL(webMealPhotoURL);
+ webMealPhotoURL=URL.createObjectURL(file);prepareMealEntry(webMealPhotoURL);
 };
 function finishFoodScan(mode){
  if(scanPending!==null||!$('scanFoodForm').reportValidity())return;
@@ -1107,6 +1120,7 @@ $('scanFoodDialog').addEventListener('close',()=>{scanPending=null;clearMealPhot
 $('scanLookup').onclick=()=>lookupFoodBarcode($('scanBarcode').value,scanLabel);
 $('scanBarcodeCamera').onclick=()=>startFoodScan('scanFoodCamera','barcode');$('scanBarcodeGallery').onclick=()=>startFoodScan('scanFoodGallery','barcode');
 $('scanFrontCamera').onclick=()=>startFoodScan('scanFoodCamera','front');$('scanFrontGallery').onclick=()=>startFoodScan('scanFoodGallery','front');$('scanCamera').onclick=()=>startFoodScan('scanFoodCamera','nutrition');$('scanGallery').onclick=()=>startFoodScan('scanFoodGallery','nutrition');
+$('scanAnalyzeMeal').onclick=analyzeSelectedMeal;
 $('scanMealCamera').onclick=()=>startFoodScan('scanFoodCamera','meal');$('scanMealGallery').onclick=()=>startFoodScan('scanFoodGallery','meal');
 $('scanLog').onclick=()=>finishFoodScan('log');$('scanSave').onclick=()=>finishFoodScan('save');$('scanBoth').onclick=()=>finishFoodScan('both');
 

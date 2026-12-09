@@ -9,6 +9,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.content.FileProvider
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import android.os.Bundle
 import android.view.ViewGroup
 import android.webkit.*
@@ -80,6 +84,62 @@ class MainActivity : ComponentActivity() {
     private val chooseFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         fileCallback?.onReceiveValue(uri?.let { arrayOf(it) })
         fileCallback = null
+    }
+
+    private var scanId: Int? = null
+    private var scanFile: java.io.File? = null
+    private val takeLabelPhoto = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val id = scanId
+        val file = scanFile
+        if (ok && id != null && file != null) recognizeLabel(id, Uri.fromFile(file))
+        else finishLabelScan(id, null, "Photo cancelled.")
+    }
+    private val chooseLabelPhoto = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val id = scanId
+        if (uri != null && id != null) recognizeLabel(id, uri)
+        else finishLabelScan(id, null, "Photo selection cancelled.")
+    }
+
+    private fun startLabelScan(id: Int, camera: Boolean) {
+        if (scanId != null) {
+            send(JSONObject().put("type", "foodScanResult").put("id", id).put("status", "Another scan is active."))
+            return
+        }
+        scanId = id
+        try {
+            if (camera) {
+                val dir = java.io.File(cacheDir, "nutrition-labels").apply { mkdirs() }
+                dir.listFiles()?.forEach { it.delete() }
+                val file = java.io.File.createTempFile("label-", ".jpg", dir)
+                scanFile = file
+                takeLabelPhoto.launch(FileProvider.getUriForFile(this, packageName + ".labelphotos", file))
+            } else chooseLabelPhoto.launch(arrayOf("image/*"))
+        } catch (_: Exception) {
+            finishLabelScan(id, null, "Photo source unavailable. Try another photo.")
+        }
+    }
+
+    private fun recognizeLabel(id: Int, uri: Uri) {
+        lifecycleScope.launch {
+            try {
+                val image = withContext(Dispatchers.IO) { InputImage.fromFilePath(this@MainActivity, uri) }
+                val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                recognizer.process(image).addOnSuccessListener { result ->
+                    finishLabelScan(id, result.text.take(16000), "Review extracted label.")
+                }.addOnFailureListener {
+                    finishLabelScan(id, null, "Could not read label. Try a clear photo.")
+                }.addOnCompleteListener { recognizer.close() }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { finishLabelScan(id, null, "Could not open photo.") }
+        }
+    }
+
+    private fun finishLabelScan(id: Int?, text: String?, status: String) {
+        if (id == null || id != scanId) return
+        scanFile?.delete()
+        scanFile = null
+        scanId = null
+        send(JSONObject().put("type", "foodScanResult").put("id", id).put("text", text ?: "").put("status", status))
     }
 
     private val saveFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -170,6 +230,9 @@ class MainActivity : ComponentActivity() {
                             "connect" -> refresh(true)
                             "refresh" -> refresh(false)
                             "checkUpdate" -> checkInterfaceUpdate(false)
+                            "foodScanCapability" -> send(JSONObject().put("type", "foodScanCapability").put("available", true))
+                            "scanFoodCamera" -> startLabelScan(request.getInt("id"), true)
+                            "scanFoodGallery" -> startLabelScan(request.getInt("id"), false)
                             "copySuggestions" -> {
                                 val text = request.optString("text")
                                 val copied = if (text.isBlank() || text.length > 1_000_000) false else runCatching {

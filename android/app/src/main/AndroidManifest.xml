@@ -14,6 +14,9 @@
     <uses-permission android:name="android.permission.health.READ_BASAL_METABOLIC_RATE"/>
     <queries><package android:name="com.google.android.apps.healthdata"/></queries>
     <application android:label="Fuel Forward" android:icon="@drawable/fuel_forward_icon" android:roundIcon="@drawable/fuel_forward_icon" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.NoActionBar">
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.labelphotos" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/label_photo_paths"/>
+        </provider>
         <receiver android:name=".FuelAlarmReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
         </receiver>

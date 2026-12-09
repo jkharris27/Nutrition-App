@@ -91,13 +91,13 @@ function renderFoodHistory(activeDay){
  let bar=$('historyControls');if(!bar){bar=document.createElement('div');bar.id='historyControls';bar.innerHTML='<div class="row wrap" style="margin-top:12px"><label style="flex:1">Food log date<input id="foodHistoryDate" type="date"></label><button id="foodHistoryToday" class="smallButton">Today</button><button id="addPastFood" class="smallButton">Add missed entry</button></div>';$('fuelList').before(bar);$('foodHistoryDate').onchange=()=>{historyDate=$('foodHistoryDate').value||null;renderFoodHistory(activeFoodDate())};$('foodHistoryToday').onclick=()=>{historyDate=null;renderFoodHistory(activeFoodDate())};$('addPastFood').onclick=()=>editFoodEntry(null,null,historyDate||activeFoodDate())}
  let day=historyDate||activeDay,d=foodDay(day),c=mealCounts(d.fuel),target=nextFuel(day,d.fuel),n=Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2));$('foodHistoryDate').max=today()>activeDay?today():activeDay;$('foodHistoryDate').value=day;
  renderNutritionMeter(d,routine.extraLimits,day,activeDay);
- $('fuelList').replaceChildren();let events=d.fuel.map((x,j)=>({label:'✓ '+mealName(d.fuel,j),kind:'fuel',item:x,list:d.fuel})).concat(d.snacks.map(x=>({label:'Snack · '+x.name,kind:'snack',item:x,list:d.snacks})),d.condiments.map(x=>({label:'Condiment · '+x.name,kind:'condiment',item:x,list:d.condiments}))).sort((a,b)=>a.item.time-b.item.time);
+ $('fuelList').replaceChildren();let events=d.fuel.map((x,j)=>({label:'✓ '+mealName(d.fuel,j)+(x.name?' · '+x.name:''),kind:'fuel',item:x,list:d.fuel})).concat(d.snacks.map(x=>({label:'Snack · '+x.name,kind:'snack',item:x,list:d.snacks})),d.condiments.map(x=>({label:'Condiment · '+x.name,kind:'condiment',item:x,list:d.condiments}))).sort((a,b)=>a.item.time-b.item.time);
  for(let event of events){let row=document.createElement('div');row.className='fuelRow'+(event.kind==='fuel'?'':' snackRow');let a=document.createElement('span'),b=document.createElement('small');a.textContent=event.label+((event.item.quantity??1)!==1?' · '+num(event.item.quantity)+' servings':'');b.textContent=originalLabel(event.item)+(event.item.zoneEstimated?' *':'');if(event.item.zoneEstimated)b.title='Original time zone was not recorded; current zone was assumed during update.';row.append(a,b);row.tabIndex=0;row.setAttribute('role','button');row.style.cursor='pointer';row.onclick=()=>editFoodEntry(event.item,event.list,day);row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();row.click()}};$('fuelList').append(row)}
  if(day===activeDay&&!plannedMealsComplete(d.fuel)){for(let j=n;j<meals.length;j++){let row=document.createElement('div');row.className='fuelRow'+(j===n?' current':'');let a=document.createElement('span'),b=document.createElement('small');a.textContent=j===n?'Next '+nextName(d.fuel):meals[j].name;b.textContent=j===n?timeLabel(target)+' target':timeLabel(dayTime(day,meals[j].lo))+(meals[j].lo!==meals[j].hi?' – '+timeLabel(dayTime(day,meals[j].hi)):'');row.append(a,b);$('fuelList').append(row)}}else if(!events.length){$('fuelList').textContent='No food logged for this date.'}
 }
 let lastMeterMinute=-1;
 function fuelTick(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel),now=Date.now();if(lastRoutineDate!==today()||lastFoodDate!==activeFoodDate()||lastZone!==phoneZone())renderRoutine();let minute=Math.floor(now/60000);if(lastMeterMinute!==minute){lastMeterMinute=minute;const shown=historyDate||day;renderNutritionMeter(foodDay(shown),routine.extraLimits,shown,day);renderStepMeter(foodDay(today()),today(),now)}if(target===null)return;$('fuelCountdown').textContent=now>=target?'Due now':countdown(target-now);if(!nativeFuelAlarms&&Date.now()-fuelAlarmStartup>2000)browserFuelAlarm(target,now,d);}
-function recordMeal(type){let d=routineDay(),c=mealCounts(d.fuel);if((type==='fuel'?c.fuel>=5||c.lean>=2&&c.fuel>=4:c.lean>=2||c.fuel>=5&&c.lean>=1)&&!confirm('This is beyond your planned daily meals. Record it anyway?'))return;if(d.fuel.length&&Date.now()-d.fuel.at(-1).time<60000&&!confirm("Another meal was logged within the last minute. Log this meal too?"))return;d.fuel.push({...newFoodTime(),type});d.fuel.sort((a,b)=>a.time-b.time);routineSave();renderRoutine()}$('fuelNow').onclick=()=>recordMeal('fuel');$('leanNow').onclick=()=>recordMeal('lean');
+function recordMeal(type,food=null,quantity=1){let d=routineDay(),c=mealCounts(d.fuel);if((type==='fuel'?c.fuel>=5||c.lean>=2&&c.fuel>=4:c.lean>=2||c.fuel>=5&&c.lean>=1)&&!confirm('This is beyond your planned daily meals. Record it anyway?'))return;if(d.fuel.length&&Date.now()-d.fuel.at(-1).time<60000&&!confirm("Another meal was logged within the last minute. Log this meal too?"))return;d.fuel.push({...(food||{}),...(food?{quantity}:{}),...newFoodTime(),type});d.fuel.sort((a,b)=>a.time-b.time);routineSave();renderRoutine();return true}$('fuelNow').onclick=()=>recordMeal('fuel');$('leanNow').onclick=()=>recordMeal('lean');
 function editFoodEntry(item,list,day){
  let dlg=document.createElement('dialog'),z=item?entryZone(item):phoneZone(),p=zoneParts(item?.time??Date.now(),z),originalKind=item?(list===foodDay(day).fuel?item.type:list===foodDay(day).snacks?'snack':'condiment'):'fuel';
  dlg.innerHTML='<form><h2>'+ (item?'Edit logged food':'Add missed food')+'</h2><label>Food type<select name="kind" style="width:100%"><option value="fuel">Fueling</option><option value="lean">Lean &amp; Green</option><option value="snack">Snack / gum</option><option value="condiment">Condiment</option></select></label><div data-extra><label>Food name<input name="food" style="width:100%"></label><label>Total carbs per serving (g)<input name="grams" type="number" min="0" step="0.1" placeholder="Unknown" style="width:100%"></label></div><label>Date<input name="date" type="date" required></label><label>Time<input name="time" type="time" required></label><label>Time zone<input name="zone" list="entryZones" required style="width:100%"><datalist id="entryZones"></datalist></label><label>Portions / servings<input name="quantity" type="number" min="0.25" step="0.25" required style="width:100%"></label><p data-error class="notice"></p><div class="row wrap"><button class="primary" type="submit">Save</button><button type="button" data-delete>Delete</button><button type="button" data-close>Cancel</button></div></form>';
@@ -105,7 +105,7 @@ function editFoodEntry(item,list,day){
  kind.value=originalKind;date.value=item?(item.localDate||p.date):day;time.value=String(p.h).padStart(2,'0')+':'+String(p.m).padStart(2,'0');zone.value=z;quantity.value=item?.quantity??1;food.value=item?.name||'';grams.value=item?.grams??'';
  for(let tz of [...new Set([z,phoneZone(),...(Intl.supportedValuesOf?Intl.supportedValuesOf('timeZone'):['America/New_York','America/Chicago','America/Denver','America/Los_Angeles','UTC'])])]){let o=document.createElement('option');o.value=tz;dlg.querySelector('datalist').append(o)}
  function fields(){let extra=kind.value==='snack'||kind.value==='condiment';dlg.querySelector('[data-extra]').hidden=!extra;food.required=extra}kind.onchange=fields;fields();dlg.querySelector('[data-delete]').hidden=!item;
- form.onsubmit=e=>{e.preventDefault();try{let [h,m]=time.value.split(':').map(Number),tz=zone.value.trim(),unchanged=item&&date.value===(item.localDate||p.date)&&h===p.h&&m===p.m&&tz===z,t=unchanged?item.time:zoneStamp(date.value,h,m,tz);if(t>Date.now()+60000)throw Error('Choose a time that has already occurred.');let destination=item&&date.value===(item.localDate||p.date)?day:date.value,nd=foodDay(destination),k=kind.value,arr=k==='fuel'||k==='lean'?nd.fuel:k==='snack'?nd.snacks:nd.condiments,entry={...(item||{}),time:t,zone:tz,localDate:date.value,quantity:quantity.valueAsNumber};if(!unchanged)delete entry.zoneEstimated;if(k==='fuel'||k==='lean'){entry.type=k;delete entry.name;delete entry.grams}else{delete entry.type;entry.name=food.value.trim();entry.grams=grams.value===''?null:grams.valueAsNumber}if(item&&list.includes(item))list.splice(list.indexOf(item),1);arr.push(entry);arr.sort((a,b)=>a.time-b.time);routineSave();historyDate=destination===activeFoodDate()?null:destination;dlg.close();renderRoutine()}catch(err){dlg.querySelector('[data-error]').textContent=err.message}};
+ form.onsubmit=e=>{e.preventDefault();try{let [h,m]=time.value.split(':').map(Number),tz=zone.value.trim(),unchanged=item&&date.value===(item.localDate||p.date)&&h===p.h&&m===p.m&&tz===z,t=unchanged?item.time:zoneStamp(date.value,h,m,tz);if(t>Date.now()+60000)throw Error('Choose a time that has already occurred.');let destination=item&&date.value===(item.localDate||p.date)?day:date.value,nd=foodDay(destination),k=kind.value,arr=k==='fuel'||k==='lean'?nd.fuel:k==='snack'?nd.snacks:nd.condiments,entry={...(item||{}),time:t,zone:tz,localDate:date.value,quantity:quantity.valueAsNumber};if(!unchanged)delete entry.zoneEstimated;if(k==='fuel'||k==='lean'){entry.type=k;if(!item?.name){delete entry.name;delete entry.grams}}else{delete entry.type;entry.name=food.value.trim();entry.grams=grams.value===''?null:grams.valueAsNumber}if(item&&list.includes(item))list.splice(list.indexOf(item),1);arr.push(entry);arr.sort((a,b)=>a.time-b.time);routineSave();historyDate=destination===activeFoodDate()?null:destination;dlg.close();renderRoutine()}catch(err){dlg.querySelector('[data-error]').textContent=err.message}};
  dlg.querySelector('[data-delete]').onclick=()=>{if(item&&confirm('Delete this food entry?')){list.splice(list.indexOf(item),1);routineSave();dlg.close();renderRoutine()}};dlg.querySelector('[data-close]').onclick=()=>dlg.close();dlg.onclose=()=>dlg.remove();dlg.showModal()
 }
 let extraKind='snack',extraSessionCounts=new Map();const limitFields={snack:'snackLimit',condiment:'condimentLimit',carb:'carbLimit'};
@@ -371,6 +371,7 @@ function renderNutritionMeter(d,l,day=activeFoodDate(),activeDay=activeFoodDate(
   const breakdown=$('nutritionBreakdown')||$('extraCounts')?.parentElement;
   const note=document.createElement('p');note.id='nutritionDetails';note.className='muted';note.style.cssText='font-size:13px;margin:10px 0 0';
   if(breakdown){panel.insertBefore(breakdown,history||null);breakdown.hidden=false;breakdown.append(note);}else{panel.insertBefore(note,history||null);}
+  const scan=document.createElement('button');scan.type='button';scan.className='wide';scan.id='openFoodScanner';scan.textContent='Scan nutrition label';scan.onclick=openFoodScanner;panel.prepend(scan);
   wireSectionToggle($('fuelExpand'),panel);
  }
  const visual=nutritionTimelineVisual(d,l,day,activeDay,m);$('nutritionTrack').style.background=visual.background;$('nutritionFill').style.left=visual.marker+'%';$('nutritionFill').style.borderColor=visual.state==='red'?colors.red:visual.marker===0&&m.state!=='green'?colors[m.state]:'#f7faf8';
@@ -839,6 +840,80 @@ function setupManualHealth(){
  };
 }
 
+
+function parseNutritionLabel(raw){
+ const lines=String(raw||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ const result={};
+ const serving=lines.find(x=>/^serving size\b/i.test(x));
+ if(serving){let v=serving.replace(/^serving size\s*:?\s*/i,'').trim();if(!v){const n=lines[lines.indexOf(serving)+1]||'';if(/^\d/.test(n))v=n}if(v)result.serving=v.slice(0,120)}
+ const dual=lines.some(x=>/\bper (?:container|package|bottle)\b/i.test(x))&&lines.some(x=>/\bper serving\b/i.test(x));
+ if(dual)return {...result,ambiguous:true};
+ const fields={calories:/^calories\b/i,grams:/^total carbohydrate(?:s)?\b/i,fiber:/^dietary fi(?:b|br)er\b/i,sugar:/^total sugars?\b/i,protein:/^protein\b/i,fat:/^total fat\b/i};
+ for(const [key,pattern] of Object.entries(fields)){
+  const candidates=lines.filter(x=>pattern.test(x));
+  if(candidates.length!==1)continue;
+  const tail=candidates[0].replace(pattern,'').trim();
+  if(/^(?:less than|<)/i.test(tail))continue;
+  const match=key==='calories'?tail.match(/^(\d+(?:\.\d+)?)(?:\s*kcal)?$/i):tail.match(/^(\d+(?:\.\d+)?)\s*g\b(?:\s+\d+(?:\.\d+)?\s*%)?$/i);
+  if(match&&Number.isFinite(+match[1]))result[key]=+match[1];
+ }
+ return result;
+}
+
+const scanFields=['calories','grams','fiber','sugar','protein','fat'];
+let scanSupported=false,scanPending=null,scanSerial=0;
+function scanCatalog(kind){
+ if(kind==='snack'||kind==='condiment')return routine.extraFoods[kind];
+ routine.mealCatalog=routine.mealCatalog||{fuel:[],lean:[]};
+ if(!Array.isArray(routine.mealCatalog[kind]))routine.mealCatalog[kind]=[];
+ return routine.mealCatalog[kind];
+}
+function renderScanCatalog(){
+ const kind=$('scanKind').value,box=$('scanSaved');box.replaceChildren();if(!kind)return;
+ for(const food of scanCatalog(kind)){const b=document.createElement('button');b.type='button';b.textContent=food.name+(food.serving?' · '+food.serving:'');b.onclick=()=>{fillScanFood(food);$('scanStatus').textContent='Saved item selected. Check serving and quantity before logging.'};box.append(b)}
+}
+function fillScanFood(food){$('scanName').value=food.name||'';$('scanServing').value=food.serving||'';for(const k of scanFields)$('scan_'+k).value=food[k]??''}
+function scanControls(){for(const id of ['scanCamera','scanGallery'])$(id).disabled=!scanSupported||scanPending!==null;for(const id of ['scanLog','scanSave','scanBoth'])$(id).disabled=scanPending!==null}
+function openFoodScanner(){
+ if($('scanFoodDialog').open)return;$('scanFoodForm').reset();$('scanSaved').replaceChildren();$('scanRawDetails').hidden=true;$('scanRawText').textContent='';scanPending=null;
+ $('scanStatus').textContent=scanSupported?'Photograph a clear, single-serving Nutrition Facts panel.':'Photo recognition requires the updated Android app. You can enter values manually here.';
+ $('scanFoodDialog').showModal();scanControls();
+}
+function startFoodScan(action){
+ if(!scanSupported||scanPending!==null)return;
+ scanPending=++scanSerial;scanControls();$('scanStatus').textContent='Reading nutrition label…';
+ try{window.ThriveHealth.postMessage(JSON.stringify({action,id:scanPending}))}catch(e){scanPending=null;scanControls();$('scanStatus').textContent='Camera unavailable. Enter values manually.'}
+}
+function applyFoodScan(msg){
+ if(msg.type==='foodScanCapability'){scanSupported=msg.available===true;scanControls();return}
+ if(msg.id!==scanPending||!$('scanFoodDialog').open)return;
+ scanPending=null;scanControls();
+ if(typeof msg.text!=='string'||!msg.text.trim()){$('scanStatus').textContent=msg.status||'No label text found. Try again or enter values manually.';return}
+ const parsed=parseNutritionLabel(msg.text);$('scanRawText').textContent=msg.text;$('scanRawDetails').hidden=false;
+ $('scanServing').value=parsed.serving||'';for(const k of scanFields)$('scan_'+k).value=parsed[k]??'';
+ $('scanStatus').textContent=parsed.ambiguous?'Multiple nutrition columns detected. Enter per-serving values from the label manually.':'Review extracted values, fill any missing fields, name the food and assign its category.';
+}
+function finishFoodScan(mode){
+ if(scanPending!==null||!$('scanFoodForm').reportValidity())return;
+ const kind=$('scanKind').value,name=$('scanName').value.trim();if(!name||!['fuel','lean','snack','condiment'].includes(kind))return;
+ const food={name,serving:$('scanServing').value.trim(),source:'user-confirmed nutrition label',estimated:false};
+ for(const k of scanFields){const el=$('scan_'+k);food[k]=el.value===''?null:el.valueAsNumber}
+ const quantity=$('scanQuantity').valueAsNumber;
+ if(food.grams===null&&!confirm('Total carbs are unknown. Continue without guessing?'))return;
+ if(mode!=='log'){const list=scanCatalog(kind),idx=list.findIndex(x=>x.name.trim().toLowerCase()===name.toLowerCase());if(idx>=0&&!confirm('Replace the saved item with this name?'))return;}
+ if(mode!=='save'){
+  if(kind==='fuel'||kind==='lean'){if(!recordMeal(kind,food,quantity))return}
+  else{const previous=extraKind;extraKind=kind;try{logExtra(food,quantity)}finally{extraKind=previous}}
+ }
+ if(mode!=='log'){const list=scanCatalog(kind),idx=list.findIndex(x=>x.name.trim().toLowerCase()===name.toLowerCase());if(idx<0)list.push(food);else list[idx]=food;routineSave();renderScanCatalog()}
+ $('scanStatus').textContent=mode==='save'?'Saved to catalog.':mode==='log'?'Food logged.':'Food logged and saved to catalog.';
+ if(mode!=='save'){$('scanFoodDialog').close()}
+}
+$('scanKind').onchange=renderScanCatalog;$('scanFoodClose').onclick=()=>$('scanFoodDialog').close();
+$('scanFoodDialog').addEventListener('close',()=>{scanPending=null;scanControls()});
+$('scanCamera').onclick=()=>startFoodScan('scanFoodCamera');$('scanGallery').onclick=()=>startFoodScan('scanFoodGallery');
+$('scanLog').onclick=()=>finishFoodScan('log');$('scanSave').onclick=()=>finishFoodScan('save');$('scanBoth').onclick=()=>finishFoodScan('both');
+
 const healthBridge=window.ThriveHealth;
 function requestHealth(action){if(!healthBridge){$('healthStatus').textContent='Install the native Android app to sync steps, weight and body fat.';return}try{healthBridge.postMessage(JSON.stringify({action}))}catch(e){$('healthStatus').textContent='Health Connect is unavailable.';renderDashboardHealthStatus({connected:false,status:'Health Connect is unavailable.'})}}
 // Keep routine sync diagnostics in Settings, not on the main dashboard.
@@ -866,9 +941,9 @@ function applyHealthResult(data){if(!data||typeof data!=='object')return;$('heal
  routineSave();renderRoutine();
  }
 }
-if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){$('updateStatus').textContent=String(msg.status||'Update check complete.');$('checkUpdate').disabled=false;}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){applySuggestionResult(msg)}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect once to read steps, weight and body fat.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
+if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){$('updateStatus').textContent=String(msg.status||'Update check complete.');$('checkUpdate').disabled=false;}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){applySuggestionResult(msg)}else if(msg.type==='foodScanCapability'||msg.type==='foodScanResult'){applyFoodScan(msg)}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect once to read steps, weight and body fat.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
 $('healthConnect').onclick=()=>requestHealth('connect');$('healthRefresh').onclick=()=>requestHealth('refresh');
-setupComposition();setupMetricPanels();setupManualHealth();if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
+setupComposition();setupMetricPanels();setupManualHealth();if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('foodScanCapability');requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
 
 const shareUrl='https://jkharris27.github.io/Nutrition-App/install.html';async function copyShareLink(){if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'copyLink'}));return}try{await navigator.clipboard.writeText(shareUrl);$('shareStatus').textContent='Link copied.'}catch(e){prompt('Copy this app link:',shareUrl)}}$('openShare').onclick=()=>{$('shareStatus').textContent='';$('shareDialog').showModal()};$('closeShare').onclick=()=>$('shareDialog').close();$('copyShare').onclick=copyShareLink;$('shareApp').onclick=async()=>{if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'shareLink'}));return}try{if(navigator.share){await navigator.share({title:'Fuel Forward',url:shareUrl});return}await copyShareLink()}catch(e){if(e.name!=='AbortError')await copyShareLink()}};
 $('restoreInput').onchange=async()=>{let file=$('restoreInput').files?.[0];if(!file)return;try{let b=JSON.parse(await file.text());if(b.version!==1||!b.workout?.logs||typeof b.workout.start!=='string'||!b.routine?.days||typeof b.routine.days!=='object'||Array.isArray(b.routine.days))throw Error('Invalid Fuel Forward backup');if(!confirm('Replace the records on this device with this backup? Export current records first if needed.'))return;localStorage.setItem(key,JSON.stringify(b.workout));localStorage.setItem(routineKey,JSON.stringify(b.routine));if(b.suggestions){const restored=normalizeSuggestions(b.suggestions);const merged={draft:suggestionSaved.draft||restored.draft,items:[...new Map([...restored.items,...suggestionSaved.items].map(x=>[x.id,x])).values()]};persistSuggestions(merged)}location.reload()}catch(e){$('restoreStatus').textContent='Could not restore this backup.'}finally{$('restoreInput').value=''}};

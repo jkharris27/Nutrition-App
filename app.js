@@ -842,26 +842,37 @@ function setupManualHealth(){
 
 
 function parseNutritionLabel(raw){
- const lines=String(raw||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
- const result={};
- const serving=lines.find(x=>/^serving size\b/i.test(x));
- if(serving){let v=serving.replace(/^serving size\s*:?\s*/i,'').trim();if(!v){const n=lines[lines.indexOf(serving)+1]||'';if(/^\d/.test(n))v=n}if(v)result.serving=v.slice(0,120)}
- const dual=lines.some(x=>/\bper (?:container|package|bottle)\b/i.test(x))&&lines.some(x=>/\bper serving\b/i.test(x));
- if(dual)return {...result,ambiguous:true};
+ const lines=String(raw||'').split(/\r?\n/).map(x=>x.trim().replace(/\u00a0/g,' ')).filter(Boolean);
+ const stop=lines.findIndex(x=>/^ingredients?\b/i.test(x)),panel=stop<0?lines:lines.slice(0,stop),result={};
+ if(panel.some(x=>/\bper (?:container|package|bottle)\b/i.test(x))&&panel.some(x=>/\bper serving\b/i.test(x)))return {ambiguous:true};
+ const unique=a=>[...new Set(a)];
+ const portion=/^(?:\d+(?:[ .\/]\d+)*|[½¼¾⅓⅔])\s*(?:bags?|packets?|packages?|pieces?|sticks?|cups?|tablespoons?|teaspoons?|tbsp|tsp|scoops?|bars?|cookies?|crackers?|slices?|containers?|bottles?|pouches?|oz|fl\s*oz|g|grams?|ml)\b/i;
+ const servings=panel.filter(x=>/^serving size\b/i.test(x));
+ if(servings.length===1){let v=servings[0].replace(/^serving size\s*:?\s*/i,'').trim();if(!v){const next=panel[panel.indexOf(servings[0])+1]||'';if(portion.test(next))v=next;else{const detached=unique(panel.filter(x=>portion.test(x)&&/\(\s*\d+(?:\.\d+)?\s*(?:g|ml)\s*\)/i.test(x)));if(detached.length===1){v=detached[0];result.detached=true}}}if(v)result.serving=v.slice(0,120)}
  const fields={calories:/^calories\b/i,grams:/^total carbohydrate(?:s)?\b/i,fiber:/^dietary fi(?:b|br)er\b/i,sugar:/^total sugars?\b/i,protein:/^protein\b/i,fat:/^total fat\b/i};
  for(const [key,pattern] of Object.entries(fields)){
-  const candidates=lines.filter(x=>pattern.test(x));
-  if(candidates.length!==1)continue;
-  const tail=candidates[0].replace(pattern,'').trim();
-  if(/^(?:less than|<)/i.test(tail))continue;
-  const match=key==='calories'?tail.match(/^(\d+(?:\.\d+)?)(?:\s*kcal)?$/i):tail.match(/^(\d+(?:\.\d+)?)\s*g\b(?:\s+\d+(?:\.\d+)?\s*%)?$/i);
-  if(match&&Number.isFinite(+match[1]))result[key]=+match[1];
+  const rows=panel.filter(x=>pattern.test(x));if(rows.length!==1)continue;
+  const read=tail=>{const m=tail.trim().match(key==='calories'?/^(\d{1,4})(?:\s*kcal)?$/i:/^(?:(<|less than)\s*)?(\d+(?:\.\d+)?)\s*g\b(?:\s+\d+(?:\.\d+)?\s*%)?$/i);if(!m)return null;return key==='calories'?+m[1]:m[1]?'<'+Number(m[2]):Number(m[2])};
+  const tail=rows[0].replace(pattern,'').replace(/^\s*:\s*/,'').trim();let v=read(tail);
+  if(!tail&&key==='calories'){const nums=panel.filter(x=>/^\d{1,4}$/.test(x)).map(Number);if(nums.length===1&&nums[0]<=2000){v=nums[0];result.detached=true}}
+  else if(!tail){const i=panel.indexOf(rows[0]);const next=read(panel[i+1]||'');if(next!==null&&read(panel[i+2]||'')===null){v=next;result.detached=true}}
+  if(v!==null)result[key]=v;
  }
  return result;
 }
+function productNameCandidates(raw){
+ const lines=String(raw||'').split(/\r?\n/).map(x=>x.trim().replace(/\s+/g,' ')).filter(Boolean);
+ return [...new Set(lines.filter(x=>x.length<=80&&/[a-z]{2,}/i.test(x)&&!/\b(?:nutrition facts|serving size|ingredients|net wt|net weight|calories|daily value|gluten free|sugar free|high protein|low carb|per serving|made with|best before|distributed by)\b/i.test(x)&&!/^\d/.test(x)&&!/\b\d+\s*(?:g|mg|oz|kcal)\b/i.test(x)&&!/https?:|www\./i.test(x)))].slice(0,8);
+}
+function parseScanAmount(value){
+ const s=String(value??'').trim();if(!s)return {value:null};
+ const m=s.match(/^(<\s*)?(\d+(?:\.\d+)?|\.\d+)$/);
+ if(!m||!Number.isFinite(+m[2])||+m[2]>10000||(m[1]&&+m[2]<=0))return {invalid:true};
+ return m[1]?{value:null,upperBound:+m[2]}:{value:+m[2]};
+}
 
 const scanFields=['calories','grams','fiber','sugar','protein','fat'];
-let scanSupported=false,scanPending=null,scanSerial=0;
+let scanSupported=false,scanPending=null,scanSerial=0,scanTarget='nutrition';
 function scanCatalog(kind){
  if(kind==='snack'||kind==='condiment')return routine.extraFoods[kind];
  routine.mealCatalog=routine.mealCatalog||{fuel:[],lean:[]};
@@ -872,16 +883,16 @@ function renderScanCatalog(){
  const kind=$('scanKind').value,box=$('scanSaved');box.replaceChildren();if(!kind)return;
  for(const food of scanCatalog(kind)){const b=document.createElement('button');b.type='button';b.textContent=food.name+(food.serving?' · '+food.serving:'');b.onclick=()=>{fillScanFood(food);$('scanStatus').textContent='Saved item selected. Check serving and quantity before logging.'};box.append(b)}
 }
-function fillScanFood(food){$('scanName').value=food.name||'';$('scanServing').value=food.serving||'';for(const k of scanFields)$('scan_'+k).value=food[k]??''}
-function scanControls(){for(const id of ['scanCamera','scanGallery'])$(id).disabled=!scanSupported||scanPending!==null;for(const id of ['scanLog','scanSave','scanBoth'])$(id).disabled=scanPending!==null}
+function fillScanFood(food){$('scanName').value=food.name||'';$('scanServing').value=food.serving||'';for(const k of scanFields)$('scan_'+k).value=food[k]??(food[k+'UpperBound']!=null?'<'+food[k+'UpperBound']:'')}
+function scanControls(){for(const id of ['scanFrontCamera','scanFrontGallery','scanCamera','scanGallery'])$(id).disabled=!scanSupported||scanPending!==null;for(const id of ['scanLog','scanSave','scanBoth'])$(id).disabled=scanPending!==null}
 function openFoodScanner(){
- if($('scanFoodDialog').open)return;$('scanFoodForm').reset();$('scanSaved').replaceChildren();$('scanRawDetails').hidden=true;$('scanRawText').textContent='';scanPending=null;
- $('scanStatus').textContent=scanSupported?'Photograph a clear, single-serving Nutrition Facts panel.':'Photo recognition requires the updated Android app. You can enter values manually here.';
+ if($('scanFoodDialog').open)return;$('scanFoodForm').reset();$('scanSaved').replaceChildren();$('scanRawDetails').hidden=true;$('scanRawText').textContent='';$('scanFrontText').textContent='';$('scanFrontDetails').hidden=true;$('scanFrontDetails').open=false;$('scanRawDetails').open=false;$('scanNameChoices').replaceChildren();$('scanFrontState').textContent='';$('scanLabelState').textContent='';scanPending=null;
+ $('scanStatus').textContent=scanSupported?'Take a front photo for the product name, then a clear Nutrition Facts photo. You can skip either photo and enter details manually.':'Photo recognition requires the updated Android app. You can enter values manually here.';
  $('scanFoodDialog').showModal();scanControls();
 }
-function startFoodScan(action){
+function startFoodScan(action,target='nutrition'){
  if(!scanSupported||scanPending!==null)return;
- scanPending=++scanSerial;scanControls();$('scanStatus').textContent='Reading nutrition label…';
+ scanTarget=target;scanPending=++scanSerial;scanControls();$('scanStatus').textContent=target==='front'?'Reading front of package…':'Reading nutrition label…';
  try{window.ThriveHealth.postMessage(JSON.stringify({action,id:scanPending}))}catch(e){scanPending=null;scanControls();$('scanStatus').textContent='Camera unavailable. Enter values manually.'}
 }
 function applyFoodScan(msg){
@@ -889,17 +900,24 @@ function applyFoodScan(msg){
  if(msg.id!==scanPending||!$('scanFoodDialog').open)return;
  scanPending=null;scanControls();
  if(typeof msg.text!=='string'||!msg.text.trim()){$('scanStatus').textContent=msg.status||'No label text found. Try again or enter values manually.';return}
- const parsed=parseNutritionLabel(msg.text);$('scanRawText').textContent=msg.text;$('scanRawDetails').hidden=false;
+ if(scanTarget==='front'){
+  const candidates=productNameCandidates(msg.text);$('scanFrontText').textContent=msg.text;$('scanFrontDetails').hidden=false;$('scanFrontState').textContent='Front photo read';const box=$('scanNameChoices');box.replaceChildren();
+  const suggestions=[...new Set([candidates.slice(0,3).join(' ').slice(0,80),...candidates])].filter(Boolean);
+  for(const name of suggestions){const b=document.createElement('button');b.type='button';b.textContent=name;b.onclick=()=>{$('scanName').value=name;};box.append(b)}
+  if(!$('scanName').value.trim()&&suggestions.length)$('scanName').value=suggestions[0];
+  $('scanStatus').textContent='Confirm or edit the suggested product name, then photograph the Nutrition Facts panel.';return;
+ }
+ const parsed=parseNutritionLabel(msg.text);$('scanLabelState').textContent='Nutrition photo read';$('scanRawText').textContent=msg.text;$('scanRawDetails').hidden=false;
  $('scanServing').value=parsed.serving||'';for(const k of scanFields)$('scan_'+k).value=parsed[k]??'';
- $('scanStatus').textContent=parsed.ambiguous?'Multiple nutrition columns detected. Enter per-serving values from the label manually.':'Review extracted values, fill any missing fields, name the food and assign its category.';
+ $('scanStatus').textContent=parsed.ambiguous?'Multiple nutrition columns detected. Enter per-serving values from the label manually.':(parsed.detached?'Some values were read in a separate column. Confirm them against the label. ':'')+'Review extracted values, fill missing fields and assign the category.';
 }
 function finishFoodScan(mode){
  if(scanPending!==null||!$('scanFoodForm').reportValidity())return;
  const kind=$('scanKind').value,name=$('scanName').value.trim();if(!name||!['fuel','lean','snack','condiment'].includes(kind))return;
  const food={name,serving:$('scanServing').value.trim(),source:'user-confirmed nutrition label',estimated:false};
- for(const k of scanFields){const el=$('scan_'+k);food[k]=el.value===''?null:el.valueAsNumber}
+ for(const k of scanFields){const el=$('scan_'+k),v=parseScanAmount(el.value);if(v.invalid){$('scanStatus').textContent='Enter a valid nonnegative amount, or a label value such as <1.';el.focus();return}food[k]=v.value;if(v.upperBound!=null)food[k+'UpperBound']=v.upperBound;}
  const quantity=$('scanQuantity').valueAsNumber;
- if(food.grams===null&&!confirm('Total carbs are unknown. Continue without guessing?'))return;
+ if(food.grams===null&&!confirm(food.gramsUpperBound!=null?'The label reports less than '+food.gramsUpperBound+' g carbs. This will be saved as a bound, not an exact carb value. Continue?':'Total carbs are unknown. Continue without guessing?'))return;
  if(mode!=='log'){const list=scanCatalog(kind),idx=list.findIndex(x=>x.name.trim().toLowerCase()===name.toLowerCase());if(idx>=0&&!confirm('Replace the saved item with this name?'))return;}
  if(mode!=='save'){
   if(kind==='fuel'||kind==='lean'){if(!recordMeal(kind,food,quantity))return}
@@ -911,7 +929,7 @@ function finishFoodScan(mode){
 }
 $('scanKind').onchange=renderScanCatalog;$('scanFoodClose').onclick=()=>$('scanFoodDialog').close();
 $('scanFoodDialog').addEventListener('close',()=>{scanPending=null;scanControls()});
-$('scanCamera').onclick=()=>startFoodScan('scanFoodCamera');$('scanGallery').onclick=()=>startFoodScan('scanFoodGallery');
+$('scanFrontCamera').onclick=()=>startFoodScan('scanFoodCamera','front');$('scanFrontGallery').onclick=()=>startFoodScan('scanFoodGallery','front');$('scanCamera').onclick=()=>startFoodScan('scanFoodCamera','nutrition');$('scanGallery').onclick=()=>startFoodScan('scanFoodGallery','nutrition');
 $('scanLog').onclick=()=>finishFoodScan('log');$('scanSave').onclick=()=>finishFoodScan('save');$('scanBoth').onclick=()=>finishFoodScan('both');
 
 const healthBridge=window.ThriveHealth;

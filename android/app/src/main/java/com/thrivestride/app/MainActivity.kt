@@ -61,6 +61,7 @@ import java.time.ZoneId
 
 class MainActivity : ComponentActivity() {
     private val origin = "https://appassets.androidplatform.net"
+    private val mealVisionUrl = "" // Exact deployed HTTPS /analyze URL; no client API key.
     private val appLink = "https://jkharris27.github.io/Nutrition-App/install.html"
     private val stepsPermission = HealthPermission.getReadPermission(StepsRecord::class)
     private val weightPermission = HealthPermission.getReadPermission(WeightRecord::class)
@@ -183,7 +184,7 @@ class MainActivity : ComponentActivity() {
             c.connectTimeout = 10000
             c.readTimeout = 12000
             c.useCaches = false
-            c.setRequestProperty("User-Agent", "Fuel-Forward/1.2.15 (github.com/jkharris27/Nutrition-App)")
+            c.setRequestProperty("User-Agent", "Fuel-Forward/1.2.16 (github.com/jkharris27/Nutrition-App)")
             c.setRequestProperty("Accept", "application/json")
             check(c.responseCode == 200)
             return c.inputStream.use { input ->
@@ -217,7 +218,7 @@ class MainActivity : ComponentActivity() {
             else android.graphics.ImageDecoder.createSource(contentResolver, uri)
         val bitmap = android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             val maxSide = maxOf(info.size.width, info.size.height)
-            val scale = minOf(1.0, 480.0 / maxSide)
+            val scale = minOf(1.0, 768.0 / maxSide)
             decoder.setTargetSize(maxOf(1, (info.size.width * scale).toInt()), maxOf(1, (info.size.height * scale).toInt()))
             decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
         }
@@ -226,6 +227,48 @@ class MainActivity : ComponentActivity() {
             check(bitmap.compress(Bitmap.CompressFormat.JPEG, 72, out))
             "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
         } finally { bitmap.recycle() }
+    }
+
+    private fun analyzeMealPhoto(id: Int, photo: String, notes: String) {
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    require(mealVisionUrl.startsWith("https://"))
+                    require(photo.length <= 1330000 && photo.startsWith("data:image/jpeg;base64,"))
+                    val c = URL(mealVisionUrl).openConnection() as HttpURLConnection
+                    try {
+                        c.instanceFollowRedirects = false
+                        c.connectTimeout = 10000
+                        c.readTimeout = 60000
+                        c.useCaches = false
+                        c.requestMethod = "POST"
+                        c.setRequestProperty("Origin", origin)
+                        c.setRequestProperty("Content-Type", "application/json")
+                        c.setRequestProperty("Accept", "application/json")
+                        c.doOutput = true
+                        val bytes = JSONObject().put("image", photo).put("notes", notes.take(500)).toString().toByteArray(Charsets.UTF_8)
+                        c.setFixedLengthStreamingMode(bytes.size)
+                        c.outputStream.use { it.write(bytes) }
+                        check(c.responseCode == 200)
+                        val body = c.inputStream.use { input ->
+                            val out = ByteArrayOutputStream()
+                            val buf = ByteArray(8192)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                check(out.size() + n <= 65536)
+                                out.write(buf, 0, n)
+                            }
+                            out.toString("UTF-8")
+                        }
+                        JSONObject(body).getJSONObject("meal")
+                    } finally { c.disconnect() }
+                }.getOrNull()
+            }
+            send(JSONObject().put("type", "foodMealEstimate").put("id", id)
+                .put("meal", result ?: JSONObject.NULL)
+                .put("status", if (result == null) "Unable to estimate the meal. Try again or enter values manually." else "Review estimate."))
+        }
     }
 
     private val saveFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -316,7 +359,8 @@ class MainActivity : ComponentActivity() {
                             "connect" -> refresh(true)
                             "refresh" -> refresh(false)
                             "checkUpdate" -> checkInterfaceUpdate(false)
-                            "foodScanCapability" -> send(JSONObject().put("type", "foodScanCapability").put("available", true).put("barcode", true).put("meal", true))
+                            "foodScanCapability" -> send(JSONObject().put("type", "foodScanCapability").put("available", true).put("barcode", true).put("meal", true).put("mealVision", mealVisionUrl.startsWith("https://")))
+                            "analyzeMealPhoto" -> analyzeMealPhoto(request.getInt("id"), request.optString("photo"), request.optString("notes"))
                             "scanFoodCamera" -> startLabelScan(request.getInt("id"), true, request.optString("target"))
                             "scanFoodGallery" -> startLabelScan(request.getInt("id"), false, request.optString("target"))
                             "lookupFoodBarcode" -> lookupFoodBarcode(request.getInt("id"), request.optString("code"))

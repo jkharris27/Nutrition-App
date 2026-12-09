@@ -9,8 +9,8 @@ android {
         applicationId = "com.thrivestride.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1002011
-        versionName = "1.2.11"
+        versionCode = 1002014
+        versionName = "1.2.14"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -32,4 +32,5 @@ dependencies {
     implementation("androidx.webkit:webkit:1.13.0")
     implementation("androidx.health.connect:connect-client:1.1.0")
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
 }

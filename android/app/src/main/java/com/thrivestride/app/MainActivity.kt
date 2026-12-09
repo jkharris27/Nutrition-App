@@ -229,12 +229,13 @@ class MainActivity : ComponentActivity() {
         } finally { bitmap.recycle() }
     }
 
-    private fun analyzeMealPhoto(id: Int, photo: String, notes: String, correcting: Boolean?) {
+    private fun analyzeMealPhoto(id: Int, photo: String, notes: String, correcting: Boolean?, previousMeal: String) {
         lifecycleScope.launch {
             val response = withContext(Dispatchers.IO) {
                 runCatching {
                     require(mealVisionUrl.startsWith("https://"))
-                    require(photo.length <= 1330000 && photo.startsWith("data:image/jpeg;base64,"))
+                    val revising = correcting == true && previousMeal.isNotBlank()
+                    if (!revising) require(photo.length <= 1330000 && photo.startsWith("data:image/jpeg;base64,"))
                     val c = URL(mealVisionUrl).openConnection() as HttpURLConnection
                     try {
                         c.instanceFollowRedirects = false
@@ -246,7 +247,9 @@ class MainActivity : ComponentActivity() {
                         c.setRequestProperty("Content-Type", "application/json")
                         c.setRequestProperty("Accept", "application/json")
                         c.doOutput = true
-                        val bytes = JSONObject().put("image", photo).put("notes", notes.take(500)).put("correcting", correcting).toString().toByteArray(Charsets.UTF_8)
+                        val payload = JSONObject().put("notes", notes.take(500)).put("correcting", correcting)
+                        if (revising) payload.put("previousMeal", previousMeal.take(2400)) else payload.put("image", photo)
+                        val bytes = payload.toString().toByteArray(Charsets.UTF_8)
                         c.setFixedLengthStreamingMode(bytes.size)
                         c.outputStream.use { it.write(bytes) }
                         val stream = if (c.responseCode == 200) c.inputStream else c.errorStream
@@ -364,8 +367,8 @@ class MainActivity : ComponentActivity() {
                             "connect" -> refresh(true)
                             "refresh" -> refresh(false)
                             "checkUpdate" -> checkInterfaceUpdate(false)
-                            "foodScanCapability" -> send(JSONObject().put("type", "foodScanCapability").put("available", true).put("barcode", true).put("meal", true).put("mealVision", mealVisionUrl.startsWith("https://")))
-                            "analyzeMealPhoto" -> analyzeMealPhoto(request.getInt("id"), request.optString("photo"), request.optString("notes"), if (request.has("correcting")) request.optBoolean("correcting") else null)
+                            "foodScanCapability" -> send(JSONObject().put("type", "foodScanCapability").put("available", true).put("barcode", true).put("meal", true).put("mealRevision", true).put("mealVision", mealVisionUrl.startsWith("https://")))
+                            "analyzeMealPhoto" -> analyzeMealPhoto(request.getInt("id"), request.optString("photo"), request.optString("notes"), if (request.has("correcting")) request.optBoolean("correcting") else null, request.optString("previousMeal"))
                             "scanFoodCamera" -> startLabelScan(request.getInt("id"), true, request.optString("target"))
                             "scanFoodGallery" -> startLabelScan(request.getInt("id"), false, request.optString("target"))
                             "lookupFoodBarcode" -> lookupFoodBarcode(request.getInt("id"), request.optString("code"))

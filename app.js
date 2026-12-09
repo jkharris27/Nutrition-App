@@ -924,7 +924,10 @@ function renderScanCatalog(){
  const kind=$('scanKind').value,box=$('scanSaved');box.replaceChildren();if(!kind)return;
  for(const food of scanCatalog(kind)){const b=document.createElement('button');b.type='button';b.textContent=food.name+(food.serving?' · '+food.serving:'');b.onclick=()=>{scanLabel={};fillScanFood(food);$('scanStatus').textContent='Saved item selected. Check serving and quantity before logging.'};box.append(b)}
 }
+let reviewedMealText = "";
+let nativeMealRevision = false;
 function resetMealReview(){
+ reviewedMealText = "";
  $('mealReview').hidden=true;
  $('mealEditPanel').hidden=true;
  $('mealCorrection').value='';
@@ -1019,6 +1022,7 @@ function mealResult(obj){
  }
  if(obj?.photoDescription){
   fillScanFood({serving:'1 meal',notes:obj.photoDescription});
+  reviewedMealText=obj.photoDescription.slice(0,2400);
   $('mealReview').hidden=false;$('mealConfirm').hidden=true;$('mealEdit').hidden=false;
   $('mealReviewTitle').textContent='What was on your plate?';
   $('scanStatus').textContent='The scanner returned a description, but no nutrition values. Tap Correct meal to identify the foods and try again.';
@@ -1030,14 +1034,15 @@ function mealResult(obj){
  const hasNutrition=scanFields.some(k=>food[k]!==null);
  if(food.grams!==null&&food.fiber!==null&&food.fiber>food.grams)food.grams=null;
  food.notes=obj.items.slice(0,20).map(x=>typeof x==='string'?x.slice(0,150):'').filter(Boolean).join('\n')+(typeof obj.assumptions==='string'?'\n'+obj.assumptions.slice(0,700):'');
- if(correction)food.notes += '\nYour meal description: '+correction;
+ if(correction)food.notes += '\nYour correction: '+correction;
  fillScanFood(food);if(!scanKinds.includes($('scanKind').value))$('scanKind').value='lean';renderScanCatalog();$('scanMealEstimate').hidden=false;
  $('scanAnalyzeMeal').hidden=true;
  $('mealReview').hidden=false;
  $('mealConfirm').hidden=false;
  $('mealEdit').hidden=false;
  $('mealReviewTitle').textContent='Does this look right? '+food.name;
- $('mealCorrection').value=(correction || [food.name,...obj.items,$('scanMealNotes').value.trim()].filter(Boolean).join('\n')).slice(0,500);
+ reviewedMealText=[food.name,...obj.items,obj.assumptions, correction || $('scanMealNotes').value.trim()].filter(Boolean).join('\n').slice(0,2400);
+ $('mealCorrection').value='';
  $('scanStatus').textContent=correction?'Updated nutrition estimate. Review the foods and portions before logging.':'Review the identified foods and portions before logging.';
  if(!hasNutrition)$('scanStatus').textContent='Foods identified. Nutrition values are unavailable. Review the foods or tap Correct meal to try again.';
  else if(obj.detailsUnverified)$('scanStatus').textContent='Photo estimate ready. Check your meal notes and portions before logging.';
@@ -1064,20 +1069,36 @@ async function analyzeSelectedMeal(){
  const id=++scanSerial;scanPending=id;scanTarget='meal';scanControls();
  $('scanStatus').textContent=correcting?'Updating the nutrition estimate…':'Analyzing meal…';
  if(window.ThriveHealth){
-  try{window.ThriveHealth.postMessage(JSON.stringify({action:'analyzeMealPhoto',id,photo:img.src,notes,correcting}));return}catch(e){scanPending=null;scanControls();$('scanStatus').textContent='Meal analysis unavailable. Enter values manually.';return}
+  try{
+   const previousMeal=correcting?reviewedMealText:'';
+   let nativeNotes=notes;
+   if(previousMeal&&!nativeMealRevision){
+    // Leave room for the user's change in the 500-character legacy notes field.
+    const prefix='Previous scan: ', separator='\nMy correction: ';
+    const room=500-prefix.length-separator.length-notes.length;
+    if(room>0)nativeNotes=prefix+previousMeal.slice(0,room)+separator+notes;
+   }
+   window.ThriveHealth.postMessage(JSON.stringify({action:'analyzeMealPhoto',id,photo:previousMeal&&nativeMealRevision?'':img.src,notes:nativeNotes,correcting,previousMeal}));
+   return;
+  }catch(e){scanPending=null;scanControls();$('scanStatus').textContent='Meal analysis unavailable. Enter values manually.';return}
  }
  try{
-  await img.decode();
+  const payload={notes,correcting};
+  if(correcting && reviewedMealText) {
+   payload.previousMeal=reviewedMealText;
+  } else {
+   await img.decode();
+   const canvas=document.createElement('canvas');
+   const scale=Math.min(1,1024/Math.max(img.naturalWidth,img.naturalHeight));
+   canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+   canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+   canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+   let data=canvas.toDataURL('image/jpeg',.78);
+   if(data.length>1330000)data=canvas.toDataURL('image/jpeg',.6);
+   payload.image=data;
+  }
   if(scanPending!==id)return;
-  const canvas=document.createElement('canvas');
-  const scale=Math.min(1,1024/Math.max(img.naturalWidth,img.naturalHeight));
-  canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
-  canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
-  canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
-  let data=canvas.toDataURL('image/jpeg',.78);
-  if(data.length>1330000)data=canvas.toDataURL('image/jpeg',.6);
-  if(scanPending!==id)return;
-  const response=await fetch(MEAL_VISION_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:data,notes,correcting}),credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(90000)});
+  const response=await fetch(MEAL_VISION_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(90000)});
   const result=await response.json();if(scanPending!==id)return;
   if(!response.ok){$('scanStatus').textContent=result.error||'Meal analysis unavailable. Try again.';return}
   if(!mealResult(result.meal))throw Error('No usable estimate. Try another photo.');
@@ -1098,7 +1119,7 @@ function startFoodScan(action,target='nutrition'){
  try{window.ThriveHealth.postMessage(JSON.stringify({action,id:scanPending,target}))}catch(e){scanPending=null;scanControls();$('scanStatus').textContent='Camera unavailable. Enter values manually.'}
 }
 function applyFoodScan(msg){
- if(msg.type==='foodScanCapability'){scanSupported=msg.available===true;scanBarcodeSupported=msg.barcode===true;scanMealSupported=msg.meal===true;scanMealVisionSupported=msg.mealVision===true;scanControls();return}
+ if(msg.type==='foodScanCapability'){scanSupported=msg.available===true;scanBarcodeSupported=msg.barcode===true;scanMealSupported=msg.meal===true;scanMealVisionSupported=msg.mealVision===true;nativeMealRevision=msg.mealRevision===true;scanControls();return}
  if(msg.id!==scanPending||!$('scanFoodDialog').open)return;
  scanPending=null;scanControls();
  if(msg.type==='foodMealEstimate'){if(!mealResult(msg.meal))$('scanStatus').textContent=msg.status||'Meal analysis unavailable. Enter values manually.';return}
@@ -1166,7 +1187,7 @@ $('mealEdit').onclick=()=>{
  $('mealConfirm').hidden=true;
  $('mealEdit').hidden=true;
  $('mealEditPanel').hidden=false;
- $('scanStatus').textContent='Edit the foods and portions. Update estimate sends your correction with the same photo.';
+ $('scanStatus').textContent='Describe just the change, then tap Update estimate.';
  scanControls();
  $('mealCorrection').focus();
 };

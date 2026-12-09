@@ -106,3 +106,20 @@ test("returns the observed description when nutrition formatting is unavailable"
  const r=await worker.fetch(request({image}),e);
  assert.equal(r.status,200);assert.match((await r.json()).meal.photoDescription,/sliced cucumbers/);
 });
+
+test("edits only the reviewed meal with no new image inference, including older Android notes",async()=>{
+ const previousMeal="Potatoes, carrots, cucumbers, cheese and butter";
+ const notes="Add chicken, remove butter";
+ const expected={...good,name:"Chicken and vegetables",items:["Chicken","Potatoes","Carrots","Cucumbers","Cheese"]};
+ for(const body of [{previousMeal,notes,correcting:true},{image,notes:"Previous scan: "+previousMeal+"\nMy correction: "+notes}]){
+  let calls=0;
+  const e=env();
+  e.AI.run=async(_,args)=>{
+    calls++;assert.equal(args.image,undefined);
+    assert.deepEqual(JSON.parse(args.messages[1].content),{imageReport:previousMeal,mealDetails:notes});
+    return {response:modelMeal(expected)};
+  };
+  const r=await worker.fetch(request(body),e);
+  assert.deepEqual((await r.json()).meal,expected);assert.equal(calls,1);
+ }
+});

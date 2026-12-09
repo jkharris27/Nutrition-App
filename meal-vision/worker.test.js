@@ -15,3 +15,10 @@ test("missing service",async()=>assert.equal((await worker.fetch(request({image}
 test("reject nonfood",async()=>assert.equal((await worker.fetch(request({image}),env({name:"",items:[]}))).status,422));
 test("unknown carbs not silently invented",async()=>{const r=await worker.fetch(request({image}),env({...good,grams:2,fiber:4}));assert.equal((await r.json()).meal.grams,null)});
 test("provider failure",async()=>{const e=env();e.AI.run=async()=>{throw Error("offline")};assert.equal((await worker.fetch(request({image}),e)).status,503)});
+
+test("extracts a JSON estimate from model commentary",async()=>{
+  const e=env();
+  e.AI.run=async()=>({response:"Estimated nutrition follows.\n"+JSON.stringify(good)+"\nPortions are approximate."});
+  const r=await worker.fetch(request({image}),e);
+  assert.deepEqual((await r.json()).meal,good);
+});

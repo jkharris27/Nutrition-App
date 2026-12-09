@@ -1211,8 +1211,9 @@ function requestHealth(action){if(!healthBridge){$('healthStatus').textContent='
 function renderDashboardHealthStatus(data){
  const el=$('dailyHealthStatus'),status=String(data.status||'');
  if(data.connected===true){
-  el.textContent='';
-  el.hidden=true;
+  const valid=Number.isInteger(data.steps)&&data.steps>=0&&data.steps<=200000;
+  el.hidden=valid;
+  el.textContent=valid?'':(/permission/i.test(status)&&/steps permission/i.test(status)?'Steps permission missing. Check Settings.':'Steps not refreshed. Showing last available count.');
   return;
  }
  el.hidden=false;
@@ -1221,7 +1222,7 @@ function renderDashboardHealthStatus(data){
 function applyHealthResult(data){if(!data||typeof data!=='object')return;$('healthStatus').textContent=String(data.status||'Health Connect').slice(0,300);$('healthRefresh').hidden=!data.connected;renderDashboardHealthStatus(data);
  if(typeof data.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.date)){
  let d=foodDay(data.date);
- if(Number.isInteger(data.steps)&&data.steps>=0&&data.steps<=200000){d.steps=data.steps;d.stepSource='Health Connect';}
+ if(Number.isInteger(data.steps)&&data.steps>=0&&data.steps<=200000){d.steps=data.steps;d.stepSource='Health Connect';d.stepsReadAt=Number.isFinite(data.stepsReadAt)?data.stepsReadAt:Date.now();d.stepsDataOrigin=typeof data.stepsDataOrigin==='string'?data.stepsDataOrigin:'Health Connect';}
  if(Number.isFinite(data.weightLb)&&data.weightLb>=1&&data.weightLb<=1500&&Number.isFinite(data.weightTime)){
  let date=typeof data.weightDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.weightDate)?data.weightDate:data.date;let wd=foodDay(date);
  if(wd.weightSource!=='Health Connect'||!wd.weightTime||data.weightTime>=wd.weightTime){wd.weightLb=Math.round(data.weightLb*10)/10;wd.weightTime=data.weightTime;wd.weightSource='Health Connect';}}

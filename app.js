@@ -210,14 +210,16 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  const severeTiming=cannotFinish||wasImpossible;
  const intakeSeverity=Math.max(extraMeals/2,extras.load,extremeSnacks?1:0);
  const timingSeverity=Math.min(1,cumulativeGapDeviation/180);
- const combinedSevere=over&&timingSeverity>=0.25&&intakeSeverity>=0.25&&intakeSeverity+timingSeverity>=1;
- // Continuous adherence score. Timing alone can approach yellow/orange but
- // cannot make a recoverable day red. These are program UI heuristics.
- const timingLoad=0.65*(1-Math.exp(-cumulativeGapDeviation/120));
- const forecastLoad=Math.min(0.36,Math.max(0,projectedExtra)*0.22+Math.max(0,pace?.excess??0)*0.05);
- const intakeLoad=Math.min(1,Math.max(0,intakeSeverity));
+ // Combine only substantial actual deviations; do not double-count projected excess.
+ const combinedSevere=over&&timingSeverity>=0.5&&intakeSeverity>=0.5&&intakeSeverity+timingSeverity>=1.25;
+ let regularRecovery=0;
+ for(let i=gaps.length-1;i>=0&&gaps[i]>=120&&gaps[i]<=180;i--)regularRecovery++;
+ const timingLoad=0.55*(1-Math.exp(-cumulativeGapDeviation/120))*Math.pow(0.8,regularRecovery);
+ const forecastLoad=Math.min(0.36,(over?0:Math.max(0,projectedExtra)*0.22)+Math.max(0,pace?.excess??0)*0.05);
+ const intakeLoad=Math.min(1,Math.max(0,intakeSeverity))*0.78;
+ const observedLoad=Math.max(timingLoad,intakeLoad)+0.25*Math.min(timingLoad,intakeLoad);
  const red=severe||severeTiming||combinedSevere;
- const severity=red?1:Math.min(0.92,Math.max(c.lean===2?0.3:0,timingLoad+intakeLoad*0.78+forecastLoad));
+ const severity=red?1:Math.min(0.74,Math.max(c.lean===2?0.3:0,observedLoad,forecastLoad));
  const recovered=c.fuel===4&&c.lean===2;
  const recoveryPossible=!red&&!historical&&c.fuel<=4&&c.lean<=2&&remainingFor(c,4,2)<=available;
  const state=red?'red':recovered||c.lean===2||severity>=0.18||over||trending?'yellow':'green';

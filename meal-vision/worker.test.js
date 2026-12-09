@@ -7,7 +7,7 @@ const origin="https://jkharris27.github.io";
 const request=(body,source=origin)=>new Request("https://worker.test/analyze",{method:"POST",headers:{"Content-Type":"application/json",...(source?{Origin:source}:{})},body:JSON.stringify(body)});
 const image="data:image/jpeg;base64,/9j/2Q==";
 const env=(response=good,allow=true)=>({MEAL_LIMIT:{limit:async()=>({success:allow})},AI:{run:async(model,args)=>{assert.equal(model,"@cf/meta/llama-3.2-11b-vision-instruct");assert.equal(args.image,image);return {response:JSON.stringify(modelMeal(response))}}}});
-test("returns structured meal and CORS",async()=>{const r=await worker.fetch(request({image,notes:"No oil"}),env());assert.equal(r.status,200);assert.equal(r.headers.get("Access-Control-Allow-Origin"),origin);assert.deepEqual((await r.json()).meal,good)});
+test("returns structured meal and CORS",async()=>{const r=await worker.fetch(request({image}),env());assert.equal(r.status,200);assert.equal(r.headers.get("Access-Control-Allow-Origin"),origin);assert.deepEqual((await r.json()).meal,good)});
 test("rejects bad images",async()=>assert.equal((await worker.fetch(request({image:"https://some.site/image"}),env())).status,400));
 test("rejects unrelated origins",async()=>assert.equal((await worker.fetch(request({image},"https://other.example"),env())).status,403));
 test("requires origin",async()=>assert.equal((await worker.fetch(request({image},null),env())).status,403));
@@ -46,4 +46,23 @@ test("does not treat portion weight as carbohydrate or return an energy conflict
   e.AI.run=async()=>({response:{...good,grams:500}});
   const r2=await worker.fetch(request({image}),e);
   assert.equal((await r2.json()).meal.grams,null);
+});
+
+test("a user correction overrides even a structured first estimate",async()=>{
+ const notes="6 oz tofu instead of chicken, with half a cup of broccoli";
+ const corrected={...good,name:"Tofu and broccoli",items:["Tofu 6 oz","Broccoli 1/2 cup"],grams:8,protein:20};
+ const calls=[];
+ const e=env();
+ e.AI.run=async(model,args)=>{
+   calls.push(model);
+   if(args.image)return {response:modelMeal(good)};
+   const data=JSON.parse(args.messages[1].content);
+   assert.equal(data.mealDetails,notes);
+   assert.equal(JSON.parse(data.imageReport).name,good.name);
+   return {response:modelMeal(corrected)};
+ };
+ const res=await worker.fetch(request({image,notes}),e);
+ assert.equal(res.status,200);
+ assert.deepEqual((await res.json()).meal,corrected);
+ assert.equal(calls.length,2);
 });

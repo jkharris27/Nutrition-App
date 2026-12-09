@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "./worker.js";
 const good={name:"Chicken and vegetables",items:["Chicken 120 g","Vegetables 150 g"],assumptions:"Portions estimated",calories:300,grams:15,fiber:4,sugar:5,protein:35,fat:10};
+const modelMeal=({grams,...rest})=>({...rest,totalCarbsGrams:grams});
 const origin="https://jkharris27.github.io";
 const request=(body,source=origin)=>new Request("https://worker.test/analyze",{method:"POST",headers:{"Content-Type":"application/json",...(source?{Origin:source}:{})},body:JSON.stringify(body)});
 const image="data:image/jpeg;base64,/9j/2Q==";
-const env=(response=good,allow=true)=>({MEAL_LIMIT:{limit:async()=>({success:allow})},AI:{run:async(model,args)=>{assert.equal(model,"@cf/meta/llama-3.2-11b-vision-instruct");assert.equal(args.image,image);return {response:JSON.stringify(response)}}}});
+const env=(response=good,allow=true)=>({MEAL_LIMIT:{limit:async()=>({success:allow})},AI:{run:async(model,args)=>{assert.equal(model,"@cf/meta/llama-3.2-11b-vision-instruct");assert.equal(args.image,image);return {response:JSON.stringify(modelMeal(response))}}}});
 test("returns structured meal and CORS",async()=>{const r=await worker.fetch(request({image,notes:"No oil"}),env());assert.equal(r.status,200);assert.equal(r.headers.get("Access-Control-Allow-Origin"),origin);assert.deepEqual((await r.json()).meal,good)});
 test("rejects bad images",async()=>assert.equal((await worker.fetch(request({image:"https://some.site/image"}),env())).status,400));
 test("rejects unrelated origins",async()=>assert.equal((await worker.fetch(request({image},"https://other.example"),env())).status,403));
@@ -18,7 +19,7 @@ test("provider failure",async()=>{const e=env();e.AI.run=async()=>{throw Error("
 
 test("extracts a JSON estimate from model commentary",async()=>{
   const e=env();
-  e.AI.run=async()=>({response:"Estimated nutrition follows.\n"+JSON.stringify(good)+"\nPortions are approximate."});
+  e.AI.run=async()=>({response:"Estimated nutrition follows.\n"+JSON.stringify(modelMeal(good))+"\nPortions are approximate."});
   const r=await worker.fetch(request({image}),e);
   assert.deepEqual((await r.json()).meal,good);
 });
@@ -30,9 +31,19 @@ test("formats a descriptive vision response without sending the image again",asy
     if(calls===1)return {response:"The image shows roast chicken with vegetables. The portion is about 300 kcal."};
     assert.equal(args.image,undefined);
     assert.equal(args.response_format.type,"json_schema");
-    return {response:good};
+    return {response:modelMeal(good)};
   };
   const r=await worker.fetch(request({image}),e);
   assert.deepEqual((await r.json()).meal,good);
   assert.equal(calls,2);
+});
+
+test("does not treat portion weight as carbohydrate or return an energy conflict as confirmed carbs",async()=>{
+  const e=env();
+  e.AI.run=async()=>({response:{...modelMeal(good),calories:1000,totalCarbsGrams:500,protein:50,fat:100}});
+  const r=await worker.fetch(request({image}),e);
+  const {meal}=await r.json();assert.equal(meal.grams,null);assert.match(meal.assumptions,/Verify the portion/);
+  e.AI.run=async()=>({response:{...good,grams:500}});
+  const r2=await worker.fetch(request({image}),e);
+  assert.equal((await r2.json()).meal.grams,null);
 });

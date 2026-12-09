@@ -841,9 +841,36 @@ function setupManualHealth(){
 }
 
 
+function normalizeNutritionRows(lines){
+ const patterns=[
+  [/^([a-z]{4,7})\s+(size)\b/i,'serving','Serving size'],
+  [/^([a-z]{3,6})\s+(fat)\b/i,'total','Total Fat'],
+  [/^([a-z]{3,6})\s+(carbohydrates?)\b/i,'total','Total Carbohydrate'],
+  [/^([a-z]{3,6})\s+(sugars?)\b/i,'total','Total Sugars'],
+  [/^([a-z]{5,8})\s+(fiber|fibre)\b/i,'dietary','Dietary Fiber'],
+  [/^([a-z]{5,8})(?=\s*[:<\d]|$)/i,'protein','Protein'],
+  [/^([a-z]{6,9})(?=\s*[:\d]|$)/i,'calories','Calories']
+ ];
+ const dist=(a,b)=>{let prev=Array.from({length:b.length+1},(_,i)=>i);for(let i=0;i<a.length;i++){const row=[i+1];for(let j=0;j<b.length;j++)row.push(Math.min(row[j]+1,prev[j+1]+1,prev[j]+(a[i]===b[j]?0:1)));prev=row}return prev[b.length]};
+ let repaired=false;
+ const normalized=lines.map(line=>{
+  for(const [re,word,label] of patterns){
+   const m=line.match(re);if(!m)continue;
+   const w=m[1].toLowerCase(),limit=word==='total'?2:1;
+   if(dist(w,word)>limit)continue;
+   if(word==='total'&&w!=='total'&&!/^(?:[a-z]?otal|[a-z]?tal|[a-z]tal|tot[a-z]l|to[a-z]al|t[a-z]tal|[a-z]otal|tota[a-z]|totl|tota|otal|tal|btal)$/.test(w))continue;
+   const fixed=label+line.slice(m[0].length);
+   if(fixed.toLowerCase()!==line.toLowerCase())repaired=true;
+   return fixed;
+  }
+  return line;
+ });
+ return {normalized,repaired};
+}
 function parseNutritionLabel(raw){
  const lines=String(raw||'').split(/\r?\n/).map(x=>x.trim().replace(/\u00a0/g,' ')).filter(Boolean);
- const stop=lines.findIndex(x=>/^ingredients?\b/i.test(x)),panel=stop<0?lines:lines.slice(0,stop),result={};
+ const stop=lines.findIndex(x=>/^ingredients?\b/i.test(x));
+ const {normalized:panel,repaired}=normalizeNutritionRows(stop<0?lines:lines.slice(0,stop)),result={};if(repaired)result.repaired=true;
  if(panel.some(x=>/\bper (?:container|package|bottle)\b/i.test(x))&&panel.some(x=>/\bper serving\b/i.test(x)))return {ambiguous:true};
  const unique=a=>[...new Set(a)];
  const portion=/^(?:\d+(?:[ .\/]\d+)*|[½¼¾⅓⅔])\s*(?:bags?|packets?|packages?|pieces?|sticks?|cups?|tablespoons?|teaspoons?|tbsp|tsp|scoops?|bars?|cookies?|crackers?|slices?|containers?|bottles?|pouches?|oz|fl\s*oz|g|grams?|ml)\b/i;
@@ -909,7 +936,7 @@ function applyFoodScan(msg){
  }
  const parsed=parseNutritionLabel(msg.text);$('scanLabelState').textContent='Nutrition photo read';$('scanRawText').textContent=msg.text;$('scanRawDetails').hidden=false;
  $('scanServing').value=parsed.serving||'';for(const k of scanFields)$('scan_'+k).value=parsed[k]??'';
- $('scanStatus').textContent=parsed.ambiguous?'Multiple nutrition columns detected. Enter per-serving values from the label manually.':(parsed.detached?'Some values were read in a separate column. Confirm them against the label. ':'')+'Review extracted values, fill missing fields and assign the category.';
+ $('scanStatus').textContent=parsed.ambiguous?'Multiple nutrition columns detected. Enter per-serving values from the label manually.':(parsed.repaired?'Some nutrient labels were partially recognized and corrected. Verify these values. ':'')+(parsed.detached?'Some values were read in a separate column. Confirm them against the label. ':'')+'Review extracted values, fill missing fields and assign the category.';
 }
 function finishFoodScan(mode){
  if(scanPending!==null||!$('scanFoodForm').reportValidity())return;

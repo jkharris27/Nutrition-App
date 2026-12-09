@@ -46,9 +46,10 @@ section[id]{scroll-margin-top:110px}main{padding-bottom:calc(24px + env(safe-are
 .day.done.double-done{background:#427a4b}
 .day.today{outline:none;box-shadow:none}
 
-/* Compact one-row logging controls; preserve the existing meal and extras handlers. */
-.fuelHero .fuel-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:4px;max-width:352px;margin-inline:auto}
-.fuelHero .fuel-actions .fuelButton{display:grid;place-items:center;min-width:0;min-height:44px;height:44px;padding:3px 2px;font-size:clamp(10px,2.9vw,14px);line-height:1.15;font-weight:650;white-space:normal;overflow-wrap:anywhere;text-align:center}
+/* Five compact, equal square logging and scanning buttons. */
+.fuelHero .fuel-actions{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-top:4px;max-width:352px;margin-inline:auto}
+.fuelHero .fuel-actions .fuelButton{display:grid;place-items:center;min-width:0;min-height:44px;height:auto;aspect-ratio:1 / 1;padding:3px 1px;font-size:clamp(10px,2.65vw,13px);line-height:1.15;font-weight:650;white-space:normal;overflow-wrap:anywhere;text-align:center}
+.fuelHero .fuel-actions .scan-food-button{border-color:var(--accent);color:var(--accent)}
 
 /* Keep the two-line meal label together and the workout calendar immediately below fueling. */
 .fuel-actions .meal-label{display:block;white-space:nowrap;text-align:center;line-height:1.15}

@@ -1144,31 +1144,62 @@ setupComposition();setupMetricPanels();setupManualHealth();if(healthBridge)alarm
 const shareUrl='https://jkharris27.github.io/Nutrition-App/install.html';async function copyShareLink(){if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'copyLink'}));return}try{await navigator.clipboard.writeText(shareUrl);$('shareStatus').textContent='Link copied.'}catch(e){prompt('Copy this app link:',shareUrl)}}$('openShare').onclick=()=>{$('shareStatus').textContent='';$('shareDialog').showModal()};$('closeShare').onclick=()=>$('shareDialog').close();$('copyShare').onclick=copyShareLink;$('shareApp').onclick=async()=>{if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'shareLink'}));return}try{if(navigator.share){await navigator.share({title:'Fuel Forward',url:shareUrl});return}await copyShareLink()}catch(e){if(e.name!=='AbortError')await copyShareLink()}};
 $('restoreInput').onchange=async()=>{let file=$('restoreInput').files?.[0];if(!file)return;try{let b=JSON.parse(await file.text());if(b.version!==1||!b.workout?.logs||typeof b.workout.start!=='string'||!b.routine?.days||typeof b.routine.days!=='object'||Array.isArray(b.routine.days))throw Error('Invalid Fuel Forward backup');if(!confirm('Replace the records on this device with this backup? Export current records first if needed.'))return;localStorage.setItem(key,JSON.stringify(b.workout));localStorage.setItem(routineKey,JSON.stringify(b.routine));if(b.suggestions){const restored=normalizeSuggestions(b.suggestions);const merged={draft:suggestionSaved.draft||restored.draft,items:[...new Map([...restored.items,...suggestionSaved.items].map(x=>[x.id,x])).values()]};persistSuggestions(merged)}location.reload()}catch(e){$('restoreStatus').textContent='Could not restore this backup.'}finally{$('restoreInput').value=''}};
 $('backup').onclick=()=>download('thrivestride-backup-'+today()+'.json','application/json',JSON.stringify({version:1,workout:state,routine,suggestions:suggestionSaved},null,2));
-// Treat Settings as a dismissible layer, not a new screen or an app exit.
-function setupSettingsNavigation(dialog,opener,closer,nav,loc,events){
- const marked=()=>nav.state?.fuelForwardSettings===true;
- function show(){if(!dialog.open)dialog.showModal();dialog.scrollTop=0}
- function open(){
-  if(dialog.open)return;
-  if(!marked())nav.pushState({...nav.state,fuelForwardSettings:true},'',loc.href);
-  show();
- }
- function dismiss(){
-  if(!dialog.open)return false;
-  dialog.close();
-  if(marked())nav.back();
+// A single Back action returns all transient app UI to the dashboard.
+// The old native bridge name is kept as an alias for already-installed APKs.
+function setupDashboardNavigation(nav,loc,events,native){
+ const marker='fuelForwardDashboardLayer';
+ const marked=()=>nav.state?.[marker]===true;
+ const settings=$('settings');
+ const dialogs=()=>[...document.querySelectorAll('dialog[open]')];
+ const openDetails=()=>[...document.querySelectorAll('main details[open]')].filter(d=>!d.closest('dialog')&&!d.closest('[hidden]'));
+ const expanded=id=>$(id)?.getAttribute('aria-expanded')==='true';
+ function hasLayer(){return dialogs().length>0||workoutExpanded||calendarExpanded||!!timer||!!selectedMetric||expanded('fuelExpand')||expanded('metricsExpand')||openDetails().length>0}
+ function collapse(){
+  if(!hasLayer())return false;
+  // Close without submitting forms; existing dialog close listeners still run.
+  for(const d of dialogs().reverse())d.close();
+  for(const d of openDetails())d.open=false;
+  if(expanded('fuelExpand'))$('fuelExpand').click();
+  if(expanded('metricsExpand'))$('metricsExpand').click();
+  if(selectedMetric){selectedMetric=null;updateMetricSelection();renderMetricPanel()}
+  if(timer)closeTimer();
+  if(workoutExpanded||calendarExpanded){workoutExpanded=false;calendarExpanded=false;selected=todayIndex();render()}
+  // Also collapse hidden nested details, so the next expansion opens cleanly.
+  for(const d of document.querySelectorAll('main details[open]'))if(!d.closest('dialog'))d.open=false;
+  if(historyDate!==null){historyDate=null;renderFoodHistory(activeFoodDate())}
   return true;
  }
- opener.onclick=open;closer.onclick=dismiss;
- dialog.addEventListener('cancel',e=>{e.preventDefault();dismiss()});
- events.addEventListener('popstate',()=>{if(marked())show();else if(dialog.open)dialog.close()});
- // A fresh interface load should start at the main dashboard, even after an update in Settings.
- if(marked()){const state={...nav.state};delete state.fuelForwardSettings;nav.replaceState(state,'',loc.href)}
- return dismiss;
+ $('settingsOpen').onclick=()=>{if(!settings.open){settings.showModal();settings.scrollTop=0}};
+ $('settingsClose').onclick=()=>settings.close();
+ // Native Back is dispatched by the APK. Browser Back uses a single history entry
+ // for all transient UI, rather than one entry per nested menu.
+ if(!native){
+  let returning=false;
+  function sync(){
+   if(returning)return;
+   if(hasLayer()&&!marked())nav.pushState({...nav.state,[marker]:true},'',loc.href);
+   else if(!hasLayer()&&marked()){returning=true;nav.back()}
+  }
+  events.addEventListener('popstate',()=>{
+   if(returning){returning=false;sync();return}
+   if(!marked()){collapse();return}
+   // Forward into a historical overlay should not resurrect stale UI.
+   if(!hasLayer()){returning=true;nav.back()}
+  });
+  const observer=new MutationObserver(sync);
+  observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open','hidden','aria-expanded']});
+  document.addEventListener('toggle',sync,true);
+  // Register immediately after a user interaction, including dynamic dialogs.
+  document.addEventListener('click',()=>queueMicrotask(sync),true);
+  sync();
+ }
+ return collapse;
 }
 if($('settingsOpen')){
  if(location.hash==='#settings'||location.hash==='#about')history.replaceState(null,'',location.pathname+location.search);
- window.dismissFuelForwardSettings=setupSettingsNavigation($('settings'),$('settingsOpen'),$('settingsClose'),history,location,window);
+ if(history.state?.fuelForwardSettings){const old={...history.state};delete old.fuelForwardSettings;if(!window.ThriveHealth)old.fuelForwardDashboardLayer=true;history.replaceState(old,'',location.href)}
+ window.dismissFuelForwardDashboard=setupDashboardNavigation(history,location,window,!!window.ThriveHealth);
+ window.dismissFuelForwardSettings=window.dismissFuelForwardDashboard;
 }
 
 $('checkUpdate').onclick=async()=>{if(window.ThriveHealth){$('updateStatus').textContent='Checking for interface updates…';$('checkUpdate').disabled=true;try{window.ThriveHealth.postMessage(JSON.stringify({action:'checkUpdate'}));setTimeout(()=>{if($('checkUpdate').disabled){$('checkUpdate').disabled=false;$('updateStatus').textContent='No update response. Older Android versions require a new APK.'}},15000)}catch(e){$('checkUpdate').disabled=false;$('updateStatus').textContent='Update check unavailable.'}return}try{let reg=await navigator.serviceWorker.getRegistration();if(reg)await reg.update();$('updateStatus').textContent='Update check complete. Reload for the latest available build.'}catch(e){$('updateStatus').textContent='Update unavailable while offline.'}};

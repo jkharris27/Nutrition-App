@@ -1,5 +1,5 @@
 
-:root{color-scheme:dark;--bg:#10191c;--card:#1b282c;--line:#35464a;--accent:#a8e4a8;--muted:#b3c1c3}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f1f6f4;font:16px system-ui,sans-serif}main{max-width:680px;margin:auto;padding:22px 16px 44px}h1{font-size:32px;letter-spacing:-1px;margin:4px 0}h2{font-size:22px;margin:6px 0 10px}p{line-height:1.5;margin:6px 0 12px}.muted,small{color:var(--muted)}.card{background:var(--card);border:1px solid var(--line);border-radius:17px;padding:16px;margin:15px 0}.row{display:flex;align-items:center;gap:10px;justify-content:space-between}.wrap{flex-wrap:wrap}button,input,select{font:inherit;color:inherit;background:#26363a;border:1px solid #4b6064;border-radius:10px;padding:10px;min-height:44px}button{cursor:pointer}button.primary{background:var(--accent);color:#152b1c;border-color:transparent;font-weight:750}button:disabled{opacity:.4}label{display:block;font-size:14px;color:var(--muted)}input[type=checkbox]{min-height:0;width:24px;height:24px;accent-color:var(--accent);flex:none}input[type=date],input[type=time]{width:100%;margin-top:5px}progress{width:100%;height:12px;accent-color:var(--accent)}.exercise{display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}.exercise:last-child{border:0}.exercise strong{display:block;font-size:17px}.exercise .target{font-size:14px;color:var(--muted)}.exercise button{margin-left:auto}.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}.day{min-height:48px;padding:4px 0;font-size:15px}.day small{display:block;font-size:10px}.day.done{background:#345d43}.day.rest{background:#e87f78;color:#241111;border-color:#e87f78}.day.extended{background:#efc453;color:#29200c;border-color:#efc453}.day.rest small,.day.extended small{color:inherit}.day.active{outline:2px solid var(--accent)}.day.today{border-color:var(--accent)}.timer{text-align:center}.clock{font-size:48px;font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:-2px}.wide{width:100%}.form{display:grid;grid-template-columns:1fr 1fr;gap:10px}.form>*{min-width:0}details summary{cursor:pointer;font-weight:650}button:focus-visible,input:focus-visible{outline:2px solid var(--accent)}.notice{color:#f0d6a4}footer{font-size:12px;color:var(--muted)}
+:root{color-scheme:dark;--bg:#10191c;--card:#1b282c;--line:#35464a;--accent:#a8e4a8;--muted:#b3c1c3}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f1f6f4;font:16px system-ui,sans-serif}main{max-width:680px;margin:auto;padding:22px 16px 44px}h1{font-size:32px;letter-spacing:-1px;margin:4px 0}h2{font-size:22px;margin:6px 0 10px}p{line-height:1.5;margin:6px 0 12px}.muted,small{color:var(--muted)}.card{background:var(--card);border:1px solid var(--line);border-radius:17px;padding:16px;margin:15px 0}.row{display:flex;align-items:center;gap:10px;justify-content:space-between}.wrap{flex-wrap:wrap}button,input,select{font:inherit;color:inherit;background:#26363a;border:1px solid #4b6064;border-radius:10px;padding:10px;min-height:44px}button{cursor:pointer}button.primary{background:var(--accent);color:#152b1c;border-color:transparent;font-weight:750}button:disabled{opacity:.4}label{display:block;font-size:14px;color:var(--muted)}input[type=checkbox]{min-height:0;width:24px;height:24px;accent-color:var(--accent);flex:none}input[type=date],input[type=time]{width:100%;margin-top:5px}progress{width:100%;height:12px;accent-color:var(--accent)}.exercise{display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}.exercise:last-child{border:0}.exercise strong{display:block;font-size:17px}.exercise .target{font-size:14px;color:var(--muted)}.exercise button{margin-left:auto}.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}.day{min-height:48px;padding:4px 0;font-size:15px}.day small{display:block;font-size:10px}.day.done{background:#345d43}.day.rest{background:#e87f78;color:#241111;border-color:#e87f78}.day.extended{background:#efc453;color:#29200c;border-color:#efc453}.day.rest small,.day.extended small{color:inherit}.day.active{outline:none;box-shadow:none}.day.today{outline:none;box-shadow:none}.timer{text-align:center}.clock{font-size:48px;font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:-2px}.wide{width:100%}.form{display:grid;grid-template-columns:1fr 1fr;gap:10px}.form>*{min-width:0}details summary{cursor:pointer;font-weight:650}button:focus-visible,input:focus-visible{outline:2px solid var(--accent)}.notice{color:#f0d6a4}footer{font-size:12px;color:var(--muted)}
 .fuelHero{text-align:center;padding:12px 0 16px}.fuelButton{min-height:60px;font-size:20px}.fuelList{display:grid;gap:0;margin-top:12px}.fuelRow{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid var(--line);align-items:center}.fuelRow.current{color:var(--accent);font-weight:700}.stepNumber{font-size:clamp(16px,4.5vw,23px);font-weight:700;letter-spacing:normal;font-variant-numeric:tabular-nums}.sr{font-size:13px}.manualSteps{width:100%;margin:5px 0}.smallButton{font-size:13px;padding:7px 10px}.fuelList small{white-space:nowrap}
 dialog{background:var(--card);color:#f1f6f4;border:1px solid var(--line);border-radius:18px;padding:20px;width:min(90vw,420px);max-height:85vh;overflow:auto}dialog::backdrop{background:#0009}.snackOptions{display:grid;gap:8px;margin:14px 0}.snackOptions button{text-align:left}.snackActions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.snackActions input{grid-column:1/-1;width:100%}.snackButton{margin-top:10px;min-height:48px} .snackRow{color:var(--muted)}
 section[id]{scroll-margin-top:110px}main{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
@@ -14,8 +14,8 @@ section[id]{scroll-margin-top:110px}main{padding-bottom:calc(24px + env(safe-are
 /* Calendar-first workout navigation; today remains outlined even when collapsed. */
 .workout-calendar{border-top:0;margin-top:8px;padding-top:0}
 #workoutDay{border-top:1px solid var(--line);margin-top:16px;padding-top:16px}
-.day.active{outline:none;box-shadow:inset 0 0 0 2px currentColor}
-.day.today{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+.day.active{outline:none;box-shadow:none}
+.day.today{outline:none;box-shadow:none}
 .day.rest{background:#9a7355;border-color:#9a7355;color:#fff}
 .compositionMetric[hidden]{display:none!important}
 
@@ -37,14 +37,14 @@ section[id]{scroll-margin-top:110px}main{padding-bottom:calc(24px + env(safe-are
 .metric-range-tick{position:absolute;bottom:13px;transform:translateX(-50%);font-size:9px;white-space:nowrap;color:var(--muted)}
 .metric-range-marker{position:absolute;top:50%;width:15px;height:15px;border:3px solid var(--accent);background:var(--card);border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 1px #202f32}
 
-/* Independent morning/evening checkboxes; bonus perimeter is separate from today's outer outline. */
+/* A single perimeter marks today and progressively displays bonus completion. */
 .exercise-checks{display:flex;align-items:center;gap:5px;flex:none}
 .exercise-checks input{margin:0;width:23px;height:23px;min-height:0;accent-color:var(--accent)}
 .exercise-checks input:nth-child(2){accent-color:#94ff91}
 .day{position:relative}
 .day-bonus-ring{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 .day.done.double-done{background:#427a4b}
-.day.today{outline:2px solid var(--accent);outline-offset:1px}
+.day.today{outline:none;box-shadow:none}
 
 /* Compact one-row logging controls; preserve the existing meal and extras handlers. */
 .fuelHero .fuel-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:4px;max-width:352px;margin-inline:auto}
@@ -137,3 +137,7 @@ main>#steps.card{margin-bottom:8px}
 main{padding-top:0}
 main>header{padding-top:max(32px,calc(env(safe-area-inset-top,0px) + 8px))}
 .day.missed{background:#e87f78;color:#241111;border-color:#e87f78}.day.missed small{color:inherit}
+
+/* Selection must not add a second ring. Keyboard focus remains visible on the date text. */
+.day.active,.day.today,.day:focus-visible{outline:none;box-shadow:none}
+.day:focus-visible{text-decoration:underline;text-underline-offset:3px}

@@ -1,0 +1,17 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "./worker.js";
+const good={name:"Chicken and vegetables",items:["Chicken 120 g","Vegetables 150 g"],assumptions:"Portions estimated",calories:300,grams:15,fiber:4,sugar:5,protein:35,fat:10};
+const origin="https://jkharris27.github.io";
+const request=(body,source=origin)=>new Request("https://worker.test/analyze",{method:"POST",headers:{"Content-Type":"application/json",...(source?{Origin:source}:{})},body:JSON.stringify(body)});
+const image="data:image/jpeg;base64,/9j/2Q==";
+const env=(response=good,allow=true)=>({MEAL_LIMIT:{limit:async()=>({success:allow})},AI:{run:async(model,args)=>{assert.equal(model,"@cf/meta/llama-3.2-11b-vision-instruct");assert.equal(args.image,image);return {response:JSON.stringify(response)}}}});
+test("returns structured meal and CORS",async()=>{const r=await worker.fetch(request({image,notes:"No oil"}),env());assert.equal(r.status,200);assert.equal(r.headers.get("Access-Control-Allow-Origin"),origin);assert.deepEqual((await r.json()).meal,good)});
+test("rejects bad images",async()=>assert.equal((await worker.fetch(request({image:"https://some.site/image"}),env())).status,400));
+test("rejects unrelated origins",async()=>assert.equal((await worker.fetch(request({image},"https://other.example"),env())).status,403));
+test("requires origin",async()=>assert.equal((await worker.fetch(request({image},null),env())).status,403));
+test("rate limit",async()=>assert.equal((await worker.fetch(request({image}),env(good,false))).status,429));
+test("missing service",async()=>assert.equal((await worker.fetch(request({image}),{})).status,503));
+test("reject nonfood",async()=>assert.equal((await worker.fetch(request({image}),env({name:"",items:[]}))).status,422));
+test("unknown carbs not silently invented",async()=>{const r=await worker.fetch(request({image}),env({...good,grams:2,fiber:4}));assert.equal((await r.json()).meal.grams,null)});
+test("provider failure",async()=>{const e=env();e.AI.run=async()=>{throw Error("offline")};assert.equal((await worker.fetch(request({image}),e)).status,503)});

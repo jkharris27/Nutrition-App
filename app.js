@@ -186,9 +186,10 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
    const slots=next<=deadline?1+Math.floor((deadline-next)/(120*60000)):0;
    return left>slots;
  });
- const severeTiming=cannotFinish||wasImpossible||cumulativeGapDeviation>=180;
+ // A single extended meal gap is a recoverable warning, not a failed day.
+ const severeTiming=cannotFinish||wasImpossible;
  const intakeSeverity=Math.max(extraMeals/2,Math.max(0,worst-1),extremeSnacks?1:0);
- const timingSeverity=cumulativeGapDeviation/180;
+ const timingSeverity=Math.min(1,cumulativeGapDeviation/180);
  const combinedSevere=over&&timingSeverity>=0.25&&intakeSeverity>=0.25&&intakeSeverity+timingSeverity>=1;
  const state=severe||severeTiming||combinedSevere?'red':over||trending||cumulativeGapDeviation>0?'yellow':'green';
  const reasons=[];
@@ -228,24 +229,35 @@ function nutritionTimelineVisual(d,l,day,activeDay,m,now=Date.now()){
  const visual=nutritionBarVisual(m),marker=visual.marker;
  const gray='#87969a',colors={green:'#70bd79',yellow:'#efc453',red:'#ee8078'};
  const logged=[...d.fuel,...d.snacks,...d.condiments].filter(x=>Number.isFinite(x.time));
- if(!logged.length&&m.state==='green')return {...visual,background:gray};
- if(marker<=0)return visual;
+ if(day>activeDay)return {...visual,background:gray,transitions:[],state:m.state};
  const start=dayTime(day,preferred[0]),end=dayTime(day,preferred.at(-1));
- const through=day<activeDay?dayTime(day,23*60+59):now;
- const lastDisplayedTime=start+(end-start)*marker/100;
+ const through=Math.min(dayTime(day,23*60+59),day<activeDay?dayTime(day,23*60+59):now);
+ if(through<start)return {...visual,transitions:[],state:m.state};
+ const times=new Set([start,through]);
+ for(let t=start+60000;t<through;t+=60000)times.add(t);
+ for(const x of logged)if(x.time>=start&&x.time<=through)times.add(x.time);
+ let previous=null,lockedRed=false,redReasons=[],transitions=[];
  const stops=[];
- const colorAt=t=>{
+ const position=t=>Math.max(0,Math.min(marker,100*(t-start)/(end-start)));
+ const add=(col,p)=>stops.push(col+' '+p.toFixed(4)+'%');
+ for(const t of [...times].sort((a,b)=>a-b)){
    const partial={...d,fuel:d.fuel.filter(x=>Number.isFinite(x.time)&&x.time<=t),snacks:d.snacks.filter(x=>Number.isFinite(x.time)&&x.time<=t),condiments:d.condiments.filter(x=>Number.isFinite(x.time)&&x.time<=t)};
-   if(!partial.fuel.length&&!partial.snacks.length&&!partial.condiments.length&&t<=start)return gray;
-   return colors[nutritionMeterState(partial,l,true,day,t,true).state];
- };
- // Thirty-minute samples approximate the progression; the final point uses the actual final assessment.
- for(let i=0;i<20;i++){
-   const fraction=i/20,pos=marker*fraction,t=Math.min(through,start+(lastDisplayedTime-start)*fraction);
-   stops.push(colorAt(t)+' '+pos.toFixed(2)+'%');
+   // Recompute at the actual event and each elapsed minute, without looking ahead.
+   const s=t===through&&day<activeDay?m:nutritionMeterState(partial,l,true,day,t,true);
+   if(s.state==='red'&&!lockedRed){lockedRed=true;redReasons=s.reasons.slice();}
+   const current=lockedRed?'red':s.state;
+   const col=current==='green'&&!partial.fuel.length&&!partial.snacks.length&&!partial.condiments.length?gray:colors[current];
+   if(previous!==col){
+     if(previous!==null)add(previous,position(t));
+     add(col,position(t));
+     if(current!=='green'||previous!==null)transitions.push({time:t,state:current,reasons:lockedRed?redReasons:s.reasons.slice()});
+     previous=col;
+   }
  }
- stops.push(colors[m.state]+' '+marker+'%',gray+' '+marker+'%',gray+' 100%');
- return {...visual,background:'linear-gradient(to right,'+stops.join(',')+')'};
+ if(!stops.length)return {...visual,transitions,state:m.state};
+ add(previous,marker);
+ add(gray,marker);add(gray,100);
+ return {...visual,background:'linear-gradient(to right,'+stops.join(',')+')',transitions,state:lockedRed?'red':m.state,redReasons};
 }
 function stepPaceState(count,goal,dayPosition,available){
  const elapsed=Math.max(0,Math.min(1,dayPosition/100)),expected=goal*elapsed;
@@ -281,10 +293,14 @@ function renderNutritionMeter(d,l,day=activeFoodDate(),activeDay=activeFoodDate(
   wireSectionToggle($('fuelExpand'),panel);
  }
  const visual=nutritionTimelineVisual(d,l,day,activeDay,m);$('nutritionTrack').style.background=visual.background;$('nutritionFill').style.left=visual.marker+'%';$('nutritionFill').style.borderColor=visual.marker===0&&m.state!=='green'?colors[m.state]:'#f7faf8';
- $('nutritionStatus').textContent=m.label;$('nutritionStatus').style.color=colors[m.state];
+ const displayState=visual.state||m.state;
+ $('nutritionStatus').textContent=displayState==='red'?'Daily target no longer achievable':m.label;$('nutritionStatus').style.color=colors[displayState];
  $('nutritionTrack').setAttribute('aria-valuenow',String(Math.round(visual.marker)));
  $('nutritionTrack').setAttribute('aria-valuetext','Approximate position in the fueling day, '+m.label);
- $('nutritionDetails').textContent=m.reasons.length?m.reasons.join(' • ')+(m.state==='red'?' · Continue your planned meals.':''):m.label==='Not started'?'':'Fueling on track.';
+ const firstYellow=visual.transitions?.find(x=>x.state==='yellow'),firstRed=visual.transitions?.find(x=>x.state==='red');
+ const transitionText=[firstYellow?'Yellow '+timeLabel(firstYellow.time)+': '+(firstYellow.reasons[0]||'Off track'):null,firstRed?'Red '+timeLabel(firstRed.time)+': '+(firstRed.reasons[0]||'Daily target no longer achievable'):null].filter(Boolean);
+ const detailReasons=[...new Set([...(visual.redReasons||[]),...m.reasons])];
+ $('nutritionDetails').textContent=[...transitionText,...detailReasons,displayState==='red'?'Continue your planned meals.':null].filter(Boolean).join(' • ')|| (m.label==='Not started'?'':'Fueling on track.');
  $('nutritionDetails').style.color='#e4eaeb';
  $('extraStatus').textContent='';
  renderExtraBreakdown(d,l,m);

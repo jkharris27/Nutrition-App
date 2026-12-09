@@ -33,6 +33,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.records.BodyFatRecord
@@ -476,14 +477,37 @@ class MainActivity : ComponentActivity() {
                 val notes = mutableListOf<String>()
                 if (stepsPermission in granted) {
                     try {
-                        val count = client.aggregate(AggregateRequest(
-                            metrics = setOf(StepsRecord.COUNT_TOTAL),
-                            timeRangeFilter = TimeRangeFilter.between(date.atStartOfDay(zone).toInstant(), now)
+                        val range = TimeRangeFilter.between(date.atStartOfDay(zone).toInstant(), now)
+                        // Compare independent, deduplicated totals. Never add overlapping sources.
+                        val combined = client.aggregate(AggregateRequest(
+                            metrics = setOf(StepsRecord.COUNT_TOTAL), timeRangeFilter = range
                         ))[StepsRecord.COUNT_TOTAL]
-                        if (count != null) result.put("steps", count)
-                        notes.add(if (count != null) "Steps synced" else "No steps available yet")
+                        val samsung = try {
+                            client.aggregate(AggregateRequest(
+                                metrics = setOf(StepsRecord.COUNT_TOTAL), timeRangeFilter = range,
+                                dataOriginFilter = setOf(DataOrigin("com.sec.android.app.shealth"))
+                            ))[StepsRecord.COUNT_TOTAL]
+                        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                        // Match the Samsung Health daily total when Samsung has recorded steps;
+                        // other devices continue to use Health Connect's combined total.
+                        val useSamsung = samsung != null && samsung > 0L
+                        val count = if (useSamsung) samsung else combined
+                        val source = if (useSamsung) "Samsung Health" else "Health Connect"
+                        if (count != null) {
+                            result.put("steps", count).put("stepsReadAt", System.currentTimeMillis())
+                                .put("stepsDataOrigin", source)
+                            val comparison = if (samsung != null && combined != null && samsung != combined)
+                                " (all sources: $combined)" else ""
+                            notes.add("Steps synced: $count via $source$comparison")
+                            // Publish the live step count before fetching month-long body history.
+                            send(JSONObject().put("type", "stepsSync").put("date", date.toString())
+                                .put("connected", true).put("steps", count)
+                                .put("stepsReadAt", result.getLong("stepsReadAt"))
+                                .put("stepsDataOrigin", source).put("status", notes.last()))
+                        } else notes.add("No steps available yet")
                     } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("Steps could not sync") }
                 }
+                if (stepsPermission !in granted) notes.add("Steps permission missing")
                 val historyStart = now.minusSeconds(29L * 86400)
                 if (weightPermission in granted) {
                     try {

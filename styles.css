@@ -210,3 +210,10 @@ main>#steps.card{margin-bottom:6px}
 .metric-range-marker{width:12px;height:12px;border-width:2px}
 main:has(#metricTrendPanel) #fueling,main:has(#metricTrendPanel) #coaching,main:has(#metricTrendPanel) #workout,main:has(#metricTrendPanel) #steps{margin:4px 0;padding:7px 9px}
 main:has(#metricTrendPanel) #compositionGrid .compositionMetric{min-height:50px}
+
+/* One alignment model for all four heading totals: label, dash, count, and caret share the same vertical center. */
+#fueling .dashboard-heading h2,#workout .calendar-heading h2,#fueling .meter-heading h2,#workout .meter-heading h2{display:flex;align-items:center;gap:4px;line-height:1.2}
+#fueling .dashboard-heading .section-expand,#workout .calendar-heading .section-expand{display:inline-flex;align-items:center;gap:4px;line-height:1.2}
+.heading-total{display:inline-flex;align-items:center;gap:4px;line-height:1.2;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.heading-total>span{display:inline-flex;align-items:center;line-height:inherit}
+#fueling .dashboard-heading .section-caret,#workout .calendar-heading .section-caret{margin-left:3px;margin-right:3px}

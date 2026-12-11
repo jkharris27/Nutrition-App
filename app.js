@@ -441,19 +441,48 @@ function compactWaterAdvice(message){
  return 'Water: ready to log.';
 }
 function compactActivityAdvice(steps,workout){
- const stepStatus=/goal reached/i.test(steps)?'goal met':/out of date/i.test(steps)?'sync needed':/behind/i.test(steps)?'behind':/on pace/i.test(steps)?'on pace':'not logged';
- const workoutStatus=/rest day/i.test(workout)?'rest day':/complete/i.test(workout)?'done':/still to do/i.test(workout)?'due':'not scheduled';
- return 'Steps: '+stepStatus+' · Workout: '+workoutStatus;
+ const stepStatus=/goal reached/i.test(steps)?'step goal met':/out of date/i.test(steps)?'steps need sync':/behind/i.test(steps)?'steps behind':/on pace/i.test(steps)?'steps on pace':'steps pending';
+ const workoutStatus=/rest day/i.test(workout)?'rest day':/complete/i.test(workout)?'workout done':/still to do/i.test(workout)?'workout due today':'no workout';
+ return 'Exercise: '+stepStatus+' · '+workoutStatus;
 }
 function coachingLine(id,message,tone='neutral',full=message){
  const el=$(id);el.textContent=message;el.hidden=!message;el.dataset.tone=tone;el.title=full||message;el.setAttribute('aria-label',full||message);
 }
+function setCoachingDetail(id,message,tone){
+ const el=$(id);el.textContent=message;el.dataset.tone=tone;
+}
+function renderFuelWaterDetails(m,visual,d,day,advice,now=Date.now()){
+ const counts=mealCounts(d.fuel),fourTwo=counts.lean>=2;
+ const targetFuel=fourTwo?4:5,targetLean=fourTwo?2:1,next=nextFuel(day,d.fuel);
+ const mealStatus=counts.fuel+' of '+targetFuel+' fuelings and '+counts.lean+' of '+targetLean+' Lean & Green meals logged.';
+ const nextText=next===null?' Planned meals complete.':next<=now?' Your next meal is due.':' Next planned meal: '+timeLabel(next)+'.';
+ setCoachingDetail('coachFuelDetail',mealStatus+nextText+' '+(advice.meal||'Start with your planned fueling and continue at regular intervals.'),visual.state||m.state);
+ const current=foodDay(today()),goal=Number.isFinite(routine.waterGoal)&&routine.waterGoal>=0?routine.waterGoal:64;
+ const water=(current.water||[]).reduce((n,e)=>n+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0);
+ const position=nutritionDayPosition(today(),now,today()),pace=waterPaceState(water,goal,position);
+ const expected=Math.round(goal*position/100);
+ const waterText=goal<=0?num(water)+' oz logged. Water goal is disabled in Settings.':num(water)+' of '+num(goal)+' oz logged; about '+expected+' oz expected by now. '+(advice.water||'Log water as you drink it throughout the day.');
+ setCoachingDetail('coachWaterDetail',waterText,pace.state);
+}
+function renderActivityDetails(day,entry,scheduled,rows,stepsAdvice){
+ const d=foodDay(day),goal=Number.isFinite(routine.goal)&&routine.goal>0?routine.goal:8000,now=Date.now();
+ const available=['Health Connect','Manual'].includes(d.stepSource)&&Number.isFinite(d.steps);
+ const stale=available&&d.stepSource==='Health Connect'&&Number.isFinite(d.stepsReadAt)&&now-d.stepsReadAt>30*60000;
+ const position=nutritionDayPosition(day,now,day),expected=Math.round(goal*position/100),count=available?Math.max(0,d.steps):0;
+ const steps=available?count.toLocaleString()+' of '+goal.toLocaleString()+' steps logged; about '+expected.toLocaleString()+' expected by now. '+(stepsAdvice||'Keep moving at a comfortable pace.'): 'No step data is available yet. Check health sync or your tracking settings.';
+ setCoachingDetail('coachStepsDetail',steps,stale?'yellow':available?stepPaceState(count,goal,position,true).state:'neutral');
+ const challenge=challengePaceState(rows,baseCount()),done=rows.filter(r=>r.complete&&!r.rest).length;
+ const status=!scheduled?'No workout scheduled today.':entry?.rest?'Today is a rest day.':workoutComplete(entry)?'Today’s workout is complete.':'Today’s workout has '+workoutChecks(entry).filter(Boolean).length+' of 5 exercises completed.';
+ const follow=challenge.progress>=1?'Challenge complete.':challenge.missed?'Missed days extend the challenge; resume your planned progression at a comfortable pace.':'Keep following your scheduled workouts and rest when needed.';
+ setCoachingDetail('coachWorkoutDetail',status+' '+done+' workouts completed; '+challenge.missed+' missed days. '+follow,challenge.state);
+}
 let lastActivityCoaching='';
 function refreshWorkoutCoaching(){
- const day=today(),entry=state.logs[day],index=diff(parse(day),parse(state.start)),scheduled=index>=0&&index<workoutRows().length;
+ const day=today(),entry=state.logs[day],index=diff(parse(day),parse(state.start)),rows=workoutRows(),scheduled=index>=0&&index<rows.length;
  const workout=!scheduled?'':entry?.rest?'Rest day.':workoutComplete(entry)?'Workout complete.': 'Workout still to do.';
  const activity=[lastActivityCoaching,workout].filter(Boolean).join(' ');
  coachingLine('coachActivity',compactActivityAdvice(lastActivityCoaching,workout),/behind|out of date/i.test(lastActivityCoaching)?'yellow':/goal reached|on pace/i.test(lastActivityCoaching)||workoutComplete(entry)?'green':'neutral',activity);
+ renderActivityDetails(day,entry,scheduled,rows,lastActivityCoaching);
  $('coachEmpty').hidden=['coachFuel','coachWater','coachActivity'].some(id=>!$(id).hidden);
 }
 function renderDashboardCoaching(m,visual,d,day){
@@ -461,6 +490,7 @@ function renderDashboardCoaching(m,visual,d,day){
  const tone=visual.state||m.state;
  coachingLine('coachFuel',compactFuelAdvice(m,visual,advice.meal),tone,advice.meal);
  coachingLine('coachWater',routine.waterGoal===0?'Water: goal disabled.':compactWaterAdvice(advice.water),routine.waterGoal===0||!advice.water?'neutral':/significantly behind/i.test(advice.water)?'red':/behind/i.test(advice.water)?'yellow':'green',advice.water);
+ renderFuelWaterDetails(m,visual,d,day,advice);
  lastActivityCoaching=advice.steps;refreshWorkoutCoaching();
 }
 
@@ -1354,7 +1384,7 @@ function applyHealthResult(data){if(!data||typeof data!=='object')return;$('heal
 }
 if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){$('updateStatus').textContent=String(msg.status||'Update check complete.');$('checkUpdate').disabled=false;}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){applySuggestionResult(msg)}else if(msg.type==='foodScanCapability'||msg.type==='foodScanResult'||msg.type==='foodBarcodeResult'||msg.type==='foodMealEstimate'){applyFoodScan(msg)}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect once to read steps, weight and body fat.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
 $('healthConnect').onclick=()=>requestHealth('connect');$('healthRefresh').onclick=()=>requestHealth('refresh');
-setupComposition();setupMetricPanels();setupManualHealth();if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('foodScanCapability');requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
+setupComposition();setupMetricPanels();setupManualHealth();wireSectionToggle($('coachExpand'),$('coachDetails'));if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('foodScanCapability');requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
 
 const shareUrl='https://jkharris27.github.io/Nutrition-App/install.html';async function copyShareLink(){if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'copyLink'}));return}try{await navigator.clipboard.writeText(shareUrl);$('shareStatus').textContent='Link copied.'}catch(e){prompt('Copy this app link:',shareUrl)}}$('openShare').onclick=()=>{$('shareStatus').textContent='';$('shareDialog').showModal()};$('closeShare').onclick=()=>$('shareDialog').close();$('copyShare').onclick=copyShareLink;$('shareApp').onclick=async()=>{if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'shareLink'}));return}try{if(navigator.share){await navigator.share({title:'Fuel Forward',url:shareUrl});return}await copyShareLink()}catch(e){if(e.name!=='AbortError')await copyShareLink()}};
 $('restoreInput').onchange=async()=>{let file=$('restoreInput').files?.[0];if(!file)return;try{let b=JSON.parse(await file.text());if(b.version!==1||!b.workout?.logs||typeof b.workout.start!=='string'||!b.routine?.days||typeof b.routine.days!=='object'||Array.isArray(b.routine.days))throw Error('Invalid Fuel Forward backup');if(!confirm('Replace the records on this device with this backup? Export current records first if needed.'))return;localStorage.setItem(key,JSON.stringify(b.workout));localStorage.setItem(routineKey,JSON.stringify(b.routine));if(b.suggestions){const restored=normalizeSuggestions(b.suggestions);const merged={draft:suggestionSaved.draft||restored.draft,items:[...new Map([...restored.items,...suggestionSaved.items].map(x=>[x.id,x])).values()]};persistSuggestions(merged)}location.reload()}catch(e){$('restoreStatus').textContent='Could not restore this backup.'}finally{$('restoreInput').value=''}};
@@ -1368,13 +1398,14 @@ function setupDashboardNavigation(nav,loc,events,native){
  const dialogs=()=>[...document.querySelectorAll('dialog[open]')];
  const openDetails=()=>[...document.querySelectorAll('main details[open]')].filter(d=>!d.closest('dialog')&&!d.closest('[hidden]'));
  const expanded=id=>$(id)?.getAttribute('aria-expanded')==='true';
- function hasLayer(){return dialogs().length>0||workoutExpanded||calendarExpanded||!!timer||!!(selectedMetric&&selectedMetric!=='weightLb')||expanded('fuelExpand')||expanded('metricsExpand')||openDetails().length>0}
+ function hasLayer(){return dialogs().length>0||workoutExpanded||calendarExpanded||!!timer||!!(selectedMetric&&selectedMetric!=='weightLb')||expanded('fuelExpand')||expanded('coachExpand')||expanded('metricsExpand')||openDetails().length>0}
  function collapse(){
   if(!hasLayer())return false;
   // Close without submitting forms; existing dialog close listeners still run.
   for(const d of dialogs().reverse())d.close();
   for(const d of openDetails())d.open=false;
   if(expanded('fuelExpand'))$('fuelExpand').click();
+  if(expanded('coachExpand'))$('coachExpand').click();
   if(expanded('metricsExpand'))$('metricsExpand').click();
   if(selectedMetric&&selectedMetric!=='weightLb'){selectedMetric='weightLb';updateMetricSelection();renderMetricPanel()}
   if(timer)closeTimer();

@@ -226,3 +226,10 @@ main:has(#metricTrendPanel) #compositionGrid .compositionMetric{min-height:50px}
 main:has(#metricTrendPanel) .metric-trend-panel{margin:3px 0 0;padding:3px 6px 4px}
 main:has(#metricTrendPanel) .metric-chart svg{max-height:82px}
 main:has(#metricTrendPanel) .metric-range{margin-top:16px;margin-bottom:4px}
+
+/* Detailed coaching is opt-in; the collapsed dashboard keeps exactly the existing compact summaries. */
+#coachDetails[hidden]{display:none!important}
+#coachDetails{border-top:1px solid var(--line);margin-top:8px;padding-top:5px}
+#coachDetails h3{font-size:13px;line-height:1.25;margin:6px 0 2px;color:var(--fg,#f1f6f4)}
+#coaching #coachDetails p{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.4;margin:0 0 6px;padding-left:10px}
+#coaching #coachDetails p:before{top:.55em;transform:none}

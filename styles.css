@@ -233,3 +233,10 @@ main:has(#metricTrendPanel) .metric-range{margin-top:16px;margin-bottom:4px}
 #coachDetails h3{font-size:13px;line-height:1.25;margin:6px 0 2px;color:var(--fg,#f1f6f4)}
 #coaching #coachDetails p{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.4;margin:0 0 6px;padding-left:10px}
 #coaching #coachDetails p:before{top:.55em;transform:none}
+
+/* Overall daily coaching meter uses the same heading alignment as the other meters. */
+#coaching .dashboard-heading{margin-bottom:3px;align-items:center}
+#coaching .dashboard-heading h2{display:flex;align-items:center;flex:0 0 auto;white-space:nowrap;margin:0;line-height:1.2}
+#coaching .dashboard-heading .section-expand{gap:4px}
+#coaching .dashboard-heading .inline-meter{flex:1 1 40%;max-width:45%;min-width:0}
+main>#coaching.card{margin-bottom:4px}

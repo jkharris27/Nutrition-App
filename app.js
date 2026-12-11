@@ -476,6 +476,35 @@ function renderActivityDetails(day,entry,scheduled,rows,stepsAdvice){
  const follow=challenge.progress>=1?'Challenge complete.':challenge.missed?'Missed days extend the challenge; resume your planned progression at a comfortable pace.':'Keep following your scheduled workouts and rest when needed.';
  setCoachingDetail('coachWorkoutDetail',status+' '+done+' workouts completed; '+challenge.missed+' missed days. '+follow,challenge.state);
 }
+// The overall bar tracks today's elapsed time, not the average of incompatible meter lengths.
+function overallDayState(fuel,water,steps,workout,challenge,position){
+ const daily=[fuel,water,steps,workout].filter(s=>s==='green'||s==='yellow'||s==='red');
+ const red=daily.filter(s=>s==='red').length,yellow=daily.filter(s=>s==='yellow').length;
+ const challengeWarning=challenge==='red'||challenge==='yellow';
+ const state=!daily.length?'neutral':red>0||(position>=100&&yellow>=2)?'red':yellow>0||challengeWarning?'yellow':'green';
+ return {state,position,known:daily.length,red,yellow,challengeWarning};
+}
+let overallFuelState='neutral';
+function renderOverallMeter(rows,entry,scheduled,now=Date.now()){
+ const day=today(),d=foodDay(day),position=nutritionDayPosition(day,now,day);
+ const water=(d.water||[]).reduce((n,e)=>n+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0);
+ const waterGoal=Number.isFinite(routine.waterGoal)&&routine.waterGoal>=0?routine.waterGoal:64;
+ const waterState=waterPaceState(water,waterGoal,position).state;
+ const goal=Number.isFinite(routine.goal)&&routine.goal>0?routine.goal:8000;
+ const available=['Health Connect','Manual'].includes(d.stepSource)&&Number.isFinite(d.steps);
+ const stale=available&&d.stepSource==='Health Connect'&&Number.isFinite(d.stepsReadAt)&&now-d.stepsReadAt>30*60000;
+ const steps=stepPaceState(available?Math.max(0,d.steps):0,goal,position,available&&!stale).state;
+ const challenge=challengePaceState(rows,baseCount());
+ const workout=!scheduled||entry?.rest?'neutral':workoutComplete(entry)?'green':position>=100?'red':position>=80?'yellow':'green';
+ const m=overallDayState(overallFuelState,waterState,steps,workout,challenge.state,position);
+ const bar=$('overallBar'),label=m.state==='red'?'Significantly off target':m.state==='yellow'?'Some areas need attention':m.state==='green'?'On track':'Awaiting data';
+ bar.style.background=adherenceMeterBackground(position/100,m.state);
+ bar.setAttribute('aria-valuenow',String(Math.round(position)));
+ bar.setAttribute('aria-valuetext',Math.round(position)+'% of planned day elapsed; '+label);
+ const names=[['Fueling',overallFuelState],['Water',waterState],['Steps',steps],['Today’s workout',workout]].filter(([,s])=>s==='yellow'||s==='red').map(([name,s])=>name+(s==='red'?' significantly off target':' needs attention'));
+ const detail=[label+'.',names.length?names.join('; ')+'.':'No current daily warnings.',challenge.state!=='green'?'The monthly exercise challenge is behind schedule.':'',!available||stale?'Step data is unavailable or stale and is not scored.':'',waterGoal===0?'Water goal is disabled and is not scored.':''].filter(Boolean).join(' ');
+ setCoachingDetail('coachOverallDetail',detail,m.state);
+}
 let lastActivityCoaching='';
 function refreshWorkoutCoaching(){
  const day=today(),entry=state.logs[day],index=diff(parse(day),parse(state.start)),rows=workoutRows(),scheduled=index>=0&&index<rows.length;
@@ -483,11 +512,13 @@ function refreshWorkoutCoaching(){
  const activity=[lastActivityCoaching,workout].filter(Boolean).join(' ');
  coachingLine('coachActivity',compactActivityAdvice(lastActivityCoaching,workout),/behind|out of date/i.test(lastActivityCoaching)?'yellow':/goal reached|on pace/i.test(lastActivityCoaching)||workoutComplete(entry)?'green':'neutral',activity);
  renderActivityDetails(day,entry,scheduled,rows,lastActivityCoaching);
+ renderOverallMeter(rows,entry,scheduled);
  $('coachEmpty').hidden=['coachFuel','coachWater','coachActivity'].some(id=>!$(id).hidden);
 }
 function renderDashboardCoaching(m,visual,d,day){
  const advice=nutritionCoachingSummary(m,visual,false,d,day,Date.now(),true);
  const tone=visual.state||m.state;
+ overallFuelState=tone;
  coachingLine('coachFuel',compactFuelAdvice(m,visual,advice.meal),tone,advice.meal);
  coachingLine('coachWater',routine.waterGoal===0?'Water: goal disabled.':compactWaterAdvice(advice.water),routine.waterGoal===0||!advice.water?'neutral':/significantly behind/i.test(advice.water)?'red':/behind/i.test(advice.water)?'yellow':'green',advice.water);
  renderFuelWaterDetails(m,visual,d,day,advice);

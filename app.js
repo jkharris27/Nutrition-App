@@ -416,22 +416,51 @@ function nutritionCoachingSummary(m,visual,historical,d,day,now=Date.now(),parts
  }
  return parts?{meal,steps,water:waterTip}:[meal,steps,waterTip].filter(Boolean).join(' ');
 }
-function coachingLine(id,message,tone='neutral'){
- const el=$(id);el.textContent=message;el.hidden=!message;el.dataset.tone=tone;
+function compactFuelAdvice(m,visual,message){
+ if(!message)return 'Fueling: ready to start.';
+ const state=visual.state||m.state;
+ const reasons=[...(visual.redReasons||[]),...(m.reasons||[])].join(' ');
+ if(state==='green')return /completed your planned meals/i.test(message)?'Fueling: daily plan complete.':'Fueling: on track.';
+ if(state==='red')return /condiment/i.test(message)?'Fueling: excess condiments; off plan.':/extra food|extra intake/i.test(message)?'Fueling: extras exceeded plan.':/irregular/i.test(message)?'Fueling: timing off plan.':'Fueling: daily target out of reach.';
+ if(/completed a 4 & 2/i.test(message))return 'Fueling: 4 & 2 plan complete.';
+ if(/slightly delayed/i.test(message))return 'Fueling: a little late; still on track.';
+ if(/little early/i.test(message))return 'Fueling: a little early; still on track.';
+ if(/slightly off pace|small deviation/i.test(message))return 'Fueling: slight timing deviation.';
+ if(/excess condiments/i.test(message))return 'Fueling: limit extra condiments.';
+ if(/irregular fueling and extra/i.test(message))return 'Fueling: space meals; limit extras.';
+ if(/extra food intake/i.test(message))return 'Fueling: limit extras today.';
+ if(/4 & 2 day is still an option/i.test(message))return 'Fueling: 4 & 2 still achievable.';
+ if(/irregular fueling/i.test(message)||/hours between|hours apart|late first/i.test(reasons))return 'Fueling: keep meals 2–3 hours apart.';
+ return 'Fueling: return to planned meals.';
+}
+function compactWaterAdvice(message){
+ if(/goal reached/i.test(message))return 'Water: goal reached.';
+ if(/significantly behind/i.test(message))return 'Water: far behind; sip steadily.';
+ if(/behind/i.test(message))return 'Water: behind pace; sip steadily.';
+ if(/on pace/i.test(message))return 'Water: on pace.';
+ return 'Water: ready to log.';
+}
+function compactActivityAdvice(steps,workout){
+ const stepStatus=/goal reached/i.test(steps)?'goal met':/out of date/i.test(steps)?'sync needed':/behind/i.test(steps)?'behind':/on pace/i.test(steps)?'on pace':'not logged';
+ const workoutStatus=/rest day/i.test(workout)?'rest day':/complete/i.test(workout)?'done':/still to do/i.test(workout)?'due':'not scheduled';
+ return 'Steps: '+stepStatus+' · Workout: '+workoutStatus;
+}
+function coachingLine(id,message,tone='neutral',full=message){
+ const el=$(id);el.textContent=message;el.hidden=!message;el.dataset.tone=tone;el.title=full||message;el.setAttribute('aria-label',full||message);
 }
 let lastActivityCoaching='';
 function refreshWorkoutCoaching(){
  const day=today(),entry=state.logs[day],index=diff(parse(day),parse(state.start)),scheduled=index>=0&&index<workoutRows().length;
  const workout=!scheduled?'':entry?.rest?'Rest day.':workoutComplete(entry)?'Workout complete.': 'Workout still to do.';
  const activity=[lastActivityCoaching,workout].filter(Boolean).join(' ');
- coachingLine('coachActivity',activity,/behind|out of date/i.test(lastActivityCoaching)?'yellow':/goal reached|on pace/i.test(lastActivityCoaching)||workoutComplete(entry)?'green':'neutral');
+ coachingLine('coachActivity',compactActivityAdvice(lastActivityCoaching,workout),/behind|out of date/i.test(lastActivityCoaching)?'yellow':/goal reached|on pace/i.test(lastActivityCoaching)||workoutComplete(entry)?'green':'neutral',activity);
  $('coachEmpty').hidden=['coachFuel','coachWater','coachActivity'].some(id=>!$(id).hidden);
 }
 function renderDashboardCoaching(m,visual,d,day){
  const advice=nutritionCoachingSummary(m,visual,false,d,day,Date.now(),true);
  const tone=visual.state||m.state;
- coachingLine('coachFuel',advice.meal,tone);
- coachingLine('coachWater',advice.water,/significantly behind/i.test(advice.water)?'red':/behind/i.test(advice.water)?'yellow':'green');
+ coachingLine('coachFuel',compactFuelAdvice(m,visual,advice.meal),tone,advice.meal);
+ coachingLine('coachWater',routine.waterGoal===0?'Water: goal disabled.':compactWaterAdvice(advice.water),routine.waterGoal===0||!advice.water?'neutral':/significantly behind/i.test(advice.water)?'red':/behind/i.test(advice.water)?'yellow':'green',advice.water);
  lastActivityCoaching=advice.steps;refreshWorkoutCoaching();
 }
 
@@ -658,7 +687,7 @@ function compositionClassification(key,m,date=today(),context={}){
 function compositionColor(key,m,date=today(),context={}){return compositionClassification(key,m,date,context).level}
 
 // Metric details are inline and shared across both grids. The date axis is always 30 calendar days.
-let selectedMetric=null,metricHistory=[];
+let selectedMetric='weightLb',metricHistory=[];
 const metricPaint={green:'#85dd91',yellow:'#f3cf59',red:'#ff8585',neutral:'#87969a'};
 function metricElement(key){return $(key==='weightLb'?'weightTotal':key==='bodyFatPct'?'bodyFatTotal':'metric_'+key)}
 function metricTile(key){return metricElement(key)?.closest('.compositionMetric')}
@@ -1339,7 +1368,7 @@ function setupDashboardNavigation(nav,loc,events,native){
  const dialogs=()=>[...document.querySelectorAll('dialog[open]')];
  const openDetails=()=>[...document.querySelectorAll('main details[open]')].filter(d=>!d.closest('dialog')&&!d.closest('[hidden]'));
  const expanded=id=>$(id)?.getAttribute('aria-expanded')==='true';
- function hasLayer(){return dialogs().length>0||workoutExpanded||calendarExpanded||!!timer||!!selectedMetric||expanded('fuelExpand')||expanded('metricsExpand')||openDetails().length>0}
+ function hasLayer(){return dialogs().length>0||workoutExpanded||calendarExpanded||!!timer||!!(selectedMetric&&selectedMetric!=='weightLb')||expanded('fuelExpand')||expanded('metricsExpand')||openDetails().length>0}
  function collapse(){
   if(!hasLayer())return false;
   // Close without submitting forms; existing dialog close listeners still run.
@@ -1347,7 +1376,7 @@ function setupDashboardNavigation(nav,loc,events,native){
   for(const d of openDetails())d.open=false;
   if(expanded('fuelExpand'))$('fuelExpand').click();
   if(expanded('metricsExpand'))$('metricsExpand').click();
-  if(selectedMetric){selectedMetric=null;updateMetricSelection();renderMetricPanel()}
+  if(selectedMetric&&selectedMetric!=='weightLb'){selectedMetric='weightLb';updateMetricSelection();renderMetricPanel()}
   if(timer)closeTimer();
   if(workoutExpanded||calendarExpanded){workoutExpanded=false;calendarExpanded=false;selected=todayIndex();render()}
   // Also collapse hidden nested details, so the next expansion opens cleanly.

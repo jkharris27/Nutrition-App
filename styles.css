@@ -217,3 +217,12 @@ main:has(#metricTrendPanel) #compositionGrid .compositionMetric{min-height:50px}
 .heading-total{display:inline-flex;align-items:center;gap:4px;line-height:1.2;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .heading-total>span{display:inline-flex;align-items:center;line-height:inherit}
 #fueling .dashboard-heading .section-caret,#workout .calendar-heading .section-caret{margin-left:3px;margin-right:3px}
+
+/* Three short, single-line coaching summaries and compact inline chart dashboard. */
+#coaching p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2;margin:1px 0;padding-left:10px;font-size:12px}
+#coaching p:not([hidden]):before{top:50%;transform:translateY(-50%)}
+#coaching h2{margin-bottom:3px}
+#coaching #coachEmpty{white-space:normal}
+main:has(#metricTrendPanel) .metric-trend-panel{margin:3px 0 0;padding:3px 6px 4px}
+main:has(#metricTrendPanel) .metric-chart svg{max-height:82px}
+main:has(#metricTrendPanel) .metric-range{margin-top:16px;margin-bottom:4px}

@@ -147,7 +147,6 @@ main>header{padding-top:max(32px,calc(env(safe-area-inset-top,0px) + 8px))}
 #dailyNutritionMeter.inline-meter,.inline-meter{flex:0 1 55%;min-width:0;margin:0;max-width:55%}
 .inline-meter .day-meter-track{height:22px;margin:0 4px;border-radius:11px}
 .inline-meter .day-meter-marker{height:26px;top:-2px}
-.total-meter .meter-total{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:0;z-index:2;font-size:clamp(10px,3vw,13px);font-weight:700;white-space:nowrap;color:#fff;text-shadow:0 1px 3px #10191c,0 0 2px #10191c;font-variant-numeric:tabular-nums;pointer-events:none}
 #fueling .dashboard-heading{margin-bottom:2px}#fueling .fuelHero{padding-top:3px;padding-bottom:2px}
 #fueling>.workout-subsection,.exercise-steps{margin-top:9px;padding-top:9px}
 #fueling .waterButtons{margin-top:5px}
@@ -162,7 +161,12 @@ main>header{padding-top:max(32px,calc(env(safe-area-inset-top,0px) + 8px))}
 
 /* Dashboard meters are read-only progress displays, not slider controls. */
 .inline-meter .day-meter-track{overflow:hidden;cursor:default}
-.total-meter .meter-total{gap:4px;padding:0 5px;line-height:1.15;font-size:clamp(10px,3.1vw,13px)}
-#stepGoalLabel{font-size:.88em;font-weight:600;white-space:nowrap}
 #fueling .fuel-countdown,#fueling .fuel-next-info{font-size:14px;line-height:1.25}
 #coaching h2{font-size:22px;font-weight:700;line-height:1.2;margin:0 0 4px}
+
+/* Read-only meters: totals sit beside the heading, never on the track. */
+#fueling .dashboard-heading h2,#fueling .meter-heading h2,#workout .meter-heading h2{flex:0 0 auto;white-space:nowrap}
+.heading-total{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;color:inherit}
+#fueling .dashboard-heading .section-expand{gap:4px}
+#fueling .dashboard-heading .section-caret{margin-left:3px}
+#dailyNutritionMeter.inline-meter,.meter-heading .inline-meter{flex:1 1 40%;max-width:45%;min-width:0}

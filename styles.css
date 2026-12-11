@@ -191,3 +191,22 @@ main>#steps.card{margin-bottom:6px}
  #compositionGrid .compositionMetric{min-height:50px}
  #fueling>.workout-subsection,.exercise-steps{margin-top:4px;padding-top:4px}
 }
+
+/* Exercise progress shares the heading-level meter style. */
+#workout .calendar-heading h2{flex:0 0 auto;white-space:nowrap}
+#workout .calendar-heading .inline-meter{flex:1 1 40%;max-width:45%;min-width:0}
+#workout .workout-summary .row{line-height:1.15}
+#workout .workout-summary #progressText,#workout .workout-summary #pct{font-size:12px}
+/* Keep metric details inline and compact without dropping axes or reference boundaries. */
+.metric-trend-panel{margin:5px 0 2px;padding:4px 7px 5px}
+.metric-panel-title{line-height:1.1}
+.metric-panel-close{min-height:24px;height:24px}
+.metric-chart{margin:0 0 2px}
+.metric-chart svg{max-height:90px}
+.metric-chart small,.metric-empty{font-size:11px;margin:2px 0;line-height:1.2}
+.metric-range-title{margin-top:2px;line-height:1.15}
+.metric-range{margin:19px 9px 5px;height:7px}
+.metric-range-tick{bottom:10px}
+.metric-range-marker{width:12px;height:12px;border-width:2px}
+main:has(#metricTrendPanel) #fueling,main:has(#metricTrendPanel) #coaching,main:has(#metricTrendPanel) #workout,main:has(#metricTrendPanel) #steps{margin:4px 0;padding:7px 9px}
+main:has(#metricTrendPanel) #compositionGrid .compositionMetric{min-height:50px}

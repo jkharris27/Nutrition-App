@@ -159,3 +159,10 @@ main>header{padding-top:max(32px,calc(env(safe-area-inset-top,0px) + 8px))}
 #coaching p[hidden]{display:none}
 #nutritionExtra:not([hidden]){margin-top:8px}
 #nutritionDetails[hidden]{display:none!important}
+
+/* Dashboard meters are read-only progress displays, not slider controls. */
+.inline-meter .day-meter-track{overflow:hidden;cursor:default}
+.total-meter .meter-total{gap:4px;padding:0 5px;line-height:1.15;font-size:clamp(10px,3.1vw,13px)}
+#stepGoalLabel{font-size:.88em;font-weight:600;white-space:nowrap}
+#fueling .fuel-countdown,#fueling .fuel-next-info{font-size:14px;line-height:1.25}
+#coaching h2{font-size:22px;font-weight:700;line-height:1.2;margin:0 0 4px}

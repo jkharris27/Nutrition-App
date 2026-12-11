@@ -142,3 +142,20 @@ main>header{padding-top:max(32px,calc(env(safe-area-inset-top,0px) + 8px))}
 /* Selection must not add a second ring. Keyboard focus remains visible on the date text. */
 .day.active,.day.today,.day:focus-visible{outline:none;box-shadow:none}
 .day:focus-visible{text-decoration:underline;text-underline-offset:3px}
+
+/* Compact dashboard: keep progress meters on their heading rows. */
+#dailyNutritionMeter.inline-meter,.inline-meter{flex:0 1 55%;min-width:0;margin:0;max-width:55%}
+.inline-meter .day-meter-track{height:22px;margin:0 4px;border-radius:11px}
+.inline-meter .day-meter-marker{height:26px;top:-2px}
+.total-meter .meter-total{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:0;z-index:2;font-size:clamp(10px,3vw,13px);font-weight:700;white-space:nowrap;color:#fff;text-shadow:0 1px 3px #10191c,0 0 2px #10191c;font-variant-numeric:tabular-nums;pointer-events:none}
+#fueling .dashboard-heading{margin-bottom:2px}#fueling .fuelHero{padding-top:3px;padding-bottom:2px}
+#fueling>.workout-subsection,.exercise-steps{margin-top:9px;padding-top:9px}
+#fueling .waterButtons{margin-top:5px}
+#fueling,#workout,#steps,#coaching{margin:8px 0;padding:12px}
+#coaching h2{font-size:17px;margin:0 0 4px;line-height:1.2}
+#coaching p{position:relative;font-size:12px;line-height:1.3;margin:3px 0;padding-left:11px;color:#e4eaeb}
+#coaching p:not([hidden]):before{content:'';position:absolute;width:6px;height:6px;border-radius:50%;left:0;top:.45em;background:#a4b2b6}
+#coaching p[data-tone=green]:before{background:#85dd91}#coaching p[data-tone=yellow]:before{background:#f3cf59}#coaching p[data-tone=red]:before{background:#ff8585}
+#coaching p[hidden]{display:none}
+#nutritionExtra:not([hidden]){margin-top:8px}
+#nutritionDetails[hidden]{display:none!important}

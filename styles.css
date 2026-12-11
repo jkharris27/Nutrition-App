@@ -46,9 +46,9 @@ section[id]{scroll-margin-top:110px}main{padding-bottom:calc(24px + env(safe-are
 .day.done.double-done{background:#427a4b}
 .day.today{outline:none;box-shadow:none}
 
-/* Five compact, equal square logging and scanning buttons. */
+/* Five compact, equal rectangular logging and scanning buttons. */
 .fuelHero .fuel-actions{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-top:4px;max-width:352px;margin-inline:auto}
-.fuelHero .fuel-actions .fuelButton{display:grid;place-items:center;min-width:0;min-height:44px;height:auto;aspect-ratio:1 / 1;padding:3px 1px;font-size:clamp(10px,2.65vw,13px);line-height:1.15;font-weight:650;white-space:normal;overflow-wrap:anywhere;text-align:center}
+.fuelHero .fuel-actions .fuelButton{display:grid;place-items:center;min-width:0;min-height:44px;height:44px;aspect-ratio:auto;padding:3px 1px;font-size:clamp(10px,2.65vw,13px);line-height:1.15;font-weight:650;white-space:normal;overflow-wrap:anywhere;text-align:center}
 
 
 /* Keep the two-line meal label together and the workout calendar immediately below fueling. */
@@ -170,3 +170,24 @@ main>header{padding-top:max(32px,calc(env(safe-area-inset-top,0px) + 8px))}
 #fueling .dashboard-heading .section-expand{gap:4px}
 #fueling .dashboard-heading .section-caret{margin-left:3px}
 #dailyNutritionMeter.inline-meter,.meter-heading .inline-meter{flex:1 1 40%;max-width:45%;min-width:0}
+
+/* Compact dashboard: preserve touch targets and safe areas; expanded content may scroll. */
+#fueling,#coaching,#workout,#steps{margin:6px 0;padding:9px 10px}
+main>#steps.card{margin-bottom:6px}
+.fuelHero .fuel-actions{max-width:none}
+.fuel-next{min-height:24px;margin-bottom:4px}
+#fueling>.workout-subsection,.exercise-steps{margin-top:6px;padding-top:6px}
+#workout .dashboard-heading,#steps .dashboard-heading{margin-bottom:5px}
+#workout .workout-summary{margin-top:5px}
+#compositionGrid{margin:5px 0 0}
+#compositionGrid .compositionMetric{min-height:56px;padding:4px 2px}
+#coaching p{margin:2px 0}
+#dailyHealthStatus{margin:3px 0 6px}
+@media (max-height:700px) and (orientation:portrait){
+ #fueling,#coaching,#workout,#steps{margin:4px 0;padding:7px 9px}
+ main>#steps.card{margin-bottom:4px}
+ #workout .dashboard-heading,#steps .dashboard-heading{margin-bottom:4px}
+ #workout .days .day{min-height:44px}
+ #compositionGrid .compositionMetric{min-height:50px}
+ #fueling>.workout-subsection,.exercise-steps{margin-top:4px;padding-top:4px}
+}

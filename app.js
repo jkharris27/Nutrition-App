@@ -37,7 +37,7 @@ function download(name,type,text){if(window.ThriveHealth){window.ThriveHealth.po
 
 // Daily routine, independent of workout start and reset.
 const routineKey='step-it-up-routine-v1';
-let routine={days:{},goal:8000,notified:{},snackFavorites:["String cheese","Small bag of nuts"]};try{let r=JSON.parse(localStorage.getItem(routineKey));if(r&&r.days)routine={...routine,...r}}catch(e){}
+let routine={days:{},goal:8000,waterGoal:64,notified:{},snackFavorites:["String cheese","Small bag of nuts"]};try{let r=JSON.parse(localStorage.getItem(routineKey));if(r&&r.days)routine={...routine,...r}}catch(e){}
 routine.extraLimits=routine.extraLimits||{snack:null,condiment:null,carb:null};routine.extraFoods=routine.extraFoods||{snack:[...new Set([...routine.snackFavorites,"Gum"])].map(name=>({name,serving:"",grams:null})),condiment:[]};
 // Representative plain liquid creamer / half-and-half single; not for sweetened flavored creamer.
 const defaultCreamer={name:"Coffee creamer",serving:"1 packet or pod",grams:0.4,calories:10,fat:1,protein:0.3,estimated:true};
@@ -331,13 +331,17 @@ function wireSectionToggle(button,panel,onCollapse){
   if(!open&&onCollapse)onCollapse();
  };
 }
-function nutritionCoachingSummary(m,visual,historical){
+function nutritionMealCoaching(m,visual,historical,d,day,now=Date.now()){
+ const counts=mealCounts(d.fuel),remaining=Math.max(0,5-counts.fuel)+Math.max(0,1-counts.lean),last=d.fuel.at(-1)?.time;
+ const earliest=Math.max(now,last==null?dayTime(day,preferred[0]):last+120*60000),deadline=dayTime(day,preferred.at(-1));
+ const fiveOnePossible=counts.fuel<=5&&counts.lean<=1&&(remaining===0||(earliest<=deadline&&1+Math.floor((deadline-earliest)/(120*60000))>=remaining));
+ const next=nextFuel(day,d.fuel),nextHint=next===null?'':next<=now?' Your next meal is due now.':' Aim for '+timeLabel(next)+'.';
  const state=visual.state||m.state;
  const reasons=[...(visual.redReasons||[]),...m.reasons].join(' ');
  const timing=/behind fueling|irregular fueling|hours between|hours apart|late first|missed fueling|missed Lean|ahead of schedule|regular fueling schedule|remaining meals/i.test(reasons);
  const intake=/gum|snack|condiment|extra carb|excess intake|carbohydrate-heavy|extra fueling|extra meal|exceeds both/i.test(reasons);
  const recovery=/4 & 2 completed/i.test(reasons);
- const possible=/You can still finish with 4 Fuelings/i.test(m.reasons.join(' '));
+ const possible=/You can still finish with 4 Fuelings/i.test(m.reasons.join(' '))&&!fiveOnePossible;
  if(state==='green')return m.label==='Not started'?'':m.label==='Planned meals complete'?'You completed your planned meals and stayed on track.':'You’re on track. Keep up the steady fueling routine.';
  if(recovery&&state!=='red')return 'You completed a 4 & 2 day rather than abandoning your plan. '+(historical?'Aim for your usual 5 & 1 next time.':'That is a constructive alternative.');
  const condimentOnly=!timing&&/condiment/i.test(reasons)&&! /gum|snack|carbohydrate-heavy|extra fueling|extra meal|exceeds both/i.test(reasons);
@@ -353,6 +357,12 @@ function nutritionCoachingSummary(m,visual,historical){
    return issue+' put the daily target out of reach. Continue your planned meals and focus on '+action+'.';
  }
  if(!historical){
+   if(!intake&&timing&&!m.over&&m.severity<0.25&&fiveOnePossible){
+     const gaps=d.fuel.slice(1).map((x,i)=>(x.time-d.fuel[i].time)/60000),lastGap=gaps.at(-1);
+     const detail=lastGap>180&&lastGap<=210?'Your last fueling was slightly delayed.':lastGap<120&&lastGap>=90?'Your last fueling was a little early.':'Your fueling timing is slightly off pace.';
+     return detail+' Your 5 & 1 day is still on track.'+nextHint;
+   }
+   if(!intake&&!timing&&m.severity<0.25&&fiveOnePossible)return 'A small deviation is developing, but your 5 & 1 day is still achievable.'+nextHint;
    if(possible&&!timing&&!intake)return 'A 4 & 2 day is still an option. Continue your remaining meals at regular intervals.';
    const verb=issue==='Irregular fueling'||issue==='Extra food intake'?' is':' are';
    const guidance=intake?'Avoid additional extras and continue your regular fueling schedule to get back on track.': 'Continue your planned meals at regular intervals.';
@@ -360,6 +370,31 @@ function nutritionCoachingSummary(m,visual,historical){
  }
  return issue+' took you off track. Next time, focus on '+action+'.';
 }
+
+function nutritionCoachingSummary(m,visual,historical,d,day,now=Date.now()){
+ const meal=nutritionMealCoaching(m,visual,historical,d,day,now);
+ // Steps and water are independent coaching signals, not nutrition color penalties.
+ if(historical||day!==today())return meal;
+ const position=nutritionDayPosition(day,now,day),fraction=Math.max(0,Math.min(1,position/100)),tips=[];
+ const goal=Number.isFinite(routine.goal)&&routine.goal>0?routine.goal:8000;
+ const available=['Health Connect','Manual'].includes(d.stepSource)&&Number.isFinite(d.steps);
+ if(available){
+   const count=Math.max(0,d.steps),stale=d.stepSource==='Health Connect'&&Number.isFinite(d.stepsReadAt)&&now-d.stepsReadAt>30*60000;
+   if(count>=goal)tips.push('Step goal reached.');
+   else if(stale)tips.push('Step data may be out of date.');
+   else if(stepPaceState(count,goal,position,true).state==='yellow')tips.push('Steps are behind pace; a short walk could help.');
+   else if(fraction>=.10)tips.push('Steps are on pace.');
+ }
+ const waterGoal=Number.isFinite(routine.waterGoal)&&routine.waterGoal>=0?routine.waterGoal:64;
+ const water=(d.water||[]).reduce((n,e)=>n+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0);
+ if(waterGoal>0){
+   if(water>=waterGoal)tips.push('Water goal reached.');
+   else if(fraction>=.15&&water<waterGoal*fraction*.85)tips.push('Water logging is behind pace; sip steadily through the day.');
+   else if(fraction>=.15)tips.push('Water is on pace.');
+ }
+ return [meal,...tips].filter(Boolean).join(' ');
+}
+
 function renderNutritionMeter(d,l,day=activeFoodDate(),activeDay=activeFoodDate()){
  const m=nutritionMeterState(d,l,day===activeDay,day),colors={green:'#a8e4a8',yellow:'#f4cc65',red:'#ff9b91',neutral:'#b3c1c3'};
  let meter=$('dailyNutritionMeter');
@@ -378,7 +413,7 @@ function renderNutritionMeter(d,l,day=activeFoodDate(),activeDay=activeFoodDate(
  const displayState=visual.state||m.state;
  $('nutritionTrack').setAttribute('aria-valuenow',String(Math.round(visual.marker)));
  $('nutritionTrack').setAttribute('aria-valuetext','Approximate position in the fueling day, '+(displayState==='red'?'Daily target no longer achievable':m.label));
- const note=$('nutritionDetails');note.textContent=nutritionCoachingSummary(m,visual,day<activeDay);note.hidden=!note.textContent;
+ const note=$('nutritionDetails');note.textContent=nutritionCoachingSummary(m,visual,day<activeDay,d,day);note.hidden=!note.textContent;
  note.style.color='#e4eaeb';
  $('extraStatus').textContent='';
  renderExtraBreakdown(d,l,m);
@@ -469,6 +504,7 @@ $('fuelNotify').onclick=async()=>{
 renderFuelAlertSettings();
 
 $('stepGoal').value=routine.goal;$('stepGoalSave').onclick=()=>{let v=$('stepGoal').valueAsNumber;if(Number.isInteger(v)&&v>0&&v<=200000){routine.goal=v;routineSave();renderRoutine()}};
+if($('waterGoal')&&$('waterGoalSave')){$('waterGoal').value=Number.isFinite(routine.waterGoal)?routine.waterGoal:64;$('waterGoalSave').onclick=()=>{const v=$('waterGoal').valueAsNumber;if(Number.isFinite(v)&&v>=0&&v<=200){routine.waterGoal=v;routineSave();renderRoutine()}};}
 $('fuelCalendar').onclick=()=>{let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Fuel Forward//Fueling//EN','CALSCALE:GREGORIAN'];for(let i=0;i<meals.length;i++){let m=preferred[i],t=String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');lines.push('BEGIN:VEVENT','UID:step-it-up-fuel-'+today()+'-'+i+'@local','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,''),'DTSTART:'+stamp(parse(today()),t),'DURATION:PT10M','RRULE:FREQ=DAILY','SUMMARY:'+meals[i].name,'BEGIN:VALARM','TRIGGER:-PT15M','ACTION:DISPLAY','DESCRIPTION:Upcoming '+meals[i].name,'END:VALARM','END:VEVENT')}lines.push('END:VCALENDAR');download('step-it-up-fueling-reminders.ics','text/calendar',lines.join('\r\n')+'\r\n')};
 
 function compositionFields(){return [["weightLb","Weight","lb"],["bmi","BMI",""],["bodyFatPct","Body Fat","%"],["fatFreeLb","Fat-free Body Weight","lb"],["subFat","Subcutaneous Fat","%"],["visceral","Visceral Fat",""],["waterPct","Body Water","%"],["skeletal","Skeletal Muscle","%"],["muscleLb","Muscle Mass","lb"],["boneLb","Bone Mass","lb"],["protein","Protein","%"],["bmr","BMR"," kcal/day"],["metAge","Metabolic Age",""]]}

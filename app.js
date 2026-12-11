@@ -319,9 +319,9 @@ function stepPaceState(count,goal,dayPosition,available){
 function renderStepMeter(d,day=today(),now=Date.now()){
  const available=['Health Connect','Manual'].includes(d.stepSource)&&Number.isFinite(d.steps),count=available?Math.max(0,d.steps):0,goal=routine.goal;
  const position=nutritionDayPosition(day,now,day),m=stepPaceState(count,goal,position,available);
- const visual=nutritionBarVisual(m),bar=$('stepBar'),marker=$('stepMarker');
- $('stepTotal').textContent=available?count.toLocaleString():'—';$('stepGoalLabel').textContent=' / '+goal.toLocaleString();
- bar.style.background=available?visual.background:'#87969a';marker.style.left=visual.marker+'%';
+ const visual=nutritionBarVisual(m),bar=$('stepBar');
+ $('stepTotal').textContent=available?count.toLocaleString():'—';$('stepGoalLabel').textContent='of '+goal.toLocaleString();
+ bar.style.background=available?visual.background:'#87969a';
  bar.setAttribute('aria-valuenow',String(Math.round(position)));
  bar.setAttribute('aria-valuetext',Math.round(position)+'% of the day; '+(available?count+' of '+goal+' steps; '+(count>=goal?'goal reached':m.state==='yellow'?'behind pace':'on pace'):'step data unavailable'));
 }
@@ -424,7 +424,7 @@ function renderNutritionMeter(d,l,day=activeFoodDate(),activeDay=activeFoodDate(
   $('openFoodScanner').onclick=openFoodScanner;
   wireSectionToggle($('fuelExpand'),panel);
  }
- const visual=nutritionTimelineVisual(d,l,day,activeDay,m);$('nutritionTrack').style.background=visual.background;$('nutritionFill').style.left=visual.marker+'%';$('nutritionFill').style.borderColor=visual.state==='red'?colors.red:visual.marker===0&&m.state!=='green'?colors[m.state]:'#f7faf8';
+ const visual=nutritionTimelineVisual(d,l,day,activeDay,m);$('nutritionTrack').style.background=visual.background;
  const displayState=visual.state||m.state;
  $('nutritionTrack').setAttribute('aria-valuenow',String(Math.round(visual.marker)));
  $('nutritionTrack').setAttribute('aria-valuetext','Approximate position in the fueling day, '+(displayState==='red'?'Daily target no longer achievable':m.label));
@@ -794,7 +794,7 @@ function renderDailyTracking(d){
  renderComposition();
  const water=d.water.reduce((n,e)=>n+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0),goal=Number.isFinite(routine.waterGoal)&&routine.waterGoal>=0?routine.waterGoal:64,bar=$('waterBar');
  const percent=goal>0?Math.min(100,100*water/goal):0;
- $('waterTotal').textContent=num(water)+(goal>0?' / '+num(goal):'')+' oz';
+ $('waterTotal').textContent=num(water)+(goal>0?' of '+num(goal):'')+' oz';
  bar.style.background='linear-gradient(to right,#468fbe '+percent+'%,#44565a '+percent+'%)';
  bar.setAttribute('aria-valuemax',String(goal>0?goal:Math.max(1,water)));
  bar.setAttribute('aria-valuenow',String(goal>0?Math.min(water,goal):water));

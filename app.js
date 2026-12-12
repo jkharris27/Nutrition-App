@@ -123,7 +123,7 @@ function countdown(ms){let n=Math.max(0,Math.ceil(ms/1000));return [Math.floor(n
 let lastRoutineDate='',lastFoodDate='',lastZone='',historyDate=null;
 function renderRoutine(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel),now=Date.now(),complete=plannedMealsComplete(d.fuel);$('fuelBar').hidden=true;$('fuelLabel').textContent=complete?'Daily fuelings complete':'Next: '+nextName(d.fuel);$('fuelTarget').textContent=complete?'':timeLabel(target);$('fuelCountdown').textContent=complete?'✓':now>=target?'Due now':countdown(target-now);$('fuelNow').disabled=false;$('leanNow').disabled=false;$('fuelNow').textContent='Fueling';renderExtras(d);
 renderFoodHistory(day);syncFuelAlarm();
- let local=today(),stepsDay=foodDay(local);renderStepMeter(stepsDay,local,now);lastRoutineDate=local;renderDailyTracking(stepsDay);lastZone=phoneZone();lastFoodDate=day;
+ let local=today(),stepsDay=foodDay(local);renderStepMeter(stepsDay,local,now);lastRoutineDate=local;renderDailyTracking(stepsDay);renderWaterHistory();lastZone=phoneZone();lastFoodDate=day;
 }
 function renderFoodHistory(activeDay){
  let bar=$('historyControls');if(!bar){bar=document.createElement('div');bar.id='historyControls';bar.innerHTML='<div class="row wrap" style="margin-top:12px"><label style="flex:1">Food log date<input id="foodHistoryDate" type="date"></label><button id="foodHistoryToday" class="smallButton">Today</button><button id="addPastFood" class="smallButton">Add missed entry</button></div>';$('fuelList').before(bar);$('foodHistoryDate').onchange=()=>{historyDate=$('foodHistoryDate').value||null;renderFoodHistory(activeFoodDate())};$('foodHistoryToday').onclick=()=>{historyDate=null;renderFoodHistory(activeFoodDate())};$('addPastFood').onclick=()=>editFoodEntry(null,null,historyDate||activeFoodDate())}
@@ -204,6 +204,18 @@ function nutritionDayPosition(day,now,activeDay=activeFoodDate()){
  const start=dayTime(day,preferred[0]),end=dayTime(day,preferred.at(-1));
  return Math.max(0,Math.min(100,100*(now-start)/Math.max(1,end-start)));
 }
+function recoverableFuelTiming(gaps,firstLate,elapsedLate,missed,lastTime,now){
+ let debt=firstLate*(lastTime==null?1:.55);
+ for(const g of gaps){
+  if(g>=120&&g<=180)debt*=.5;
+  else if(g>180)debt=debt*.65+(g-180)*.55;
+  else debt=debt*.9+(120-g);
+ }
+ const recent=lastTime!=null&&now>=lastTime&&now-lastTime<=30*60000;
+ const missedDebt=missed*(recent?8:22);
+ const load=.55*(1-Math.exp(-Math.max(0,debt+elapsedLate+missedDebt)/120));
+ return {load,risk:Math.min(1,(debt+elapsedLate+missedDebt)/180),issue:elapsedLate>0||load>=.18};
+}
 function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now(),snapshot=false,snapshotDue=undefined){
  const c=mealCounts(d.fuel),t=extraStats(d),portion=d.fuel.reduce((n,x)=>n+Math.max(0,(x.quantity??1)-1),0);
  const fuelPortions=d.fuel.filter(x=>x.type==='fuel').reduce((n,x)=>n+(x.quantity??1),0),leanPortions=d.fuel.filter(x=>x.type==='lean').reduce((n,x)=>n+(x.quantity??1),0);
@@ -219,8 +231,8 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  const projectedExtra=forecast&&stages<6?Math.max(0,extras.snackUnits*6/stages-1,extras.condimentUnits*2/stages-1):0;
  const trends=projectedExtra>0&&extraServings>1;
  const pace=forecast&&!plannedMealsComplete(d.fuel)?projectMealPace(d.fuel,day,now):null;
- const ordered=d.fuel.filter(x=>Number.isFinite(x.time)).slice().sort((a,b)=>a.time-b.time),gaps=ordered.slice(1).map((x,i)=>(x.time-ordered[i].time)/60000);const lateGap=Math.max(0,...gaps.map(g=>g-180));const current=snapshot||day===activeFoodDate(), historical=!snapshot&&day<activeFoodDate(), due=snapshotDue===undefined?nextFuel(day,ordered):snapshotDue;const elapsedLate=due===null?0:current?Math.max(0,(now-due)/60000-30):historical&&ordered.length?Math.max(0,(dayTime(day,23*60+59)-due)/60000-30):0;const assessmentTime=historical?dayTime(day,preferred.at(-1)+30):now;const expected=preferred.filter(m=>dayTime(day,m)+30*60000<=assessmentTime).length;const missed=Math.max(0,expected-(Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2))));const timingRisk=Math.max(0,Math.min(1,Math.max(lateGap,elapsedLate)/180,));const timingIssue=timingRisk>0||missed>0||gaps.some(g=>g<120);const trending=!over&&(trends||(pace?.excess??0)>1e-8||timingIssue);
- const risk=Math.max(0,Math.min(1,Math.max((pace?.excess??0)/6,projectedExtra,timingRisk,missed/Math.max(1,expected),timingIssue?0.2:0)));
+ const ordered=d.fuel.filter(x=>Number.isFinite(x.time)).slice().sort((a,b)=>a.time-b.time),gaps=ordered.slice(1).map((x,i)=>(x.time-ordered[i].time)/60000);const lateGap=Math.max(0,...gaps.map(g=>g-180));const current=snapshot||day===activeFoodDate(), historical=!snapshot&&day<activeFoodDate(), due=snapshotDue===undefined?nextFuel(day,ordered):snapshotDue;const elapsedLate=due===null?0:current?Math.max(0,(now-due)/60000-30):historical&&ordered.length?Math.max(0,(dayTime(day,23*60+59)-due)/60000-30):0;const assessmentTime=historical?dayTime(day,preferred.at(-1)+30):now;const expected=preferred.filter(m=>dayTime(day,m)+30*60000<=assessmentTime).length;const missed=Math.max(0,expected-(Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2))));const recoveryFirstLate=Math.max(0,((ordered[0]?.time??now)-dayTime(day,preferred[0]))/60000-30);const recovery=recoverableFuelTiming(gaps,recoveryFirstLate,elapsedLate,missed,ordered.at(-1)?.time,assessmentTime);const timingRisk=recovery.risk;const timingIssue=recovery.issue;const trending=!over&&(trends||(pace?.excess??0)>1e-8||timingIssue);
+ const risk=Math.max(0,Math.min(1,Math.max((pace?.excess??0)/6,projectedExtra,timingRisk,timingIssue?0.2:0)));
  const allowed=Math.max(Math.min(1,extras.snackUnits),Math.min(1,extras.condimentUnits/3));
  const base=Math.min(100,(planned+allowed*0.5)/6*100);
  const value=over?(severe?Math.min(150,125+Math.max(0,extraMeals-2)*8+Math.min(25,extras.load*10)):100+Math.max(3,Math.min(24,extraMeals*12+extras.load*25))):base;
@@ -252,7 +264,7 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  const combinedSevere=over&&timingSeverity>=0.5&&intakeSeverity>=0.5&&intakeSeverity+timingSeverity>=1.25;
  let regularRecovery=0;
  for(let i=gaps.length-1;i>=0&&gaps[i]>=120&&gaps[i]<=180;i--)regularRecovery++;
- const timingLoad=0.55*(1-Math.exp(-cumulativeGapDeviation/120))*Math.pow(0.8,regularRecovery);
+ const timingLoad=recovery.load;
  const forecastLoad=Math.min(0.36,(over?0:Math.max(0,projectedExtra)*0.22)+Math.max(0,pace?.excess??0)*0.05);
  const intakeLoad=Math.min(1,Math.max(0,intakeSeverity))*0.78;
  const observedLoad=Math.max(timingLoad,intakeLoad)+0.25*Math.min(timingLoad,intakeLoad);
@@ -318,7 +330,7 @@ function nutritionTimelineVisual(d,l,day,activeDay,m,now=Date.now()){
  const times=new Set([start,through]);
  for(let t=start+60000;t<through;t+=60000)times.add(t);
  for(const x of logged)if(x.time>=start&&x.time<=through)times.add(x.time);
- const dueCache=new Map(),points=[],transitions=[];
+ const dueCache=new Map(),points=[],transitions=[],eventTimes=new Set(logged.map(x=>x.time));
  let lockedRed=false,redReasons=[],previousState='green',shown=0,previousTime=start,prevTarget=0;
  const position=t=>Math.max(0,Math.min(marker,100*(t-start)/(end-start)));
  for(const t of [...times].sort((a,b)=>a-b)){
@@ -335,6 +347,7 @@ function nutritionTimelineVisual(d,l,day,activeDay,m,now=Date.now()){
    const state=lockedRed?'red':s.state;
    if(state!==previousState){transitions.push({time:t,state,reasons:lockedRed?redReasons:s.reasons.slice()});previousState=state;}
    // Red locks the target immediately, but the visual color approaches it smoothly.
+   if(!lockedRed&&eventTimes.has(t)&&s.severity<prevTarget&&shown>s.severity)shown=s.severity+(shown-s.severity)*.4;
    prevTarget=lockedRed?1:s.severity;
    previousTime=t;
    // Preserve event timing and use continuous colors, rather than abrupt
@@ -1083,16 +1096,26 @@ async function importScaleCsv(){const input=$('scaleImport'), status=$('scaleImp
 
 function waterPaceState(water,goal,dayPosition){
  const fraction=Math.max(0,Math.min(1,dayPosition/100));
- if(!(goal>0))return {progress:0,state:'neutral'};
+ if(!(goal>0))return {progress:0,state:'neutral',severity:0};
  const progress=Math.max(0,Math.min(1,water/goal)),ratio=progress/Math.max(.001,fraction);
- const state=progress>=1?'green':fraction>=1||(fraction>=.75&&ratio<.60)?'red':fraction>=.15&&ratio<.85?'yellow':'green';
- return {progress,state};
+ if(progress>=1||fraction<.15||ratio>=.85&&fraction<1)return {progress,state:'green',severity:0};
+ const red=fraction>=.75&&ratio<.60;
+ const state=red?'red':'yellow';
+ const severity=red?.48+.52*Math.max(0,Math.min(1,(.60-ratio)/.60)):Math.max(.06,Math.min(.46,.46*(.85-ratio)/.85+.12));
+ return {progress,state,severity};
+}
+function waterMeterBackground(m){
+ const p=Math.max(0,Math.min(100,m.progress*100)),gray='#87969a',green='#70bd79';
+ if(m.state==='neutral')return gray;
+ const color=nutritionSeverityColor(m.severity);
+ if(!p)return m.state==='green'?gray:'linear-gradient(to right,'+color+' 5%,'+gray+' 5%)';
+ return 'linear-gradient(to right,'+green+' 0%,'+color+' '+p+'%,'+gray+' '+p+'%,'+gray+' 100%)';
 }
 function renderWaterMeter(d,day=today(),now=Date.now()){
  const water=(d.water||[]).reduce((n,e)=>n+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0),goal=Number.isFinite(routine.waterGoal)&&routine.waterGoal>=0?routine.waterGoal:64,bar=$('waterBar');
  const m=waterPaceState(water,goal,nutritionDayPosition(day,now,day));
  $('waterTotal').textContent=num(water)+' oz';
- bar.style.background=adherenceMeterBackground(m.progress,m.state);
+ bar.style.background=waterMeterBackground(m);
  bar.setAttribute('aria-valuemax',String(goal>0?goal:Math.max(1,water)));
  bar.setAttribute('aria-valuenow',String(goal>0?Math.min(water,goal):water));
  bar.setAttribute('aria-valuetext',num(water)+' ounces'+(goal>0?' of '+num(goal)+' ounce goal; '+(m.progress>=1?'goal reached':m.state==='red'?'significantly behind pace':m.state==='yellow'?'behind pace':'on pace'):'; goal disabled'));
@@ -1100,48 +1123,52 @@ function renderWaterMeter(d,day=today(),now=Date.now()){
 function renderDailyTracking(d){renderComposition();renderWaterMeter(d)}
 function addWater(oz){if(!Number.isFinite(oz)||oz<1||oz>200)return;foodDay(today()).water.push({oz,time:Date.now(),zone:phoneZone()});routineSave();renderRoutine()}
 for(const oz of [8,12,20,40])$('water'+oz).onclick=()=>addWater(oz);
-function changeWaterEntry(list,item,amount){
- const i=list.indexOf(item);if(i<0)return false;
- if(amount===null){list.splice(i,1);return true}
- if(!Number.isFinite(amount)||amount<0.1||amount>200)return false;
- list[i]={...item,oz:amount};return true;
-}
-function openWaterHistory(){
- const existing=$('waterHistoryDialog');if(existing?.open)return;
- const dlg=document.createElement('dialog');dlg.id='waterHistoryDialog';dlg.setAttribute('aria-labelledby','waterHistoryTitle');
- dlg.innerHTML='<div class="row" style="justify-content:space-between;align-items:center"><h2 id="waterHistoryTitle" style="margin:0">Water History</h2><button type="button" data-close aria-label="Close water history">Close</button></div><label style="display:block;margin-top:14px">Date<input type="date" data-date style="width:100%"></label><p data-total style="font-weight:650"></p><div data-entries></div><p data-status class="muted" role="status" aria-live="polite"></p>';
- document.body.append(dlg);const date=dlg.querySelector('[data-date]'),entries=dlg.querySelector('[data-entries]'),status=dlg.querySelector('[data-status]');
- date.max=today();date.value=today();
- function draw(){
-  const day=date.value||today(),list=foodDay(day).water;
-  dlg.querySelector('[data-total]').textContent=num(list.reduce((sum,e)=>sum+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0))+' oz logged';
-  entries.replaceChildren();
-  if(!list.length){entries.textContent='No water logged for this date.';return}
-  for(const item of [...list].sort((a,b)=>b.time-a.time)){
-   const row=document.createElement('div');row.style.cssText='padding:10px 0;border-top:1px solid var(--line)';
-   const top=document.createElement('div');top.className='row';top.style.justifyContent='space-between';
-   const amount=document.createElement('strong');amount.textContent=num(item.oz)+' oz';
-   const time=document.createElement('small');try{time.textContent=originalLabel(item)}catch{time.textContent=new Date(item.time).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}
-   top.append(amount,time);
-   const controls=document.createElement('div');controls.className='row wrap';controls.style.marginTop='8px';
-   const edit=document.createElement('button');edit.type='button';edit.textContent='Edit';edit.className='smallButton';
-   const del=document.createElement('button');del.type='button';del.textContent='Delete';del.className='smallButton';
-   const form=document.createElement('form');form.hidden=true;form.style.marginTop='8px';
-   form.innerHTML='<label>Amount (oz)<input name="amount" type="number" min="0.1" max="200" step="0.1" inputmode="decimal" required style="width:100%"></label><div class="row wrap"><button class="primary" type="submit">Save</button><button type="button" data-cancel>Cancel</button></div>';
-   const input=form.elements.namedItem('amount');
-   edit.onclick=()=>{input.value=item.oz;form.hidden=false;controls.hidden=true;input.focus()};
-   form.querySelector('[data-cancel]').onclick=()=>{form.hidden=true;controls.hidden=false};
-   function commit(value,msg){const current=foodDay(day).water;if(!changeWaterEntry(current,item,value)){status.textContent='Entry changed or amount is invalid. Please reopen the entry.';draw();return}routineSave();renderRoutine();draw();status.textContent=msg}
-   form.onsubmit=e=>{e.preventDefault();if(form.reportValidity())commit(input.valueAsNumber,'Water entry updated.')};
-   del.onclick=()=>{if(confirm('Delete this '+num(item.oz)+' oz water entry?'))commit(null,'Water entry deleted.')};
-   controls.append(edit,del);row.append(top,controls,form);entries.append(row);
-  }
+
+var waterHistoryDate=null;
+function renderWaterHistory(){
+ const panel=$('waterHistoryDetails');if(!panel||panel.hidden)return;
+ const day=waterHistoryDate||today(),list=foodDay(day).water;
+ const date=$('waterHistoryDate');date.max=today();date.value=day;
+ $('waterHistoryTotal').textContent=num(list.reduce((sum,e)=>sum+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0))+' oz logged';
+ const entries=$('waterList');entries.replaceChildren();
+ for(const item of [...list].sort((a,b)=>a.time-b.time)){
+  const row=document.createElement('div');row.className='fuelRow';
+  const a=document.createElement('span'),time=document.createElement('small');a.textContent='✓ '+num(item.oz)+' oz';time.textContent=originalLabel(item);
+  row.append(a,time);row.tabIndex=0;row.setAttribute('role','button');row.style.cursor='pointer';
+  row.onclick=()=>editWaterEntry(item,day);row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();row.click()}};
+  entries.append(row);
  }
- date.onchange=()=>{if(!date.value||date.value>today())date.value=today();status.textContent='';draw()};
- dlg.querySelector('[data-close]').onclick=()=>dlg.close();dlg.onclose=()=>dlg.remove();
- draw();dlg.showModal();
+ if(!list.length)entries.textContent='No water logged for this date.';
 }
-$('waterHistoryOpen').onclick=openWaterHistory;
+function editWaterEntry(item,day){
+ const dlg=document.createElement('dialog'),z=item?entryZone(item):phoneZone(),p=zoneParts(item?.time??Date.now(),z);
+ dlg.innerHTML='<form><h2>'+(item?'Edit logged water':'Add missed water')+'</h2><label>Amount (oz)<input name="amount" type="number" min="0.1" max="200" step="0.1" inputmode="decimal" required style="width:100%"></label><label>Date<input name="date" type="date" required></label><label>Time<input name="time" type="time" required></label><label>Time zone<input name="zone" list="waterEntryZones" required style="width:100%"><datalist id="waterEntryZones"></datalist></label><p data-error class="notice"></p><div class="row wrap"><button class="primary" type="submit">Save</button><button type="button" data-delete>Delete</button><button type="button" data-close>Cancel</button></div></form>';
+ document.body.append(dlg);
+ const form=dlg.querySelector('form'),q=n=>form.elements.namedItem(n),amount=q('amount'),date=q('date'),time=q('time'),zone=q('zone');
+ amount.value=item?.oz??'';date.value=item?(item.localDate||p.date):day;date.max=today();time.value=String(p.h).padStart(2,'0')+':'+String(p.m).padStart(2,'0');zone.value=z;
+ for(const tz of [...new Set([z,phoneZone(),...(Intl.supportedValuesOf?Intl.supportedValuesOf('timeZone'):['America/New_York','America/Chicago','America/Denver','America/Los_Angeles','UTC'])])]){const o=document.createElement('option');o.value=tz;dlg.querySelector('datalist').append(o)}
+ dlg.querySelector('[data-delete]').hidden=!item;
+ function done(destination){waterHistoryDate=destination===today()?null:destination;routineSave();dlg.close();renderRoutine();renderWaterHistory()}
+ form.onsubmit=e=>{e.preventDefault();try{
+  if(!form.reportValidity())return;
+  const oz=amount.valueAsNumber;if(!Number.isFinite(oz)||oz<.1||oz>200)throw Error('Enter a valid amount.');
+  const [h,m]=time.value.split(':').map(Number),tz=zone.value.trim(),unchanged=item&&date.value===(item.localDate||p.date)&&h===p.h&&m===p.m&&tz===z;
+  const t=unchanged?item.time:zoneStamp(date.value,h,m,tz);if(t>Date.now()+60000)throw Error('Choose a time that has already occurred.');
+  const destination=item&&date.value===(item.localDate||p.date)?day:date.value;
+  const list=foodDay(day).water,idx=item?list.indexOf(item):-1;
+  if(item&&idx<0)throw Error('Entry changed. Reopen the water history.');
+  const entry={...(item||{}),oz,time:t,zone:tz,localDate:date.value};
+  if(item)list.splice(idx,1);
+  foodDay(destination).water.push(entry);
+  done(destination);
+ }catch(err){dlg.querySelector('[data-error]').textContent=err.message}};
+ dlg.querySelector('[data-delete]').onclick=()=>{const list=foodDay(day).water,i=list.indexOf(item);if(i>=0&&confirm('Delete this '+num(item.oz)+' oz water entry?')){list.splice(i,1);done(day)}};
+ dlg.querySelector('[data-close]').onclick=()=>dlg.close();dlg.onclose=()=>dlg.remove();dlg.showModal();
+}
+$('waterHistoryDate').onchange=()=>{waterHistoryDate=$('waterHistoryDate').value||null;renderWaterHistory()};
+$('waterHistoryToday').onclick=()=>{waterHistoryDate=null;renderWaterHistory()};
+$('addPastWater').onclick=()=>editWaterEntry(null,waterHistoryDate||today());
+$('waterHistoryOpen').onclick=()=>{const panel=$('waterHistoryDetails'),open=panel.hidden;panel.hidden=!open;$('waterHistoryOpen').setAttribute('aria-expanded',String(open));if(open)renderWaterHistory()};
 
 // Suggestions stay on this device until a shared review backend is configured.
 const suggestionKey='fuel-forward-suggestions-v1';
@@ -1659,13 +1686,14 @@ function setupDashboardNavigation(nav,loc,events,native){
  const dialogs=()=>[...document.querySelectorAll('dialog[open]')];
  const openDetails=()=>[...document.querySelectorAll('main details[open]')].filter(d=>!d.closest('dialog')&&!d.closest('[hidden]'));
  const expanded=id=>$(id)?.getAttribute('aria-expanded')==='true';
- function hasLayer(){return dialogs().length>0||workoutExpanded||calendarExpanded||!!timer||!!(selectedMetric&&selectedMetric!=='weightLb')||expanded('fuelExpand')||expanded('coachExpand')||expanded('metricsExpand')||openDetails().length>0}
+ function hasLayer(){return dialogs().length>0||workoutExpanded||calendarExpanded||!!timer||!!(selectedMetric&&selectedMetric!=='weightLb')||expanded('fuelExpand')||expanded('waterHistoryOpen')||expanded('coachExpand')||expanded('metricsExpand')||openDetails().length>0}
  function collapse(){
   if(!hasLayer())return false;
   // Close without submitting forms; existing dialog close listeners still run.
   for(const d of dialogs().reverse())d.close();
   for(const d of openDetails())d.open=false;
   if(expanded('fuelExpand'))$('fuelExpand').click();
+  if(expanded('waterHistoryOpen'))$('waterHistoryOpen').click();
   if(expanded('coachExpand'))$('coachExpand').click();
   if(expanded('metricsExpand'))$('metricsExpand').click();
   if(selectedMetric&&selectedMetric!=='weightLb'){selectedMetric='weightLb';updateMetricSelection();renderMetricPanel()}

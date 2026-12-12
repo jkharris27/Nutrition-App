@@ -1977,3 +1977,26 @@ function mergeRecords(base,local,remote){
  controls();setInterval(()=>config?sync():discover(),15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(config)sync();else discover()}});
 
 })();
+
+// Experimental RENPHO coverage check; no routine or vault writes.
+// Enable only after the privately authenticated HTTPS service is deployed and verified.
+(function(){
+ const panel=$('renphoSettings');if(!panel)return;
+ const endpoint=null;
+ const status=$('renphoStatus'),controls=$('renphoPreviewControls'),code=$('renphoAccessCode'),button=$('renphoPreview');
+ if(!endpoint)return;
+ controls.hidden=false;status.textContent='Ready for a private connection check.';
+ button.onclick=async()=>{
+  const token=code.value.trim();code.value='';if(!token){status.textContent='Enter your private connection code.';return;}
+  button.disabled=true;status.textContent='Checking RENPHO connection…';
+  try{
+   const res=await fetch(endpoint,{method:'POST',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body:'{}',cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(120000)});
+   if(!res.ok)throw Error('Connection unavailable');
+   const data=await res.json();const allowed=new Set(compositionFields().map(x=>x[0]));
+   if(!Array.isArray(data.metrics)||!Number.isInteger(data.days)||data.days<0||data.days>31)throw Error('Invalid preview');
+   const found=data.metrics.filter(k=>allowed.has(k));
+   const labels=Object.fromEntries(compositionFields().map(x=>[x[0],x[1]]));
+   status.textContent='Connected for preview: '+data.days+' days; '+(found.map(k=>labels[k]).join(', ')||'no supported measurements')+'. No records changed.';
+  }catch(e){status.textContent='Connection check failed. No records changed.';}finally{button.disabled=false;}
+ };
+})();

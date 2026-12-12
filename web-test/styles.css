@@ -1,0 +1,247 @@
+
+:root{color-scheme:dark;--bg:#10191c;--card:#1b282c;--line:#35464a;--accent:#a8e4a8;--muted:#b3c1c3}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f1f6f4;font:16px system-ui,sans-serif}main{max-width:680px;margin:auto;padding:22px 16px 44px}h1{font-size:32px;letter-spacing:-1px;margin:4px 0}h2{font-size:22px;margin:6px 0 10px}p{line-height:1.5;margin:6px 0 12px}.muted,small{color:var(--muted)}.card{background:var(--card);border:1px solid var(--line);border-radius:17px;padding:16px;margin:15px 0}.row{display:flex;align-items:center;gap:10px;justify-content:space-between}.wrap{flex-wrap:wrap}button,input,select{font:inherit;color:inherit;background:#26363a;border:1px solid #4b6064;border-radius:10px;padding:10px;min-height:44px}button{cursor:pointer}button.primary{background:var(--accent);color:#152b1c;border-color:transparent;font-weight:750}button:disabled{opacity:.4}label{display:block;font-size:14px;color:var(--muted)}input[type=checkbox]{min-height:0;width:24px;height:24px;accent-color:var(--accent);flex:none}input[type=date],input[type=time]{width:100%;margin-top:5px}progress{width:100%;height:12px;accent-color:var(--accent)}.exercise{display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}.exercise:last-child{border:0}.exercise strong{display:block;font-size:17px}.exercise .target{font-size:14px;color:var(--muted)}.exercise button{margin-left:auto}.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}.day{min-height:48px;padding:4px 0;font-size:15px}.day small{display:block;font-size:10px}.day.done{background:#345d43}.day.rest{background:#e87f78;color:#241111;border-color:#e87f78}.day.extended{background:#efc453;color:#29200c;border-color:#efc453}.day.rest small,.day.extended small{color:inherit}.day.active{outline:none;box-shadow:none}.day.today{outline:none;box-shadow:none}.timer{text-align:center}.clock{font-size:48px;font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:-2px}.wide{width:100%}.form{display:grid;grid-template-columns:1fr 1fr;gap:10px}.form>*{min-width:0}details summary{cursor:pointer;font-weight:650}button:focus-visible,input:focus-visible{outline:2px solid var(--accent)}.notice{color:#f0d6a4}footer{font-size:12px;color:var(--muted)}
+.fuelHero{text-align:center;padding:12px 0 16px}.fuelButton{min-height:60px;font-size:20px}.fuelList{display:grid;gap:0;margin-top:12px}.fuelRow{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid var(--line);align-items:center}.fuelRow.current{color:var(--accent);font-weight:700}.stepNumber{font-size:clamp(16px,4.5vw,23px);font-weight:700;letter-spacing:normal;font-variant-numeric:tabular-nums}.sr{font-size:13px}.manualSteps{width:100%;margin:5px 0}.smallButton{font-size:13px;padding:7px 10px}.fuelList small{white-space:nowrap}
+dialog{background:var(--card);color:#f1f6f4;border:1px solid var(--line);border-radius:18px;padding:20px;width:min(90vw,420px);max-height:85vh;overflow:auto}dialog::backdrop{background:#0009}.snackOptions{display:grid;gap:8px;margin:14px 0}.snackOptions button{text-align:left}.snackActions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.snackActions input{grid-column:1/-1;width:100%}.snackButton{margin-top:10px;min-height:48px} .snackRow{color:var(--muted)}
+section[id]{scroll-margin-top:110px}main{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+.header-actions{display:flex;gap:5px;align-items:center}.header-actions .iconbtn,.header-actions .shareicon{width:35px;height:35px;min-height:35px;border:1px solid var(--line);border-radius:10px;background:#26363a;color:inherit;padding:0;display:grid;place-items:center;flex:0 0 auto}.header-actions .iconbtn svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.header-actions .shareicon{background:white;padding:4px}.header-actions .shareicon img{display:block;width:27px;height:27px}.sharedialog{text-align:center;width:min(90vw,380px)}.shareqr{display:block;width:min(72vw,270px);max-width:100%;height:auto;margin:0 auto;background:white;border-radius:12px;padding:8px}.sharelink{font-size:12px;overflow-wrap:anywhere}.sharebuttons{display:grid;grid-template-columns:1fr 1fr;gap:9px}.sharebuttons button{font-weight:700}
+.workout-subsection{border-top:1px solid var(--line);margin-top:16px;padding-top:16px}.workout-subsection[hidden],.calendar-today[hidden]{display:none!important}.calendar-today{white-space:nowrap;flex:none;font-size:14px;padding:8px 12px;min-height:44px}#workoutDay #status{margin:6px 0 12px}#workoutDay{scroll-margin-top:100px}
+#workoutDay{border-top:0;margin-top:6px;padding-top:0}.workout-calendar{margin-top:28px;padding-top:20px}.workout-summary{border-top:0;margin-top:8px;padding-top:0}.workout-summary #progressText{font-size:14px}.workout-summary #pct{flex:none}#status[hidden]{display:none!important}
+.tracking-edit{margin-top:10px}.tracking-edit summary{font-size:13px;color:var(--muted)}#weightTotal,#waterTotal{font-variant-numeric:tabular-nums}#waterAdd{min-height:48px}#healthRefresh[hidden]{display:none}
+.waterButtons{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}.waterButtons button{min-width:0;min-height:44px;padding:5px 2px;font-size:14px;font-weight:650;white-space:nowrap}#dailyHealthStatus{font-size:13px;margin:6px 0 14px}
+
+.compositionGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0}.compositionMetric{text-align:center;background:#26363a;border:1px solid #4b6064;border-radius:10px;min-height:76px;padding:8px 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0}.compositionMetric strong{font-size:clamp(16px,4.5vw,23px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.compositionMetric small{font-size:11px;overflow-wrap:anywhere}[data-level=green]{color:#85dd91}[data-level=yellow]{color:#f3cf59}[data-level=red]{color:#ff8585}[data-level=neutral]{color:var(--muted)}
+
+/* Calendar-first workout navigation; today remains outlined even when collapsed. */
+.workout-calendar{border-top:0;margin-top:8px;padding-top:0}
+#workoutDay{border-top:1px solid var(--line);margin-top:16px;padding-top:16px}
+.day.active{outline:none;box-shadow:none}
+.day.today{outline:none;box-shadow:none}
+.day.rest{background:#9a7355;border-color:#9a7355;color:#fff}
+.compositionMetric[hidden]{display:none!important}
+
+/* Inline metric details: keep the existing three-column grid and open one panel after its selected row. */
+.compositionMetric[role=button]{cursor:pointer;outline-offset:-2px;touch-action:manipulation}.compositionMetric[role=button]:active{background:#304447}
+.compositionMetric.metric-selected{background:#26383a;border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.compositionMetric[role=button]:focus-visible{outline:2px solid var(--accent)}
+.metric-trend-panel{grid-column:1/-1;position:relative;background:#202f32;border:1px solid var(--line);border-radius:12px;margin:8px 0 10px;padding:12px 10px;min-width:0}
+.metric-trend-panel:before{content:'';position:absolute;left:var(--metric-pointer,50%);top:-6px;width:10px;height:10px;background:#202f32;border-top:1px solid var(--line);border-left:1px solid var(--line);transform:translateX(-50%) rotate(45deg)}
+.metric-panel-title{font-size:13px;gap:5px}
+.metric-panel-close{min-height:28px;width:30px;padding:1px;font-size:19px;background:transparent;border:0}
+.metric-chart{margin:4px 0 9px}
+.metric-chart svg{display:block;width:100%;height:auto}
+.metric-chart small,.metric-empty{display:block;text-align:center;font-size:12px;margin:7px 0}
+.metric-range-title{font-size:12px;margin-top:8px}
+.metric-range{position:relative;margin:32px 9px 10px;height:7px;border-radius:4px;background:#87969a}
+.metric-range-segment{position:absolute;top:0;height:100%}
+.metric-range-segment:first-child{border-radius:4px 0 0 4px}
+.metric-range-tick{position:absolute;bottom:13px;transform:translateX(-50%);font-size:9px;white-space:nowrap;color:var(--muted)}
+.metric-range-marker{position:absolute;top:50%;width:15px;height:15px;border:3px solid var(--accent);background:var(--card);border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 1px #202f32}
+
+/* A single perimeter marks today and progressively displays bonus completion. */
+.exercise-checks{display:flex;align-items:center;gap:5px;flex:none}
+.exercise-checks input{margin:0;width:23px;height:23px;min-height:0;accent-color:var(--accent)}
+.exercise-checks input:nth-child(2){accent-color:#94ff91}
+.day{position:relative}
+.day-bonus-ring{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.day.done.double-done{background:#427a4b}
+.day.today{outline:none;box-shadow:none}
+
+/* Five compact, equal rectangular logging and scanning buttons. */
+.fuelHero .fuel-actions{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-top:4px;max-width:352px;margin-inline:auto}
+.fuelHero .fuel-actions .fuelButton{display:grid;place-items:center;min-width:0;min-height:44px;height:44px;aspect-ratio:auto;padding:3px 1px;font-size:clamp(10px,2.65vw,13px);line-height:1.15;font-weight:650;white-space:normal;overflow-wrap:anywhere;text-align:center}
+
+
+/* Keep the two-line meal label together and the workout calendar immediately below fueling. */
+.fuel-actions .meal-label{display:block;white-space:nowrap;text-align:center;line-height:1.15}
+.fuelHero{padding-top:8px;padding-bottom:6px}
+
+
+#fueling{margin-bottom:10px}
+#workout{margin-top:10px}
+#workout .workout-calendar{margin-top:0;padding-top:0;border-top:0}
+#workout .workout-calendar h2{margin:0 0 10px}
+
+/* Current challenge week by default; expand to see the complete adaptive schedule. */
+.calendar-heading{gap:6px;margin-bottom:8px}
+#workout .calendar-heading h2{margin:0;font-size:clamp(17px,5vw,22px)}
+.calendar-expand{flex:none;min-height:44px;padding:5px 8px;font-size:12px;white-space:nowrap}
+.calendar-expand[hidden]{display:none!important}
+
+/* A successful Health Connect sync leaves no status line or reserved space on the dashboard. */
+#dailyHealthStatus[hidden]{display:none!important}
+
+/* Compact next-fueling row; notifications remain active without reminder text. */
+.fuel-next{gap:8px;align-items:center;margin:0 0 8px;text-align:left;min-height:28px}
+.fuel-next-info{display:flex;flex:1;min-width:0;flex-wrap:wrap;align-items:baseline;gap:2px 6px;font-size:14px;line-height:1.25}
+.fuel-next-info #fuelLabel{color:var(--muted)}
+.fuel-next-info #fuelTarget{font-size:inherit;white-space:nowrap}
+.fuel-next-info #fuelTarget:empty{display:none}
+.fuel-countdown{flex:none;white-space:nowrap;font-size:clamp(16px,4.5vw,23px);font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums;text-align:right}
+
+/* Shared dashboard hierarchy and activity tracking grouped with exercise. */
+#fueling .dashboard-heading h2,#workout .dashboard-heading h2,#steps .dashboard-heading h2,.dashboard-subheading{font-size:22px;line-height:1.2;margin:0;font-weight:700}
+#fueling .dashboard-heading,#steps .dashboard-heading{margin-bottom:10px}
+#workout .dashboard-heading{margin-bottom:8px}
+.exercise-steps{margin-top:12px;padding-top:12px}
+.body-metrics-content{margin:0;padding:0}
+
+/* Heading-level expansion and a common time-of-day meter. */
+.section-expand{display:inline-flex;align-items:center;gap:8px;background:transparent;border:0;border-radius:4px;padding:0;min-height:0;font:inherit;line-height:inherit;text-align:left;color:inherit}
+.section-caret{display:inline-block;width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg);color:var(--muted);flex:none;margin-right:3px}
+.section-expand[aria-expanded=true] .section-caret{transform:translateY(2px) rotate(225deg)}
+#nutritionExtra[hidden],#bodyMetricsExtra[hidden]{display:none!important}
+#dailyNutritionMeter{margin:6px 0 12px}
+.day-meter-track{position:relative;height:15px;border-radius:9px;background:#87969a;overflow:visible;margin:10px 4px 6px}
+.day-meter-marker{position:absolute;left:0%;top:-4px;width:8px;height:23px;border:2px solid #f7faf8;background:#172225;border-radius:4px;box-shadow:0 0 0 1px #172225;transform:translateX(-50%);transition:left .2s;z-index:1}
+
+/* Compact primary metrics; secondary metrics retain their existing three columns. */
+#compositionGrid{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+#compositionGrid .compositionMetric{min-height:64px;padding:6px 2px;gap:3px}
+#compositionGrid .compositionMetric strong{font-size:clamp(12px,3.6vw,18px);line-height:1.15}
+#compositionGrid .compositionMetric small{font-size:10px;line-height:1.15}
+/* Keep the existing branding and action icons visible while the dashboard scrolls. */
+main{padding-top:0}
+main>header{position:sticky;top:0;z-index:20;background:var(--bg);margin:0 -16px;padding:8px 16px 6px;border-bottom:1px solid var(--line)}
+main>header>p.muted{margin:0 0 2px;font-size:12px;line-height:1.25}
+main>header h1{margin:2px 0}
+
+/* The page naturally scrolls only when content exceeds the viewport. */
+html,body{overscroll-behavior-y:none}
+main{padding-bottom:env(safe-area-inset-bottom,0px)}
+main>#steps.card{margin-bottom:8px}
+#calendarExpand:disabled{opacity:1;cursor:default}
+#calendarExpand:disabled .section-caret{display:none}
+.reminder-options{display:grid;gap:10px;margin:12px 0}
+.reminder-options label.row{font-size:16px;color:inherit;min-height:36px}
+#fuelVolume{width:100%;min-height:32px;padding:0;accent-color:var(--accent)}
+#fuelVolumeRow[hidden],#fuelExact[hidden]{display:none!important}
+#fuelAlarmDialog{border-color:var(--accent)}
+
+.suggestion-form{display:grid;gap:10px;margin-top:10px}
+.suggestion-form input,.suggestion-form textarea{display:block;width:100%;margin-top:4px}
+.suggestion-form textarea{font:inherit;color:inherit;background:#26363a;border:1px solid #4b6064;border-radius:10px;padding:10px;resize:vertical;min-height:88px}
+#suggestionStatus[hidden]{display:none!important}
+
+.suggestion-queue{margin-top:12px}
+.suggestion-item{border:1px solid var(--line);border-radius:10px;background:#26363a;padding:10px;margin:8px 0}
+.suggestion-body{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 8px}
+#suggestionCopy[hidden],#suggestionReviewed[hidden]{display:none!important}
+#suggestionCopyText{width:100%;font:inherit;color:inherit;background:#26363a;border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:8px}
+
+.manual-health-form{display:grid;gap:10px;margin-top:12px}
+.manual-health-form input{width:100%;margin-top:4px;min-width:0}
+.manual-health-form .form{margin-top:4px}
+#manualHealthStatus[hidden],#healthConnect[hidden],#installWebHere[hidden],#installWebStatus[hidden]{display:none!important}
+.share-platform-note{font-size:13px;text-align:center}
+
+/* Respect Android system status bar and browser safe-area insets. */
+main{padding-top:0}
+main>header{padding-top:max(32px,calc(env(safe-area-inset-top,0px) + 8px))}
+.day.missed{background:#e87f78;color:#241111;border-color:#e87f78}.day.missed small{color:inherit}
+
+/* Selection must not add a second ring. Keyboard focus remains visible on the date text. */
+.day.active,.day.today,.day:focus-visible{outline:none;box-shadow:none}
+.day:focus-visible{text-decoration:underline;text-underline-offset:3px}
+
+/* Compact dashboard: keep progress meters on their heading rows. */
+#dailyNutritionMeter.inline-meter,.inline-meter{flex:0 1 55%;min-width:0;margin:0;max-width:55%}
+.inline-meter .day-meter-track{height:22px;margin:0 4px;border-radius:11px}
+.inline-meter .day-meter-marker{height:26px;top:-2px}
+#fueling .dashboard-heading{margin-bottom:2px}#fueling .fuelHero{padding-top:3px;padding-bottom:2px}
+#fueling>.workout-subsection,.exercise-steps{margin-top:9px;padding-top:9px}
+#fueling .waterButtons{margin-top:5px}
+#fueling,#workout,#steps,#coaching{margin:8px 0;padding:12px}
+#coaching h2{font-size:17px;margin:0 0 4px;line-height:1.2}
+#coaching p{position:relative;font-size:12px;line-height:1.3;margin:3px 0;padding-left:11px;color:#e4eaeb}
+#coaching p:not([hidden]):before{content:'';position:absolute;width:6px;height:6px;border-radius:50%;left:0;top:.45em;background:#a4b2b6}
+#coaching p[data-tone=green]:before{background:#85dd91}#coaching p[data-tone=yellow]:before{background:#f3cf59}#coaching p[data-tone=red]:before{background:#ff8585}
+#coaching p[hidden]{display:none}
+#nutritionExtra:not([hidden]){margin-top:8px}
+#nutritionDetails[hidden]{display:none!important}
+
+/* Dashboard meters are read-only progress displays, not slider controls. */
+.inline-meter .day-meter-track{overflow:hidden;cursor:default}
+#fueling .fuel-countdown,#fueling .fuel-next-info{font-size:14px;line-height:1.25}
+#coaching h2{font-size:22px;font-weight:700;line-height:1.2;margin:0 0 4px}
+
+/* Read-only meters: totals sit beside the heading, never on the track. */
+#fueling .dashboard-heading h2,#fueling .meter-heading h2,#workout .meter-heading h2{flex:0 0 auto;white-space:nowrap}
+.heading-total{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;color:inherit}
+#fueling .dashboard-heading .section-expand{gap:4px}
+#fueling .dashboard-heading .section-caret{margin-left:3px}
+#dailyNutritionMeter.inline-meter,.meter-heading .inline-meter{flex:1 1 40%;max-width:45%;min-width:0}
+
+/* Compact dashboard: preserve touch targets and safe areas; expanded content may scroll. */
+#fueling,#coaching,#workout,#steps{margin:6px 0;padding:9px 10px}
+main>#steps.card{margin-bottom:6px}
+.fuelHero .fuel-actions{max-width:none}
+.fuel-next{min-height:24px;margin-bottom:4px}
+#fueling>.workout-subsection,.exercise-steps{margin-top:6px;padding-top:6px}
+#workout .dashboard-heading,#steps .dashboard-heading{margin-bottom:5px}
+#workout .workout-summary{margin-top:5px}
+#compositionGrid{margin:5px 0 0}
+#compositionGrid .compositionMetric{min-height:56px;padding:4px 2px}
+#coaching p{margin:2px 0}
+#dailyHealthStatus{margin:3px 0 6px}
+@media (max-height:700px) and (orientation:portrait){
+ #fueling,#coaching,#workout,#steps{margin:4px 0;padding:7px 9px}
+ main>#steps.card{margin-bottom:4px}
+ #workout .dashboard-heading,#steps .dashboard-heading{margin-bottom:4px}
+ #workout .days .day{min-height:44px}
+ #compositionGrid .compositionMetric{min-height:50px}
+ #fueling>.workout-subsection,.exercise-steps{margin-top:4px;padding-top:4px}
+}
+
+/* Exercise progress shares the heading-level meter style. */
+#workout .calendar-heading h2{flex:0 0 auto;white-space:nowrap}
+#workout .calendar-heading .inline-meter{flex:1 1 40%;max-width:45%;min-width:0}
+#workout .workout-summary .row{line-height:1.15}
+#workout .workout-summary #progressText,#workout .workout-summary #pct{font-size:12px}
+/* Keep metric details inline and compact without dropping axes or reference boundaries. */
+.metric-trend-panel{margin:5px 0 2px;padding:4px 7px 5px}
+.metric-panel-title{line-height:1.1}
+.metric-panel-close{min-height:24px;height:24px}
+.metric-chart{margin:0 0 2px}
+.metric-chart svg{max-height:90px}
+.metric-chart small,.metric-empty{font-size:11px;margin:2px 0;line-height:1.2}
+.metric-range-title{margin-top:2px;line-height:1.15}
+.metric-range{margin:19px 9px 5px;height:7px}
+.metric-range-tick{bottom:10px}
+.metric-range-marker{width:12px;height:12px;border-width:2px}
+main:has(#metricTrendPanel) #fueling,main:has(#metricTrendPanel) #coaching,main:has(#metricTrendPanel) #workout,main:has(#metricTrendPanel) #steps{margin:4px 0;padding:7px 9px}
+main:has(#metricTrendPanel) #compositionGrid .compositionMetric{min-height:50px}
+
+/* One alignment model for all four heading totals: label, dash, count, and caret share the same vertical center. */
+#fueling .dashboard-heading h2,#workout .calendar-heading h2,#fueling .meter-heading h2,#workout .meter-heading h2{display:flex;align-items:center;gap:4px;line-height:1.2}
+#fueling .dashboard-heading .section-expand,#workout .calendar-heading .section-expand{display:inline-flex;align-items:center;gap:4px;line-height:1.2}
+.heading-total{display:inline-flex;align-items:center;gap:4px;line-height:1.2;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.heading-total>span{display:inline-flex;align-items:center;line-height:inherit}
+#fueling .dashboard-heading .section-caret,#workout .calendar-heading .section-caret{margin-left:3px;margin-right:3px}
+
+/* Three short, single-line coaching summaries and compact inline chart dashboard. */
+#coaching p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2;margin:1px 0;padding-left:10px;font-size:12px}
+#coaching p:not([hidden]):before{top:50%;transform:translateY(-50%)}
+#coaching h2{margin-bottom:3px}
+#coaching #coachEmpty{white-space:normal}
+main:has(#metricTrendPanel) .metric-trend-panel{margin:3px 0 0;padding:3px 6px 4px}
+main:has(#metricTrendPanel) .metric-chart svg{max-height:82px}
+main:has(#metricTrendPanel) .metric-range{margin-top:16px;margin-bottom:4px}
+
+/* Detailed coaching is opt-in; the collapsed dashboard keeps exactly the existing compact summaries. */
+#coachDetails[hidden]{display:none!important}
+#coachDetails{border-top:1px solid var(--line);margin-top:8px;padding-top:5px}
+#coachDetails h3{font-size:13px;line-height:1.25;margin:6px 0 2px;color:var(--fg,#f1f6f4)}
+#coaching #coachDetails p{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.4;margin:0 0 6px;padding-left:10px}
+#coaching #coachDetails p:before{top:.55em;transform:none}
+
+/* Overall daily coaching meter uses the same heading alignment as the other meters. */
+#coaching .dashboard-heading{margin-bottom:3px;align-items:center}
+#coaching .dashboard-heading h2{display:flex;align-items:center;flex:0 0 auto;white-space:nowrap;margin:0;line-height:1.2}
+#coaching .dashboard-heading .section-expand{gap:4px}
+#coaching .dashboard-heading .inline-meter{flex:1 1 40%;max-width:45%;min-width:0}
+main>#coaching.card{margin-bottom:4px}
+
+#googleHealthPanel[hidden]{display:none!important}#googleHealthPanel{border:1px solid var(--line);padding:10px;border-radius:8px;margin:8px 0}#googleHealthPanel h3{font-size:15px;margin:0 0 4px}#googleHealthPanel p{font-size:13px;line-height:1.4;margin:5px 0}
+
+/* Dedicated test identity. */
+main>header{border-bottom:2px solid #e7ae43}main>header h1{font-size:clamp(17px,5vw,27px);white-space:nowrap}.web-test-badge{display:inline-block;vertical-align:middle;background:#e7ae43;color:#302000;padding:3px 6px;border-radius:5px;font-size:10px;font-weight:800;letter-spacing:0;line-height:1.2}

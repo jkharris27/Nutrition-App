@@ -180,3 +180,11 @@ for(const prefix of ['../','../web-test/']){
  assert.equal((html.match(/Version \d+\.\d+\.\d+/g)||[]).length,1);
 }
 console.log('PASS: version displayed directly in Settings header, without a dropdown.');
+
+for(const prefix of ['../','../web-test/']){
+ const html=readFileSync(new URL(prefix+'index.html',import.meta.url),'utf8');
+ assert.match(html,/id="checkUpdate"[\s\S]*?<\/div><section id="nutritionTrackingGuide"/);
+ assert.ok(!html.includes('<summary>How nutrition tracking works</summary>'));
+ assert.match(html,/<h3 id="nutritionTrackingTitle"[^>]*>How nutrition tracking works<\/h3>/);
+}
+console.log('PASS: concise nutrition guidance always visible immediately below Check for updates.');

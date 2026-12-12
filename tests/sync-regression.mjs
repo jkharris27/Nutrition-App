@@ -129,3 +129,15 @@ for(const relative of ['../app.js','../web-test/app.js']){
  assert.ok(js.includes('metabolicCoaching(d,[1,2,3].map'));
 }
 console.log('PASS: recent chronological metabolic outlook and section-specific coaching.');
+
+for(const relative of ['../app.js','../web-test/app.js']){
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');const a=js.indexOf('function compositionDay('),b=js.indexOf('// Reference colors',a);const fn=new Function('profileHeight','profileAge','routine','estimateRestingEnergy',js.slice(a,b)+';return compositionDay')(()=>1.8,()=>53,{profile:{sex:'male'}},()=>null);
+ const t=1700000000000;const r=fn('2030-01-01',{composition:{weightLb:{value:200,time:t,source:'Health Connect'},bodyFatPct:{value:25,time:t,source:'Health Connect'},waterLb:{value:100,time:t,source:'Health Connect'}}});
+ assert.equal(r.fatMassLb.value,50);assert.equal(r.fatFreeLb.value,150);assert.ok(Math.abs(r.ffmi.value-150*.45359237/(1.8*1.8))<1e-8);assert.equal(r.waterPct.value,50);
+ const w=fn('2030-01-01',{composition:{weightLb:{value:200,time:t},waterPct:{value:55,time:t}}});assert.ok(Math.abs(w.waterLb.value-110)<1e-8);assert.equal(w.fatMassLb,undefined);
+ const unpaired=fn('2030-01-01',{composition:{weightLb:{value:200,time:t},bodyFatPct:{value:25,time:t+3600000}}});assert.equal(unpaired.fatMassLb,undefined);
+ const html=readFileSync(new URL(relative.replace('app.js','index.html'),import.meta.url),'utf8');const expanded=html.slice(html.indexOf('id="compositionExtra"'),html.indexOf('Recent body composition history'));
+ for(const id of ['fatMassLb','ffmi','waterLb','waterPct','boneLb','bmr'])assert.ok(expanded.includes('id="metric_'+id+'"'));
+ assert.ok(!expanded.includes('id="metric_height'));
+}
+console.log('PASS: derived fat mass, FFMI, water mass, paired measurements and expanded metric placement.');

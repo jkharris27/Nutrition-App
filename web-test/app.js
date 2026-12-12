@@ -786,7 +786,7 @@ $('stepGoal').value=routine.goal;$('stepGoalSave').onclick=()=>{let v=$('stepGoa
 if($('waterGoal')&&$('waterGoalSave')){$('waterGoal').value=Number.isFinite(routine.waterGoal)?routine.waterGoal:64;$('waterGoalSave').onclick=()=>{const v=$('waterGoal').valueAsNumber;if(Number.isFinite(v)&&v>=0&&v<=200){routine.waterGoal=v;routineSave();renderRoutine()}};}
 $('fuelCalendar').onclick=()=>{let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Fuel Forward//Fueling//EN','CALSCALE:GREGORIAN'];for(let i=0;i<meals.length;i++){let m=preferred[i],t=String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');lines.push('BEGIN:VEVENT','UID:step-it-up-fuel-'+today()+'-'+i+'@local','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,''),'DTSTART:'+stamp(parse(today()),t),'DURATION:PT10M','RRULE:FREQ=DAILY','SUMMARY:'+meals[i].name,'BEGIN:VALARM','TRIGGER:-PT15M','ACTION:DISPLAY','DESCRIPTION:Upcoming '+meals[i].name,'END:VALARM','END:VEVENT')}lines.push('END:VCALENDAR');download('step-it-up-fueling-reminders.ics','text/calendar',lines.join('\r\n')+'\r\n')};
 
-function compositionFields(){return [["weightLb","Weight","lb"],["bmi","BMI",""],["bodyFatPct","Body Fat","%"],["fatFreeLb","Fat-free Body Weight","lb"],["subFat","Subcutaneous Fat","%"],["visceral","Visceral Fat",""],["waterPct","Body Water","%"],["skeletal","Skeletal Muscle","%"],["muscleLb","Muscle Mass","lb"],["boneLb","Bone Mass","lb"],["protein","Protein","%"],["bmr","BMR"," kcal/day"],["metAge","Metabolic Age",""]]}
+function compositionFields(){return [["weightLb","Weight","lb"],["bmi","BMI",""],["bodyFatPct","Body Fat","%"],["fatFreeLb","Fat-free Body Weight","lb"],["fatMassLb","Fat Mass","lb"],["ffmi","Fat-free Mass Index"," kg/m²"],["waterLb","Body Water Mass","lb"],["subFat","Subcutaneous Fat","%"],["visceral","Visceral Fat",""],["waterPct","Body Water","%"],["skeletal","Skeletal Muscle","%"],["muscleLb","Muscle Mass","lb"],["boneLb","Bone Mass","lb"],["protein","Protein","%"],["bmr","BMR"," kcal/day"],["metAge","Metabolic Age",""]]}
 function compositionPut(date,key,value,time,source,color){if(!Number.isFinite(value)||value<0||!Number.isFinite(time))return;let d=foodDay(date);d.composition=d.composition||{};let old=d.composition[key];if(!old||time>old.time||(time===old.time&&source!=='Health Connect'))d.composition[key]={value,time,source,...(color?{color}:{})}}
 // Optional local personal profile. Never infer sex or date of birth from measurements.
 // A partial ISO date preserves the user's actual precision instead of inventing a birthday.
@@ -831,7 +831,11 @@ function compositionDay(date,d){
  if(w&&height>0&&!out.bmi)set('bmi',w.value*0.45359237/(height*height),w.time,'Calculated');
  if(w&&height&&!out.bmr){const age=profileAge(routine.profile?.birthDate,date),ree=estimateRestingEnergy(w.value,height,age,routine.profile?.sex);if(ree!==null)set('bmr',ree,w.time,'Estimated resting energy (Mifflin–St Jeor)');}
  if(paired(w,fat)&&!out.fatFreeLb)set('fatFreeLb',w.value*(1-fat.value/100),Math.max(w.time,fat.time),'Calculated');
- if(paired(w,water)&&w.value>0&&!out.waterPct&&water.value<=w.value)set('waterPct',100*water.value/w.value,Math.max(w.time,water.time),'Calculated');
+ if(paired(w,water)&&w.value>0&&!out.waterPct&&water.value>=0&&water.value<=w.value)set('waterPct',100*water.value/w.value,Math.max(w.time,water.time),'Calculated');
+ if(paired(w,fat)&&w.value>0&&fat.value>=0&&fat.value<=100&&!out.fatMassLb)set('fatMassLb',w.value*fat.value/100,Math.max(w.time,fat.time),'Calculated');
+ const lean=out.fatFreeLb,pct=out.waterPct;
+ if(lean&&lean.value>0&&Number.isFinite(height)&&height>=0.508&&height<=2.54&&!out.ffmi)set('ffmi',lean.value*0.45359237/(height*height),lean.time,'Calculated');
+ if(paired(w,pct)&&w.value>0&&pct.value>=0&&pct.value<=100&&!out.waterLb)set('waterLb',w.value*pct.value/100,Math.max(w.time,pct.time),'Calculated');
  return out;
 }
 // Reference colors are screening / scale-app comparisons, not diagnoses.
@@ -883,6 +887,7 @@ function compositionClassification(key,m,date=today(),context={}){
   const bmi=key==='bmi'?v:h>0?v*0.45359237/(h*h):pairedBmi;
   if(Number.isFinite(bmi)&&bmi>0)return {level:bmi>=30?'red':bmi>=25||bmi<18.5?'yellow':'green',basis:'Adult BMI screening'+ageNote};
  }
+ if(key==='ffmi'&&['female','male'].includes(routine.profile?.sex)&&v>0){const low=routine.profile.sex==='female'?15:17;return {level:v+1e-9<low?'red':v+1e-9<low+1?'yellow':'green',basis:'Low-mass screening'+ageNote};}
  if(key==='fatFreeLb'){
   const ff=fatFreeMassReference(v,profileHeight(date),routine.profile?.sex);
   if(ff)return {level:ff.level,basis:'FFMI '+ff.index.toFixed(1)+' kg/m² · low-mass screening'+ageNote};
@@ -919,6 +924,7 @@ function metricBoundaries(key,m,date,context){
   const factor=h>0?h*h/0.45359237:paired?m.value/b.value:null;
   if(factor)return {cuts:[18.5,25,30].map(x=>x*factor),basis:'Height-adjusted BMI screening'};
  }
+ if(key==='ffmi'&&['male','female'].includes(sex)){const low=sex==='female'?15:17;return {cuts:[low,low+1],basis:'Low-mass screening'};}
  if(key==='fatFreeLb'&&h>0&&['male','female'].includes(sex)){const low=sex==='female'?15:17;return {cuts:[low,low+1].map(x=>x*h*h/0.45359237),basis:'Height-adjusted low-mass screening'}}
  if(key==='bodyFatPct')return {cuts:sex==='male'?[6,25]:sex==='female'?[14,32]:[6,14,25,32],basis:'Adult body-fat reference'};
  if(!confirmed&&!(sex==='male'&&scale))return null;

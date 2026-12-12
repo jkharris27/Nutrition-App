@@ -787,7 +787,32 @@ if($('waterGoal')&&$('waterGoalSave')){$('waterGoal').value=Number.isFinite(rout
 $('fuelCalendar').onclick=()=>{let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Fuel Forward//Fueling//EN','CALSCALE:GREGORIAN'];for(let i=0;i<meals.length;i++){let m=preferred[i],t=String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');lines.push('BEGIN:VEVENT','UID:step-it-up-fuel-'+today()+'-'+i+'@local','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,''),'DTSTART:'+stamp(parse(today()),t),'DURATION:PT10M','RRULE:FREQ=DAILY','SUMMARY:'+meals[i].name,'BEGIN:VALARM','TRIGGER:-PT15M','ACTION:DISPLAY','DESCRIPTION:Upcoming '+meals[i].name,'END:VALARM','END:VEVENT')}lines.push('END:VCALENDAR');download('step-it-up-fueling-reminders.ics','text/calendar',lines.join('\r\n')+'\r\n')};
 
 function compositionFields(){return [["weightLb","Weight","lb"],["bmi","BMI",""],["bodyFatPct","Body Fat","%"],["fatFreeLb","Fat-free Body Weight","lb"],["fatMassLb","Fat Mass","lb"],["ffmi","Fat-free Mass Index"," kg/m²"],["waterLb","Body Water Mass","lb"],["subFat","Subcutaneous Fat","%"],["visceral","Visceral Fat",""],["waterPct","Body Water","%"],["skeletal","Skeletal Muscle","%"],["muscleLb","Muscle Mass","lb"],["boneLb","Bone Mass","lb"],["protein","Protein","%"],["bmr","BMR"," kcal/day"],["metAge","Metabolic Age",""]]}
-function compositionPut(date,key,value,time,source,color){if(!Number.isFinite(value)||value<0||!Number.isFinite(time))return;let d=foodDay(date);d.composition=d.composition||{};let old=d.composition[key];if(!old||time>old.time||(time===old.time&&source!=='Health Connect'))d.composition[key]={value,time,source,...(color?{color}:{})}}
+function compositionPut(date,key,value,time,source,color,sourceCount){
+ if(!Number.isFinite(value)||value<0||!Number.isFinite(time))return;
+ const d=foodDay(date);d.composition=d.composition||{};const old=d.composition[key];
+ const counted=Number.isInteger(sourceCount)&&sourceCount>0;
+ const olderBridge=source==='Health Connect'&&!counted&&old?.source==='Health Connect'&&old.sourceCount;
+ if(olderBridge)return;
+ if(!old||time>old.time||(time===old.time&&(source!=='Health Connect'||counted))){
+  d.composition[key]={value,time,source,...(color?{color}:{}),...(counted?{sourceCount}:{})};
+ }
+}
+// One vote per originating app per day, using its latest valid measurement.
+function dailySourceAverages(records,valueKey,min,max){
+ const groups=new Map();
+ for(const r of records||[]){
+  if(!r||typeof r.date!=='string'||!Number.isFinite(r.time)||!Number.isFinite(r[valueKey])||r[valueKey]<min||r[valueKey]>max)continue;
+  const key=r.date+'|'+(r.key||'');let g=groups.get(key);if(!g){g=new Map();groups.set(key,g);}
+  const origin=typeof r.origin==='string'&&r.origin.trim()?r.origin.trim():null;
+  const old=g.get(origin);if(!old||r.time>old.time||(r.time===old.time&&r[valueKey]>old[valueKey]))g.set(origin,r);
+ }
+ return [...groups.values()].map(g=>{
+  const identified=[...g].filter(([origin])=>origin!==null).map(([,r])=>r);
+  const values=identified.length?identified:[g.get(null)];
+  const latest=values.reduce((a,b)=>a.time>=b.time?a:b);
+  return {...latest,[valueKey]:values.reduce((sum,r)=>sum+r[valueKey],0)/values.length,...(identified.length?{sourceCount:identified.length}:{})};
+ });
+}
 // Optional local personal profile. Never infer sex or date of birth from measurements.
 // A partial ISO date preserves the user's actual precision instead of inventing a birthday.
 function profileAgeRange(birth,date){
@@ -1006,7 +1031,7 @@ function renderComposition(){
   const hit=history.find(([date,c])=>Number.isFinite(c[key]?.value)), m=hit?.[1]?.[key], el=$(key==='weightLb'?'weightTotal':key==='bodyFatPct'?'bodyFatTotal':'metric_'+key);
   el.textContent=m?num(Math.round(m.value*10)/10)+(unit==='lb'?' lb':unit):'—';const classification=compositionClassification(key,m,hit?.[0]||today(),hit?.[1]||{});el.dataset.level=classification.level;
   if(key==='bmr'&&$('bmrLabel'))$('bmrLabel').textContent=m?.source==='Estimated resting energy (Mifflin–St Jeor)'?'Estimated resting energy':'BMR';
-  el.title=m?fmt(parse(hit[0]),{month:'short',day:'numeric'})+' · '+m.source+(classification.basis?' · '+classification.basis:' · No applicable reference range'):'Not available';
+  el.title=m?fmt(parse(hit[0]),{month:'short',day:'numeric'})+' · '+m.source+(m.sourceCount>1?' · Average of '+m.sourceCount+' sources':'')+(classification.basis?' · '+classification.basis:' · No applicable reference range'):'Not available';
  }
  renderProfile();
  const secondary=$('compositionExtra');if(secondary){for(const metric of secondary.querySelectorAll('.compositionMetric'))metric.hidden=false;}const box=$('weightHistory');box.replaceChildren();let count=0;
@@ -1556,14 +1581,22 @@ function applyHealthResult(data){if(!data||typeof data!=='object')return;$('heal
  if(typeof data.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.date)){
  let d=foodDay(data.date);
  if(Number.isInteger(data.steps)&&data.steps>=0&&data.steps<=200000){d.steps=data.steps;d.stepSource='Health Connect';d.stepsReadAt=Number.isFinite(data.stepsReadAt)?data.stepsReadAt:Date.now();d.stepsDataOrigin=typeof data.stepsDataOrigin==='string'?data.stepsDataOrigin:'Health Connect';}
- if(Number.isFinite(data.weightLb)&&data.weightLb>=1&&data.weightLb<=1500&&Number.isFinite(data.weightTime)){
- let date=typeof data.weightDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.weightDate)?data.weightDate:data.date;let wd=foodDay(date);
- if(wd.weightSource!=='Health Connect'||!wd.weightTime||data.weightTime>=wd.weightTime){wd.weightLb=Math.round(data.weightLb*10)/10;wd.weightTime=data.weightTime;wd.weightSource='Health Connect';}}
  const validDate=date=>typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&date<=today();
- if(Number.isFinite(data.weightLb)&&data.weightLb>=1&&data.weightLb<=1500&&Number.isFinite(data.weightTime)&&validDate(data.weightDate||data.date))compositionPut(data.weightDate||data.date,'weightLb',Math.round(data.weightLb*10)/10,data.weightTime,'Health Connect');
- if(Array.isArray(data.weights))for(const w of data.weights){if(!w||!validDate(w.date)||!Number.isFinite(w.time)||!Number.isFinite(w.weightLb)||w.weightLb<1||w.weightLb>1500)continue;const day=foodDay(w.date);if(day.weightSource!=='Health Connect'||!day.weightTime||w.time>=day.weightTime){day.weightLb=Math.round(w.weightLb*10)/10;day.weightTime=w.time;day.weightSource='Health Connect';}compositionPut(w.date,'weightLb',Math.round(w.weightLb*10)/10,w.time,'Health Connect');}
- if(Array.isArray(data.composition))for(const m of data.composition){if(m&&validDate(m.date)&&['heightM','fatFreeLb','waterLb','boneLb','bmr'].includes(m.key))compositionPut(m.date,m.key,m.value,m.time,'Health Connect');}
- if(Array.isArray(data.bodyFats))for(const f of data.bodyFats){if(!f||!validDate(f.date)||!Number.isFinite(f.time)||!Number.isFinite(f.percent)||f.percent<0||f.percent>100)continue;const day=foodDay(f.date);if(!day.bodyFatTime||f.time>=day.bodyFatTime){day.bodyFatPct=Math.round(f.percent*10)/10;day.bodyFatTime=f.time;day.bodyFatSource='Health Connect';}compositionPut(f.date,'bodyFatPct',Math.round(f.percent*10)/10,f.time,'Health Connect');}
+ const weights=Array.isArray(data.weights)?data.weights:[];const fats=Array.isArray(data.bodyFats)?data.bodyFats:[];
+ if(!weights.length&&Number.isFinite(data.weightLb))weights.push({date:data.weightDate||data.date,weightLb:data.weightLb,time:data.weightTime});
+ const store=(r,key,value)=>{
+  if(!validDate(r.date))return;
+  compositionPut(r.date,key,value,r.time,'Health Connect',undefined,r.sourceCount);
+  const day=foodDay(r.date),m=day.composition?.[key];
+  if(m?.source==='Health Connect'&&key==='weightLb'){day.weightLb=m.value;day.weightTime=m.time;day.weightSource=m.source;}
+  if(m?.source==='Health Connect'&&key==='bodyFatPct'){day.bodyFatPct=m.value;day.bodyFatTime=m.time;day.bodyFatSource=m.source;}
+ };
+ for(const w of dailySourceAverages(weights,'weightLb',1,1500))store(w,'weightLb',w.weightLb);
+ for(const f of dailySourceAverages(fats,'percent',0,100))store(f,'bodyFatPct',f.percent);
+ const composition=Array.isArray(data.composition)?data.composition:[];
+ for(const [key,min,max] of [['heightM',0.508,2.54],['fatFreeLb',0,1500],['waterLb',0,1500],['boneLb',0,200],['bmr',1,15000]]){
+  for(const m of dailySourceAverages(composition.filter(r=>r?.key===key),'value',min,max))store(m,key,m.value);
+ }
  routineSave();renderRoutine();
  }
 }
@@ -1854,7 +1887,7 @@ function mergeRecords(base,local,remote){
      for(const k of Object.keys(l.composition||{})){
       const x=l.composition[k],y=r.composition?.[k];
       if(!x||!y||!automaticSource(x.source)||!automaticSource(y.source)||!Number.isFinite(x.time)||!Number.isFinite(y.time))continue;
-      if(x.time!==y.time){const winner=x.time>y.time?x:y;l.composition[k]=clone(winner);r.composition[k]=clone(winner)}
+      if(x.time!==y.time||((x.sourceCount||0)!==(y.sourceCount||0))){const winner=x.time!==y.time?(x.time>y.time?x:y):((x.sourceCount||0)>(y.sourceCount||0)?x:y);l.composition[k]=clone(winner);r.composition[k]=clone(winner);const fields=k==='weightLb'?['weightLb','weightTime','weightSource']:k==='bodyFatPct'?['bodyFatPct','bodyFatTime','bodyFatSource']:null;if(fields&&winner.source==='Health Connect'){for(const day of [l,r]){day[fields[0]]=winner.value;day[fields[1]]=winner.time;day[fields[2]]=winner.source;}}}
      }
     }
 

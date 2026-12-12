@@ -141,3 +141,14 @@ for(const relative of ['../app.js','../web-test/app.js']){
  assert.ok(!expanded.includes('id="metric_height'));
 }
 console.log('PASS: derived fat mass, FFMI, water mass, paired measurements and expanded metric placement.');
+
+for(const relative of ['../app.js','../web-test/app.js']){
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');new vm.Script(js);
+ const a=js.indexOf('function dailySourceAverages('),b=js.indexOf('// Optional local personal profile.',a);const average=new Function(js.slice(a,b)+';return dailySourceAverages')();
+ const date='2030-01-06';const rows=[{date,percent:23.6,time:3,origin:'fitindex'},{date,percent:29,time:2,origin:'renpho'},{date,percent:29,time:1,origin:'renpho'}];
+ const r=average(rows,'percent',0,100);assert.equal(r.length,1);assert.equal(r[0].percent,26.3);assert.equal(r[0].sourceCount,2);assert.equal(r[0].time,3);
+ assert.equal(average([{...rows[0],percent:22,time:1},...rows],'percent',0,100)[0].percent,26.3);
+ assert.equal(average(rows.map(({origin,...row})=>row),'percent',0,100)[0].percent,23.6);
+ assert.equal(average([{date,weightLb:180,time:3,origin:'a'},{date,weightLb:182,time:2,origin:'b'},{date:'2030-01-05',weightLb:184,time:1,origin:'a'}],'weightLb',1,1500).length,2);
+}
+console.log('PASS: daily measurements average the latest valid reading per source and preserve legacy bridge compatibility.');

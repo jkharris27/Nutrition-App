@@ -667,7 +667,7 @@ class MainActivity : ComponentActivity() {
                             ))
                             response.records.forEach { weight ->
                                 weights.put(JSONObject().put("date", weight.time.atZone(weight.zoneOffset ?: zone).toLocalDate().toString())
-                                    .put("weightLb", weight.weight.inKilograms * 2.20462262185).put("time", weight.time.toEpochMilli()))
+                                    .put("weightLb", weight.weight.inKilograms * 2.20462262185).put("time", weight.time.toEpochMilli()).put("origin", weight.metadata.dataOrigin.packageName))
                             }
                             token = response.pageToken
                         } while (token != null)
@@ -687,7 +687,7 @@ class MainActivity : ComponentActivity() {
                             ))
                             response.records.forEach { fat ->
                                 fats.put(JSONObject().put("date", fat.time.atZone(fat.zoneOffset ?: zone).toLocalDate().toString())
-                                    .put("percent", fat.percentage.value).put("time", fat.time.toEpochMilli()))
+                                    .put("percent", fat.percentage.value).put("time", fat.time.toEpochMilli()).put("origin", fat.metadata.dataOrigin.packageName))
                             }
                             token = response.pageToken
                         } while (token != null)
@@ -708,7 +708,7 @@ class MainActivity : ComponentActivity() {
                             response.records.forEach { item ->
                                 composition.put(JSONObject().put("key", "heightM").put("value", item.height.inMeters)
                                     .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
-                                    .put("time", item.time.toEpochMilli()))
+                                    .put("time", item.time.toEpochMilli()).put("origin", item.metadata.dataOrigin.packageName))
                             }
                             token = response.pageToken
                         } while (token != null)
@@ -726,7 +726,7 @@ class MainActivity : ComponentActivity() {
                             response.records.forEach { item ->
                                 composition.put(JSONObject().put("key", "fatFreeLb").put("value", item.mass.inKilograms * 2.20462262185)
                                     .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
-                                    .put("time", item.time.toEpochMilli()))
+                                    .put("time", item.time.toEpochMilli()).put("origin", item.metadata.dataOrigin.packageName))
                             }
                             token = response.pageToken
                         } while (token != null)
@@ -744,7 +744,7 @@ class MainActivity : ComponentActivity() {
                             response.records.forEach { item ->
                                 composition.put(JSONObject().put("key", "waterLb").put("value", item.mass.inKilograms * 2.20462262185)
                                     .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
-                                    .put("time", item.time.toEpochMilli()))
+                                    .put("time", item.time.toEpochMilli()).put("origin", item.metadata.dataOrigin.packageName))
                             }
                             token = response.pageToken
                         } while (token != null)
@@ -762,7 +762,7 @@ class MainActivity : ComponentActivity() {
                             response.records.forEach { item ->
                                 composition.put(JSONObject().put("key", "boneLb").put("value", item.mass.inKilograms * 2.20462262185)
                                     .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
-                                    .put("time", item.time.toEpochMilli()))
+                                    .put("time", item.time.toEpochMilli()).put("origin", item.metadata.dataOrigin.packageName))
                             }
                             token = response.pageToken
                         } while (token != null)
@@ -780,7 +780,7 @@ class MainActivity : ComponentActivity() {
                             response.records.forEach { item ->
                                 composition.put(JSONObject().put("key", "bmr").put("value", item.basalMetabolicRate.inKilocaloriesPerDay)
                                     .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
-                                    .put("time", item.time.toEpochMilli()))
+                                    .put("time", item.time.toEpochMilli()).put("origin", item.metadata.dataOrigin.packageName))
                             }
                             token = response.pageToken
                         } while (token != null)

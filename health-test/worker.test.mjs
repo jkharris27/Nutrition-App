@@ -105,3 +105,36 @@ test('Experimental dashboard assets are served before OAuth and on the test orig
  assert.equal(redirect.headers.get('Location'),'/app/')
  assert.equal((await worker.fetch(new Request('https://other.example/app/'),{ASSETS:assets})).status,403)
 })
+
+test('Production handoff is origin restricted, verifier bound, encrypted and revocable',async t=>{
+ const web='https://jkharris27.github.io',home=web+'/Nutrition-App/';
+ const verifier='a'.repeat(64),challenge=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))).toString('base64url');
+ const request=(path,body,token,source=web)=>worker.fetch(new Request(origin+path,{method:'POST',headers:{origin:source,...(token?{authorization:'Bearer '+token}:{})},body:JSON.stringify(body)}),env);
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{
+  if(url.endsWith('/token'))return Response.json({access_token:'access-secret',refresh_token:'refresh-secret',expires_in:3600});
+  if(url.endsWith('/identity'))return Response.json({name:'users/123/identity'});
+  if(url.endsWith('/revoke'))return new Response(null,{status:200});
+  return Response.json({});
+ });
+ const preflight=await worker.fetch(new Request(origin+'/web/sync',{method:'OPTIONS',headers:{origin:web}}),env);
+ assert.equal(preflight.status,204);assert.equal(preflight.headers.get('Access-Control-Allow-Origin'),web);
+ const form=new URLSearchParams({challenge});
+ const auth=await worker.fetch(new Request(origin+'/web/connect',{method:'POST',headers:{origin:web},body:form}),env);
+ assert.equal(auth.status,303);
+ const state=new URL(auth.headers.get('location')).searchParams.get('state');
+ const result=await call('/callback?state='+state+'&code=test',cookie(auth,'flow'));
+ const location=result.headers.get('location');
+ assert.ok(location.startsWith(home+'#googleHealthGrant='));
+ assert.doesNotMatch(location,/access-secret|refresh-secret/);
+ const grant=location.split('=')[1];
+ assert.equal((await request('/web/redeem',{grant,verifier:'b'.repeat(64)})).status,401);
+ assert.equal((await request('/web/redeem',{grant,verifier},null,'https://other.example')).status,403);
+ const session=(await (await request('/web/redeem',{grant,verifier})).json()).session;
+ assert.ok(session);assert.doesNotMatch(session,/access-secret|refresh-secret/);
+ const day=86400000,now=Date.now(),iso=n=>new Date(now+n*day).toISOString().slice(0,10);
+ const sync=await request('/web/sync',{start:iso(-29),end:iso(1)},session);
+ assert.equal(sync.status,200);
+ assert.equal(sync.headers.get('Access-Control-Allow-Origin'),web);
+ assert.equal((await request('/web/sync',{},session+'bad')).status,401);
+ assert.equal((await request('/web/disconnect',{},session)).status,200);
+});

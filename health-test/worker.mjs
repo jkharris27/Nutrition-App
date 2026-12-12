@@ -8,15 +8,16 @@ const cookie=(name,value,seconds)=>'__Host-'+name+'='+value+'; Secure; HttpOnly;
 
 export default {async fetch(req,env){
  const {origin,pathname,searchParams:q}=new URL(req.url)
- const headers=new Headers({'Cache-Control':'private, no-store','Referrer-Policy':pathname==='/'?'same-origin':'no-referrer',
- 'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com",
+ const headers=new Headers({'Cache-Control':'private, no-store','Referrer-Policy':(pathname==='/'||pathname.startsWith('/app/'))?'same-origin':'no-referrer',
+ 'Content-Security-Policy':"default-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://world.openfoodfacts.org https://fuel-forward-meal-vision.harrisj1122.workers.dev; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com",
  'X-Content-Type-Options':'nosniff'})
  const reply=(data,status=200)=>Response.json(data,{status,headers})
  const redirect=url=>{headers.set('Location',url);return new Response(null,{status:303,headers})}
  if(origin!=='https://fuel-forward-health-test.harrisj1122.workers.dev')return reply({error:'Sign-in request rejected. Reopen the test page and retry in the same browser.'},403)
- if(req.method==='GET'&&['/','/preview.js'].includes(pathname)){
+ if(req.method==='GET'&&pathname==='/app')return redirect('/app/')
+ if(req.method==='GET'&&(['/','/preview.js'].includes(pathname)||/^\/app\/(?:index\.html|app\.js|styles\.css|icon-192\.png|icon-512\.png|share-qr\.svg)?$/.test(pathname))){
    const asset=await env.ASSETS.fetch(req)
-   headers.set('Content-Type',pathname==='/'?'text/html; charset=utf-8':'text/javascript')
+   headers.set('Content-Type',pathname==='/'||pathname.endsWith('/')||pathname.endsWith('.html')?'text/html; charset=utf-8':pathname.endsWith('.css')?'text/css; charset=utf-8':pathname.endsWith('.png')?'image/png':pathname.endsWith('.svg')?'image/svg+xml':'text/javascript; charset=utf-8')
    return new Response(asset.body,{status:asset.status,headers})
  }
  if(!env.CLIENT_ID||!env.CLIENT_SECRET||!env.SESSION_KEY||env.SESSION_KEY.length<32)return reply({},503)
@@ -49,11 +50,11 @@ export default {async fetch(req,env){
    }
    return {access:data.access_token,refresh:data.refresh_token,expires:Date.now()+Number(data.expires_in)*1000}
  }
- let stage='callback'
+ let stage='callback',destination='/'
  try{
    if(pathname==='/connect'){
      const state=encode(random(24)),verifier=encode(random(48))
-     await save('flow',{state,verifier},600)
+     await save('flow',{state,verifier,destination:q.get('return')==='app'?'/app/':'/'},600)
      return redirect('https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({
        client_id,redirect_uri,state,scope,response_type:'code',access_type:'offline',prompt:'consent',
        code_challenge_method:'S256',code_challenge:encode(new Uint8Array(await crypto.subtle.digest('SHA-256',utf(verifier))))}))
@@ -61,17 +62,18 @@ export default {async fetch(req,env){
    if(pathname==='/callback'){
      const flow=await read('flow')
      if(!flow||flow.state!==q.get('state')||req.method!=='GET')return reply({error:'Sign-in request rejected. Reopen the test page and retry in the same browser.'},403)
+     destination=flow.destination==='/app/'?'/app/':'/'
      set('flow','',0)
-     if(!q.get('code'))return redirect(q.get('error')==='access_denied'?'/#denied':'/#cancelled')
+     if(!q.get('code'))return redirect(destination+(q.get('error')==='access_denied'?'#denied':'#cancelled'))
      stage='exchange'
      const auth=await exchange({grant_type:'authorization_code',code:q.get('code'),code_verifier:flow.verifier,redirect_uri})
-     if(!auth.refresh)return redirect('/#offline')
+     if(!auth.refresh)return redirect(destination+'#offline')
      stage='identity'
      const check=await fetch(google+'identity',{headers:{Authorization:'Bearer '+auth.access},redirect:'manual'})
-     if(!check.ok)return redirect('/#identity')
+     if(!check.ok)return redirect(destination+'#identity')
      stage='session'
      await save('session',auth,604800)
-     return redirect('/')
+     return redirect(destination)
    }
    const session=await read('session')
    if(!session)return reply({},401)
@@ -92,7 +94,7 @@ export default {async fetch(req,env){
  }catch(e){
    if(pathname==='/callback'){
      const safe=['invalid_client','unauthorized_client','redirect_uri_mismatch','invalid_request','invalid_scope','expired','token']
-     return redirect('/#'+(safe.includes(e.message)?e.message:stage))
+     return redirect(destination+'#'+(safe.includes(e.message)?e.message:stage))
    }
    if(e.message==='expired'){set('session','',0);return reply({},401)}
    return reply({},502)
@@ -117,20 +119,22 @@ const civil=s=>{const [year,month,day]=s.split('-').map(Number);return {date:{ye
  async function pages(type,aggregate){let pageToken='',seen=new Set(),rows=[];do{if(seen.has(pageToken)||seen.size>=50)throw Error('Unexpected pagination');seen.add(pageToken);let url=base+type+'/dataPoints',options={headers:{Authorization:'Bearer '+access,Accept:'application/json'},credentials:'omit',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(20000)};
  if(aggregate){url+=':dailyRollUp';options.method='POST';options.headers['Content-Type']='application/json';options.body=JSON.stringify({range:{start:civil(start),end:civil(end)},windowSizeDays:1,...(pageToken?{pageToken}:{})})}
  else if(type==='steps'){
-   const today=new Date(Date.parse(end)-86400000).toISOString().slice(0,10)
    const field='steps.interval.civil_start_time'
    url+='?'+new URLSearchParams({
-     filter:field+' >= "'+today+'" AND '+field+' < "'+end+'"',
+     filter:field+' >= "'+start+'" AND '+field+' < "'+end+'"',
      pageSize:'5000',dataSourceFamily:'users/me/dataSourceFamilies/all-sources',
      ...(pageToken?{pageToken}:{})
    })
-   if(seen.size>4)throw Error('Too many pages')
+   if(seen.size>12)throw Error('Too many pages')
   }
   else{const field=type.replaceAll('-','_')+'.sample_time.civil_time';url+='?'+new URLSearchParams({filter:field+' >= "'+start+'" AND '+field+' < "'+end+'"',dataSourceFamily:'users/me/dataSourceFamilies/all-sources',...(pageToken?{pageToken}:{})})}
  const response=await fetch(url,options);if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json(),batch=data[aggregate?'rollupDataPoints':'dataPoints'];if(batch!==undefined&&!Array.isArray(batch))throw Error('Unexpected response');rows.push(...(batch||[]));pageToken=data.nextPageToken||'';}while(pageToken);return rows}
- const result=await Promise.allSettled([pages('steps',true),pages('weight',false),pages('body-fat',false),pages('steps',false).then(summarizeSteps)]);
+ const result=await Promise.allSettled([pages('steps',true),pages('weight',false),pages('body-fat',false),pages('steps',false)]);
  const rows=normalize(...result.slice(0,3).map(r=>r.status==='fulfilled'?r.value:[]),start,end,now.getTime());
- return {rows,sources:result[3].value||null,missing:result.slice(0,3).flatMap((r,i)=>r.status==="rejected"?[["Steps","Weight","Body fat"][i]]:[])}
+ const raw=result[3].status==='fulfilled'?result[3].value:null;
+ const today=new Date(Date.parse(end)-86400000).toISOString().slice(0,10);
+ const selected=raw===null?null:selectDailySteps(rows,raw,start,end);
+ return {rows,sources:raw===null?null:summarizeSteps(raw.filter(p=>stepCivilDate(p)===today)),preferredSteps:selected,missing:result.slice(0,3).flatMap((r,i)=>r.status==="rejected"?[["Steps","Weight","Body fat"][i]]:[])}
 }
 
 // Diagnostic only. A device manufacturer does not identify the recording app.
@@ -156,3 +160,31 @@ export function summarizeSteps(points){
  }
  return {groups:[...groups.values()],skipped}
 }
+
+ // Keep combined rollups intact for diagnostic comparison. A failed or incomplete
+ // source lookup must not overwrite a previously saved daily step count.
+ export function stepCivilDate(p){
+  const d=p?.steps?.interval?.civilStartTime?.date;
+  if(!d)return null;
+  const s=String(d.year)+'-'+String(d.month).padStart(2,'0')+'-'+String(d.day).padStart(2,'0');
+  return /^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s?s:null;
+ }
+ export function selectDailySteps(rollups,points,start,end){
+  const daily=new Map(),bad=new Set(),seen=new Set();
+  for(const p of points){
+   const date=stepCivilDate(p);
+   if(!date||date<start||date>=end)return null;
+   const pkg=p?.dataSource?.application?.packageName;
+   const raw=p?.steps?.count;
+   if(!/^\d{1,6}$/.test(String(raw))||Number(raw)>200000){bad.add(date);continue}
+   if(pkg!=='com.sec.android.app.shealth')continue;
+   const identity=p.name||JSON.stringify([date,p.steps.interval,raw,p.dataSource]);
+   if(seen.has(identity))continue;
+   seen.add(identity);
+   const n=(daily.get(date)||0)+Number(raw);
+   if(n>200000)bad.add(date);
+   daily.set(date,n);
+  }
+  const combined=new Map(rollups.filter(r=>Number.isInteger(r.steps)).map(r=>[r.date,r.steps]));
+  return [...new Set([...combined.keys(),...daily.keys()])].sort().flatMap(date=>bad.has(date)?[]:daily.has(date)?[{date,steps:daily.get(date),source:'Samsung Health'}]:[{date,steps:combined.get(date),source:'Google combined'}]);
+ }

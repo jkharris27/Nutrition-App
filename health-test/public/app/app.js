@@ -1,0 +1,1549 @@
+
+const original=[ [30,10,10,10,10],[45,12,11,10,10],[60,14,12,11,15],[60,16,13,11,15],[60,20,14,12,20],[60,22,15,12,20],[60,24,16,13,25],[120,26,17,13,25],[120,30,18,13,30],[120,32,19,13,35],[120,34,20,14,40],[120,40,21,14,45],[120,42,22,15,50],[120,45,23,15,50],[180,48,24,16,50],[180,50,25,16,60],[180,55,26,16,60],[180,58,27,17,60],[180,60,28,17,60],[180,65,29,17,60],[180,68,30,17,60],[240,70,31,18,90],[240,75,32,18,90],[240,77,33,18,90],[240,80,34,18,90],[240,82,35,18,90],[240,84,36,18,90],[240,88,37,18,90],[300,90,40,18,120] ];
+const names=['Jumping jacks','Crunches','Push-ups','Donkey kicks','Plank'];const timed=[true,false,false,false,true];const $=id=>document.getElementById(id);const key='step-it-up-v1';const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;const parse=s=>{let [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d,12)};const add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n,12);const utc=d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());const diff=(a,b)=>Math.round((utc(a)-utc(b))/86400000);const fmt=(d,opts={month:'short',day:'numeric',year:'numeric'})=>d.toLocaleDateString(undefined,opts);const today=()=>iso(new Date());let state={start:today(),remind:'20:00',logs:{}};try{let s=JSON.parse(localStorage.getItem(key));if(s&&s.start&&s.logs)state=s}catch(e){};function save(){try{localStorage.setItem(key,JSON.stringify(state))}catch(e){$('storageWarning').hidden=false}};function monthEnd(){let d=parse(state.start),last=new Date(d.getFullYear(),d.getMonth()+2,0,12).getDate();return new Date(d.getFullYear(),d.getMonth()+1,Math.min(d.getDate(),last),12)};function baseCount(){return Math.max(2,diff(monthEnd(),parse(state.start)))}
+// Two independent sessions; either checkbox satisfies its exercise for the daily challenge.
+function workoutChecks(entry){return [0,1,2,3,4].map(j=>!!(entry?.checks?.[j]||entry?.checks2?.[j]))}
+function workoutComplete(entry){return workoutChecks(entry).every(Boolean)}
+function workoutBonus(entry){return [0,1,2,3,4].filter(j=>entry?.checks?.[j]&&entry?.checks2?.[j]).length}
+function workoutHasChecks(entry){return workoutChecks(entry).some(Boolean)}
+function normalizeWorkout(entry){return {...entry,checks:[0,1,2,3,4].map(j=>!!entry?.checks?.[j]),checks2:[0,1,2,3,4].map(j=>!!entry?.checks2?.[j])}}
+function finishWorkout(entry){const l=normalizeWorkout(entry);for(let j=0;j<5;j++)if(!l.checks[j]&&!l.checks2[j])l.checks[j]=true;l.rest=false;return l}
+function bonusPerimeter(b,count,isToday=false){
+ count=Math.max(0,Math.min(5,count||0));
+ if(!isToday&&count<=0)return;
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+ svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('preserveAspectRatio','none');svg.setAttribute('aria-hidden','true');svg.setAttribute('class','day-bonus-ring');
+ function ring(color,progress){
+   const rect=document.createElementNS(ns,'rect');
+   const attrs={x:2,y:2,width:96,height:96,rx:14,pathLength:100,fill:'none',stroke:color,'stroke-width':2.5,'vector-effect':'non-scaling-stroke','stroke-linecap':'butt'};
+   if(progress<100)attrs['stroke-dasharray']=progress+' '+(100-progress);
+   for(const [k,v] of Object.entries(attrs))rect.setAttribute(k,String(v));
+   svg.append(rect);
+ }
+ if(isToday&&count<5)ring('#f7faf8',100);
+ if(count>0)ring('#94ff91',count*20);
+ b.append(svg);
+}
+if(!state.adaptiveVersion){if(!Object.values(state.logs).some(l=>l.rest||workoutHasChecks(l)))state.start=today();state.adaptiveVersion=1}
+function workoutPlan(logs,start,current,total){let stage=0,last=-1,gap=0,rows=[],day=0,finished=false;const elapsed=Math.max(0,diff(parse(current),parse(start)));const limit=Math.max(elapsed+total*2+10,total+10);while(day<limit&&!finished){let date=iso(add(parse(start),day)),entry=logs[date],past=day<elapsed,rest=!!entry?.rest,complete=workoutComplete(entry),repeat=gap>0&&last>=0,level=Math.max(0,Math.min(total-1,repeat?last:stage));if(Number.isInteger(entry?.levelOverride))level=Math.max(0,Math.min(total-1,entry.levelOverride));rows.push({level,rest,complete,bonus:complete&&!rest?workoutBonus(entry):0,repeat:repeat&&level===last,gap,missed:past&&!rest&&!complete});if(!rest){if(complete||!past){last=level;stage=Math.max(stage,level+1);gap=0;if(level===total-1)finished=true}else gap++}day++}return rows}
+function workoutRows(){return workoutPlan(state.logs,state.start,today(),baseCount())}
+function challengePaceState(rows,total){
+ const progress=Math.min(1,Math.max(0,...rows.filter(r=>r.complete&&!r.rest).map(r=>r.level+1))/Math.max(1,total));
+ const missed=rows.filter(r=>r.missed).length;
+ return {progress,missed,state:progress>=1?'green':missed>=3?'red':missed>0?'yellow':'green'};
+}
+function adherenceMeterBackground(progress,state){
+ const gray='#87969a',green='#70bd79',yellow='#efc453',red='#ee8078';
+ const p=Math.max(0,Math.min(100,100*progress));
+ if(state==='neutral')return gray;
+ if(p===0)return state==='green'?gray:'linear-gradient(to right,'+(state==='red'?red:yellow)+' 5%,'+gray+' 5%)';
+ const colors=state==='red'?[green+' 0%',yellow+' '+p*.45+'%',red+' '+p+'%']:state==='yellow'?[green+' 0%',yellow+' '+p+'%']:[green+' 0%',green+' '+p+'%'];
+ return 'linear-gradient(to right,'+colors.join(',')+','+gray+' '+p+'%, '+gray+' 100%)';
+}
+function renderChallengeMeter(rows,total){
+ const m=challengePaceState(rows,total),bar=$('progress');
+ bar.style.background=adherenceMeterBackground(m.progress,m.state);
+ bar.setAttribute('aria-valuenow',String(Math.round(m.progress*100)));
+ bar.setAttribute('aria-valuetext',Math.round(m.progress*100)+'% of challenge progression; '+(m.progress>=1?'challenge complete':m.state==='green'?'on track':m.state==='yellow'?'behind schedule':'significantly behind schedule')+'; '+m.missed+' missed workout days');
+}
+
+function count(){return workoutRows().length}
+function todayIndex(){return Math.max(0,Math.min(count()-1,diff(parse(today()),parse(state.start))))};let selected=todayIndex(),workoutExpanded=false,calendarExpanded=false;function currentCalendarWeek(n){const start=Math.floor(todayIndex()/7)*7;return {start,end:Math.min(n,start+7)}};function dateAt(i){return add(parse(state.start),i)};function log(i){return normalizeWorkout(state.logs[iso(dateAt(i))]||{rest:false})};function put(i,l){state.logs[iso(dateAt(i))]=l;save()};function targets(i){let x=(workoutRows()[i]?.level??0)*(original.length-1)/(baseCount()-1),a=Math.floor(x),b=Math.min(a+1,original.length-1),f=x-a;return original[a].map((v,j)=>{let q=timed[j]?5:1;return Math.round((v+(original[b][j]-v)*f)/q)*q})};function renderWorkoutControls(row,l,d){let el=$('adaptiveWorkout');if(!el){el=document.createElement('div');el.id='adaptiveWorkout';el.style.cssText='margin:8px 0 12px';el.innerHTML='<p id="difficultyStatus" class="muted"></p><div class="row wrap"><button id="reduceLevel" class="smallButton">Reduce difficulty</button><button id="advanceLevel" class="smallButton">Advance difficulty</button><button id="autoLevel" class="smallButton">Use adaptive level</button></div>';$('status').after(el);const controls=$('workoutSettingsControls');if(controls){controls.append(el);}const change=delta=>{let r=workoutRows()[selected],z=log(selected);if(z.rest||workoutHasChecks(z))return;if(delta===null)delete z.levelOverride;else z.levelOverride=Math.max(0,Math.min(baseCount()-1,r.level+delta));put(selected,z);closeTimer();render()};$('reduceLevel').onclick=()=>change(-1);$('advanceLevel').onclick=()=>change(1);$('autoLevel').onclick=()=>change(null)}$('difficultyStatus').textContent='Difficulty '+(row.level+1)+' of '+baseCount()+(row.repeat?' · Repeat after missed workout':'')+(row.gap>=3?' · Consider reducing difficulty after your break.':'');if($('workoutSettingsDate'))$('workoutSettingsDate').textContent=fmt(d);let locked=l.rest||workoutHasChecks(l)||iso(d)!==today();$('reduceLevel').disabled=locked||row.level===0;$('advanceLevel').disabled=locked||row.level===baseCount()-1;$('autoLevel').disabled=locked||l.levelOverride==null}
+function calendarDayStatus(row){if(row.rest)return {className:'rest',label:'Rest day'};if(row.complete)return {className:'done'+(row.bonus===5?' double-done':''),label:row.bonus===5?'Workout completed twice':row.bonus>0?'Workout completed · '+row.bonus+' of 5 bonus exercises':'Workout completed'};if(row.missed)return {className:'missed',label:'Missed workout · challenge extended'};if(row.repeat)return {className:'extended',label:'Repeat workout'};if(row.complete)return {className:'done',label:'Workout completed'};return {className:'',label:'Planned workout'}}
+function duration(s){return s<60?`${s} sec`:s%60?`${Math.floor(s/60)} min ${s%60} sec`:`${s/60} min`};function render(){let rows=workoutRows(),n=rows.length;selected=Math.max(0,Math.min(n-1,selected));let l=log(selected),d=dateAt(selected),v=targets(selected),done=0,rests=0;for(let i=0;i<n;i++){let z=log(i);if(z.rest)rests++;else if(workoutComplete(z))done++} $('range').textContent=`${fmt(parse(state.start))} – ${fmt(dateAt(n-1))} · ${n} days`;$('progressText').textContent=`${done} of ${n-rests}`;renderChallengeMeter(rows,baseCount());$('dayTitle').textContent=`Challenge Day ${selected+1} of ${n}`;$('dateTitle').textContent=fmt(d,{weekday:'long',month:'long',day:'numeric'});$('status').textContent=l.rest?'Rest day':`${rows[selected].repeat?'Repeating Workout':'Workout'} ${rows[selected].level+1} of ${baseCount()} · ${workoutComplete(l)?(workoutBonus(l)===5?'Completed twice':'Completed'):rows[selected].missed?'Missed workout':rows[selected].repeat?'Repeat after missed workout':iso(d)===today()?'Today’s workout':selected===n-1?'Final workout':'Daily workout'}`;renderWorkoutControls(rows[selected],l,d);$('prev').disabled=selected===0;$('next').disabled=selected===n-1;$('complete').disabled=l.rest||workoutComplete(l);$('rest').textContent=l.rest?'Undo rest day':'Mark rest day';$('exercises').replaceChildren();names.forEach((name,j)=>{let el=document.createElement('div');el.className='exercise';let pair=document.createElement('div');pair.className='exercise-checks';for(const [session,field] of [[1,'checks'],[2,'checks2']]){let c=document.createElement('input');c.type='checkbox';c.checked=l[field][j];c.disabled=l.rest;c.setAttribute('aria-label','Complete '+name+' · session '+session);c.onchange=()=>{let z=log(selected);z[field][j]=c.checked;put(selected,z);render()};pair.append(c)}let text=document.createElement('div');let title=document.createElement('strong');title.textContent=name;let target=document.createElement('div');target.className='target';target.textContent=timed[j]?duration(v[j]):`${v[j]} reps`;text.append(title,target);el.append(pair,text);if(timed[j]){let b=document.createElement('button');b.textContent='Timer';b.disabled=l.rest;b.onclick=()=>startTimer(selected,j,v[j]);el.append(b)}$('exercises').append(el)});$('workoutDay').hidden=!workoutExpanded;const week=currentCalendarWeek(n),showAll=calendarExpanded;const toggle=$('calendarExpand');toggle.disabled=n<=7;toggle.setAttribute('aria-expanded',String(showAll));toggle.setAttribute('aria-label',showAll?'Show current challenge week':'Show full challenge calendar');$('days').replaceChildren();for(let i=showAll?0:week.start;i<(showAll?n:week.end);i++){let z=log(i),b=document.createElement('button'),d=dateAt(i);let status=calendarDayStatus(rows[i]);b.dataset.dayIndex=String(i);b.className='day'+(workoutExpanded&&i===selected?' active':'')+(iso(d)===today()?' today':'')+(status.className?' '+status.className:'');b.innerHTML=`${i+1}<small>${fmt(d,{month:'short',day:'numeric'})}</small>`;b.onclick=()=>{const open=!(workoutExpanded&&selected===i);if(!open||selected!==i)closeTimer();selected=i;workoutExpanded=open;render()};b.setAttribute('aria-expanded',String(workoutExpanded&&i===selected));b.setAttribute('aria-controls','workoutDay');if(iso(d)===today())b.setAttribute('aria-current','date');b.setAttribute('aria-label',`Challenge Day ${i+1}, ${fmt(d)}, ${rows[i].rest?'':`Workout ${rows[i].level+1}, `}${status.label}`);b.title=status.label;bonusPerimeter(b,rows[i].complete&&!rows[i].rest?rows[i].bonus:0,iso(d)===today());$('days').append(b)}if($('nutritionDetails'))refreshWorkoutCoaching()}
+$('calendarExpand').onclick=()=>{calendarExpanded=!calendarExpanded;if(!calendarExpanded){const week=currentCalendarWeek(count());if(selected<week.start||selected>=week.end){closeTimer();selected=todayIndex();workoutExpanded=false}}render()};$('collapseWorkout').onclick=()=>{closeTimer();workoutExpanded=false;render();$('days').querySelector('[data-day-index="'+selected+'"]')?.focus({preventScroll:true});$('days').scrollIntoView({block:'nearest',behavior:'smooth'})};function moveWorkout(delta){closeTimer();selected=Math.max(0,Math.min(count()-1,selected+delta));const week=currentCalendarWeek(count());if(selected<week.start||selected>=week.end)calendarExpanded=true;workoutExpanded=true;render()}$('prev').onclick=()=>moveWorkout(-1);$('next').onclick=()=>moveWorkout(1);$('complete').onclick=()=>{put(selected,finishWorkout(log(selected)));render()};$('rest').onclick=()=>{let l=log(selected);l.rest=!l.rest;put(selected,l);render()};$('start').value=state.start;let startToday=document.createElement('button');startToday.type='button';startToday.className='wide';startToday.style.marginTop='8px';startToday.textContent='Start challenge today';$('apply').after(startToday);startToday.onclick=()=>{$('start').value=today();$('apply').click()};$('remind').value=state.remind;$('apply').onclick=()=>{let s=$('start').value,t=$('remind').value;if(!s||!t)return;if(s!==state.start){state.start=s;closeTimer()}state.remind=t;save();selected=todayIndex();render()};
+let timer=null,interval=null;function closeTimer(){clearInterval(interval);interval=null;timer=null;$('timerCard').hidden=true};function startTimer(i,j,s){closeTimer();timer={i,j,total:s,remaining:s,end:Date.now()+s*1000,running:true,finished:false};$('timerCard').hidden=false;$('timerName').textContent=`Day ${i+1} · ${names[j]}`;$('timerMsg').textContent='';$('pause').textContent='Pause';$('pause').disabled=false;tick();interval=setInterval(tick,200);$('timerCard').scrollIntoView({behavior:'smooth',block:'nearest'})};function tick(){if(!timer)return;if(timer.running)timer.remaining=Math.max(0,Math.ceil((timer.end-Date.now())/1000));let s=timer.remaining;$('clock').textContent=`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;if(s===0&&!timer.finished){timer.running=false;timer.finished=true;clearInterval(interval);$('pause').disabled=true;$('timerMsg').textContent='Time complete. Mark the exercise done above when ready.';if(navigator.vibrate)navigator.vibrate([200,100,200])}};$('pause').onclick=()=>{if(!timer||timer.finished)return;if(timer.running){timer.running=false;$('pause').textContent='Resume'}else{timer.running=true;timer.end=Date.now()+timer.remaining*1000;$('pause').textContent='Pause'}tick()};$('resetTimer').onclick=()=>{if(timer)startTimer(timer.i,timer.j,timer.total)};$('closeTimer').onclick=closeTimer;
+function download(name,type,text){if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'export',name,mime:type,text}));return}let u=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};const stamp=(d,t)=>iso(d).replaceAll('-','')+'T'+t.replace(':','')+'00';$('calendar').onclick=()=>{let s=$('remind').value||state.remind;if(!s)return;state.remind=s;save();let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Fuel Forward//Workout Reminder//EN','CALSCALE:GREGORIAN'];for(let i=0;i<count();i++){let d=dateAt(i),t=targets(i),desc=names.map((n,j)=>n+' '+(timed[j]?duration(t[j]):t[j]+' reps')).join(' / ');let dt=stamp(d,s);lines.push('BEGIN:VEVENT',`UID:step-it-up-${state.start}-${i}@local`,`DTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'')}`,`DTSTART:${dt}`,'DURATION:PT15M',`SUMMARY:Fuel Forward - Day ${i+1}`,`DESCRIPTION:${desc}`,'BEGIN:VALARM','TRIGGER:PT0M','ACTION:DISPLAY','DESCRIPTION:Time for your daily workout','END:VALARM','END:VEVENT')}lines.push('END:VCALENDAR');let folded=lines.map(l=>l.match(/.{1,73}/g).join('\r\n ')).join('\r\n')+'\r\n';download('step-it-up-reminders.ics','text/calendar',folded)};$('csv').onclick=()=>{let rows=[['Date','Day','Status',...names.map(n=>n+' target'),...names.map(n=>n+' completed'),...names.map(n=>n+' session 1'),...names.map(n=>n+' session 2')]];for(let i=0;i<count();i++){let l=log(i);rows.push([iso(dateAt(i)),i+1,l.rest?'Rest':workoutComplete(l)?'Complete':workoutHasChecks(l)?'Partial':'Not completed',...targets(i),...workoutChecks(l).map(x=>x?'Yes':'No'),...l.checks.map(x=>x?'Yes':'No'),...l.checks2.map(x=>x?'Yes':'No')])}download('step-it-up-log.csv','text/csv',rows.map(r=>r.join(',')).join('\r\n'))};render();save();
+
+// Daily routine, independent of workout start and reset.
+const routineKey='step-it-up-routine-v1';
+let routine={days:{},goal:8000,waterGoal:64,notified:{},snackFavorites:["String cheese","Small bag of nuts"]};try{let r=JSON.parse(localStorage.getItem(routineKey));if(r&&r.days)routine={...routine,...r}}catch(e){}
+routine.extraLimits=routine.extraLimits||{snack:null,condiment:null,carb:null};routine.extraFoods=routine.extraFoods||{snack:[...new Set([...routine.snackFavorites,"Gum"])].map(name=>({name,serving:"",grams:null})),condiment:[]};
+// Representative plain liquid creamer / half-and-half single; not for sweetened flavored creamer.
+const defaultCreamer={name:"Coffee creamer",serving:"1 packet or pod",grams:0.4,calories:10,fat:1,protein:0.3,estimated:true};
+const creamerIndex=routine.extraFoods.condiment.findIndex(food=>food.name.trim().toLowerCase()==="coffee creamer");
+if(creamerIndex<0)routine.extraFoods.condiment.unshift({...defaultCreamer});
+else if(routine.extraFoods.condiment[creamerIndex].serving==="1 small packet"&&routine.extraFoods.condiment[creamerIndex].grams==null)routine.extraFoods.condiment[creamerIndex]={...defaultCreamer};
+// Generic individually wrapped natural cheese stick, with representative nutrition.
+const defaultCheese={name:"Cheese stick",serving:"1 stick (~25 g)",grams:0.5,calories:85,fat:6.5,protein:6,estimated:true};
+const cheeseIndex=routine.extraFoods.snack.findIndex(food=>["string cheese","cheese stick"].includes(food.name.trim().toLowerCase()));
+if(cheeseIndex<0)routine.extraFoods.snack.unshift({...defaultCheese});
+else if(routine.extraFoods.snack[cheeseIndex].grams==null&&!routine.extraFoods.snack[cheeseIndex].serving)routine.extraFoods.snack[cheeseIndex]={...defaultCheese};
+// Package-specific favorites. Keep user-customized entries and all historical logs.
+const exactNuts=[
+{name:"Blue Diamond Smokehouse Almonds",serving:"1 packet (1.5 oz / 43 g)",grams:7,calories:260,fat:23,protein:9,fiber:4,estimated:false,source:"https://smartlabel.labelinsight.com/product/6127128/nutrition"},
+{name:"Planters Dry Roasted Peanuts",serving:"1 packet (1.75 oz / 49 g)",grams:9,calories:290,fat:24,protein:13,fiber:4,estimated:false,source:"https://www.instacart.com/products/17313527-planters-dry-roasted-peanuts-1-75-oz"}
+];
+routine.extraFoods.snack=routine.extraFoods.snack.filter(food=>!(food.name.trim().toLowerCase()==="small bag of nuts"&&((food.estimated===true&&food.grams===8&&food.calories===275&&food.serving==="1 bag (1.5–1.75 oz)")||(food.grams==null&&!food.serving))));
+for(const food of exactNuts){if(!routine.extraFoods.snack.some(saved=>saved.name.trim().toLowerCase()===food.name.toLowerCase()))routine.extraFoods.snack.push({...food});}
+// Mentos Pure Fresh sugar-free gum; US SmartLabel lists 1 g total carbohydrate per piece across common flavors.
+const defaultMentos={name:"Mentos gum",serving:"1 piece",grams:1,estimated:false,source:"https://smartlabel.labelinsight.com/product/6701751/"};
+const gumIndex=routine.extraFoods.snack.findIndex(food=>["gum","mentos gum"].includes(food.name.trim().toLowerCase()));
+if(gumIndex<0)routine.extraFoods.snack.push({...defaultMentos});
+else if(routine.extraFoods.snack[gumIndex].grams==null&&!routine.extraFoods.snack[gumIndex].serving)routine.extraFoods.snack[gumIndex]={...defaultMentos};
+function routineSave(){try{localStorage.setItem(routineKey,JSON.stringify(routine))}catch(e){$('storageWarning').hidden=false}}
+const meals=[{name:'Meal 1',lo:360,hi:390},{name:'Meal 2',lo:540,hi:600},{name:'Meal 3',lo:720,hi:750},{name:'Meal 4',lo:870,hi:900},{name:'Meal 5',lo:1050,hi:1080},{name:'Meal 6',lo:1230,hi:1230}];
+const preferred=[390,540,720,870,1050,1230];
+const phoneZone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
+function zoneParts(t,z){const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:z,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(t)).map(x=>[x.type,x.value]));return {date:p.year+'-'+p.month+'-'+p.day,h:+p.hour,m:+p.minute,s:+p.second}}
+function zoneStamp(date,h,m,z){const [y,mo,d]=date.split('-').map(Number),desired=Date.UTC(y,mo-1,d,h,m);let t=desired;for(let i=0;i<5;i++){let p=zoneParts(t,z),[a,b,c]=p.date.split('-').map(Number),delta=desired-Date.UTC(a,b-1,c,p.h,p.m,p.s);if(!delta)return t;t+=delta}throw Error('This local time does not exist in the selected time zone.')}
+function foodDay(day){let d=routine.days[day]||(routine.days[day]={fuel:[],steps:0});d.snacks=Array.isArray(d.snacks)?d.snacks:[];d.condiments=Array.isArray(d.condiments)?d.condiments:[];d.fuel=d.fuel||[];d.water=Array.isArray(d.water)?d.water:[];if(d.fuel.some(v=>typeof v==='number'))d.fuel=d.fuel.map((v,i)=>typeof v==='number'?{time:v,type:i===4?'lean':'fuel'}:v);for(let arr of [d.fuel,d.snacks,d.condiments])arr.sort((a,b)=>a.time-b.time);return d}
+function activeFoodDate(){let now=Date.now(),day=today(),zone=phoneZone(),a=routine.activeFood;let prior=a?.day;if(prior&&prior!==day){let d=foodDay(prior),last=d.fuel.at(-1);if(last&&now-last.time>=0&&now-last.time<4*3600000&&!plannedMealsComplete(d.fuel)&&(a.zone!==zone||a.carry)){if(a.zone!==zone||!a.carry){routine.activeFood={day:prior,zone,carry:true};routineSave()}return prior}}if(!a||a.day!==day||a.zone!==zone){routine.activeFood={day,zone,carry:false};routineSave()}return day}
+function routineDay(){return foodDay(activeFoodDate())}
+for(const date of Object.keys(routine.days)){let d=foodDay(date);for(const item of [...d.fuel,...d.snacks,...d.condiments])if(!item.zone){item.zone=phoneZone();item.localDate=zoneParts(item.time,item.zone).date;item.zoneEstimated=true}}routineSave();
+function entryZone(x){return x.zone||phoneZone()}
+function originalLabel(x){return new Date(x.time).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit',timeZone:entryZone(x),...(x.zone&&x.zone!==phoneZone()?{timeZoneName:'short'}:{})})}
+function newFoodTime(){let time=Date.now(),zone=phoneZone();return {time,zone,localDate:zoneParts(time,zone).date}}
+function mealCounts(logs){return {fuel:logs.filter(x=>x.type==='fuel').length,lean:logs.filter(x=>x.type==='lean').length}}
+function nextName(logs){let c=mealCounts(logs);return c.fuel>=5?'Lean & Green':c.lean>=2?'fueling':c.lean>=1?'fueling':'meal'}
+function plannedMealsComplete(logs){let c=mealCounts(logs);return c.fuel>=5&&c.lean>=1||c.fuel>=4&&c.lean>=2}
+function mealName(logs,j){let x=logs[j];return x.type==='lean'?'Lean & Green':'Fueling '+logs.slice(0,j+1).filter(y=>y.type==='fuel').length}
+function dayTime(day,minutes){let d=parse(day);d.setHours(0,minutes,0,0);return d.getTime()}
+function nextFuel(day,logs){let c=mealCounts(logs),i=Math.min(5,Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2)));if(plannedMealsComplete(logs))return null;if(!logs.length)return dayTime(day,preferred[0]);let entry=logs.at(-1),last=entry.time,ideal=last+150*60000,lo=last+120*60000,hi=last+180*60000,m=meals[i],candidates=[],z=entryZone(entry),p=zoneParts(last,z),base=last-(p.m%30)*60000-p.s*1000-(last%1000);for(let t=base;t<=hi;t+=30*60000){if(t>=lo)candidates.push(t)}let inWindow=candidates.filter(t=>{let q=zoneParts(t,z);return q.date===p.date&&q.h*60+q.m>=m.lo&&q.h*60+q.m<=m.hi});let pool=inWindow.length?inWindow:candidates;return pool.sort((a,b)=>Math.abs(a-ideal)-Math.abs(b-ideal)||a-b)[0]||ideal}
+const timeLabel=t=>new Date(t).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+function countdown(ms){let n=Math.max(0,Math.ceil(ms/1000));return [Math.floor(n/3600),Math.floor(n%3600/60),n%60].map(x=>String(x).padStart(2,'0')).join(':')}
+let lastRoutineDate='',lastFoodDate='',lastZone='',historyDate=null;
+function renderRoutine(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel),now=Date.now(),complete=plannedMealsComplete(d.fuel);$('fuelBar').hidden=true;$('fuelLabel').textContent=complete?'Daily fuelings complete':'Next: '+nextName(d.fuel);$('fuelTarget').textContent=complete?'':timeLabel(target);$('fuelCountdown').textContent=complete?'✓':now>=target?'Due now':countdown(target-now);$('fuelNow').disabled=false;$('leanNow').disabled=false;$('fuelNow').textContent='Fueling';renderExtras(d);
+renderFoodHistory(day);syncFuelAlarm();
+ let local=today(),stepsDay=foodDay(local);renderStepMeter(stepsDay,local,now);lastRoutineDate=local;renderDailyTracking(stepsDay);lastZone=phoneZone();lastFoodDate=day;
+}
+function renderFoodHistory(activeDay){
+ let bar=$('historyControls');if(!bar){bar=document.createElement('div');bar.id='historyControls';bar.innerHTML='<div class="row wrap" style="margin-top:12px"><label style="flex:1">Food log date<input id="foodHistoryDate" type="date"></label><button id="foodHistoryToday" class="smallButton">Today</button><button id="addPastFood" class="smallButton">Add missed entry</button></div>';$('fuelList').before(bar);$('foodHistoryDate').onchange=()=>{historyDate=$('foodHistoryDate').value||null;renderFoodHistory(activeFoodDate())};$('foodHistoryToday').onclick=()=>{historyDate=null;renderFoodHistory(activeFoodDate())};$('addPastFood').onclick=()=>editFoodEntry(null,null,historyDate||activeFoodDate())}
+ let day=historyDate||activeDay,d=foodDay(day),c=mealCounts(d.fuel),target=nextFuel(day,d.fuel),n=Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2));$('foodHistoryDate').max=today()>activeDay?today():activeDay;$('foodHistoryDate').value=day;
+ renderNutritionMeter(d,routine.extraLimits,day,activeDay);
+ $('fuelList').replaceChildren();let events=d.fuel.map((x,j)=>({label:'✓ '+mealName(d.fuel,j)+(x.name?' · '+x.name:''),kind:'fuel',item:x,list:d.fuel})).concat(d.snacks.map(x=>({label:'Snack · '+x.name,kind:'snack',item:x,list:d.snacks})),d.condiments.map(x=>({label:'Condiment · '+x.name,kind:'condiment',item:x,list:d.condiments}))).sort((a,b)=>a.item.time-b.item.time);
+ for(let event of events){let row=document.createElement('div');row.className='fuelRow'+(event.kind==='fuel'?'':' snackRow');let a=document.createElement('span'),b=document.createElement('small');a.textContent=event.label+((event.item.quantity??1)!==1?' · '+num(event.item.quantity)+' servings':'');b.textContent=originalLabel(event.item)+(event.item.zoneEstimated?' *':'');if(event.item.zoneEstimated)b.title='Original time zone was not recorded; current zone was assumed during update.';row.append(a,b);row.tabIndex=0;row.setAttribute('role','button');row.style.cursor='pointer';row.onclick=()=>editFoodEntry(event.item,event.list,day);row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();row.click()}};$('fuelList').append(row)}
+ if(day===activeDay&&!plannedMealsComplete(d.fuel)){for(let j=n;j<meals.length;j++){let row=document.createElement('div');row.className='fuelRow'+(j===n?' current':'');let a=document.createElement('span'),b=document.createElement('small');a.textContent=j===n?'Next '+nextName(d.fuel):meals[j].name;b.textContent=j===n?timeLabel(target)+' target':timeLabel(dayTime(day,meals[j].lo))+(meals[j].lo!==meals[j].hi?' – '+timeLabel(dayTime(day,meals[j].hi)):'');row.append(a,b);$('fuelList').append(row)}}else if(!events.length){$('fuelList').textContent='No food logged for this date.'}
+}
+let lastMeterMinute=-1;
+function fuelTick(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel),now=Date.now();if(lastRoutineDate!==today()||lastFoodDate!==activeFoodDate()||lastZone!==phoneZone())renderRoutine();let minute=Math.floor(now/60000);if(lastMeterMinute!==minute){lastMeterMinute=minute;const shown=historyDate||day;renderNutritionMeter(foodDay(shown),routine.extraLimits,shown,day);renderStepMeter(foodDay(today()),today(),now);renderWaterMeter(foodDay(today()),today(),now)}if(target===null)return;$('fuelCountdown').textContent=now>=target?'Due now':countdown(target-now);if(!nativeFuelAlarms&&Date.now()-fuelAlarmStartup>2000)browserFuelAlarm(target,now,d);}
+function recordMeal(type,food=null,quantity=1){let d=routineDay(),c=mealCounts(d.fuel);if((type==='fuel'?c.fuel>=5||c.lean>=2&&c.fuel>=4:c.lean>=2||c.fuel>=5&&c.lean>=1)&&!confirm('This is beyond your planned daily meals. Record it anyway?'))return;if(d.fuel.length&&Date.now()-d.fuel.at(-1).time<60000&&!confirm("Another meal was logged within the last minute. Log this meal too?"))return;d.fuel.push({...(food||{}),...(food?{quantity}:{}),...newFoodTime(),type});d.fuel.sort((a,b)=>a.time-b.time);routineSave();renderRoutine();return true}$('fuelNow').onclick=()=>recordMeal('fuel');$('leanNow').onclick=()=>recordMeal('lean');
+function editFoodEntry(item,list,day){
+ let dlg=document.createElement('dialog'),z=item?entryZone(item):phoneZone(),p=zoneParts(item?.time??Date.now(),z),originalKind=item?(list===foodDay(day).fuel?item.type:list===foodDay(day).snacks?'snack':'condiment'):'fuel';
+ dlg.innerHTML='<form><h2>'+ (item?'Edit logged food':'Add missed food')+'</h2><label>Food type<select name="kind" style="width:100%"><option value="fuel">Fueling</option><option value="lean">Lean &amp; Green</option><option value="snack">Snack / gum</option><option value="condiment">Condiment</option></select></label><div data-extra><label>Food name<input name="food" style="width:100%"></label><label>Total carbs per serving (g)<input name="grams" type="number" min="0" step="0.1" placeholder="Unknown" style="width:100%"></label></div><label>Date<input name="date" type="date" required></label><label>Time<input name="time" type="time" required></label><label>Time zone<input name="zone" list="entryZones" required style="width:100%"><datalist id="entryZones"></datalist></label><label>Portions / servings<input name="quantity" type="number" min="0.25" step="0.25" required style="width:100%"></label><p data-error class="notice"></p><div class="row wrap"><button class="primary" type="submit">Save</button><button type="button" data-delete>Delete</button><button type="button" data-close>Cancel</button></div></form>';
+ document.body.append(dlg);let form=dlg.querySelector('form'),q=n=>form.elements.namedItem(n),kind=q('kind'),date=q('date'),time=q('time'),zone=q('zone'),quantity=q('quantity'),food=q('food'),grams=q('grams');
+ kind.value=originalKind;date.value=item?(item.localDate||p.date):day;time.value=String(p.h).padStart(2,'0')+':'+String(p.m).padStart(2,'0');zone.value=z;quantity.value=item?.quantity??1;food.value=item?.name||'';grams.value=item?.grams??'';
+ for(let tz of [...new Set([z,phoneZone(),...(Intl.supportedValuesOf?Intl.supportedValuesOf('timeZone'):['America/New_York','America/Chicago','America/Denver','America/Los_Angeles','UTC'])])]){let o=document.createElement('option');o.value=tz;dlg.querySelector('datalist').append(o)}
+ function fields(){let extra=kind.value==='snack'||kind.value==='condiment';dlg.querySelector('[data-extra]').hidden=!extra;food.required=extra}kind.onchange=fields;fields();dlg.querySelector('[data-delete]').hidden=!item;
+ form.onsubmit=e=>{e.preventDefault();try{let [h,m]=time.value.split(':').map(Number),tz=zone.value.trim(),unchanged=item&&date.value===(item.localDate||p.date)&&h===p.h&&m===p.m&&tz===z,t=unchanged?item.time:zoneStamp(date.value,h,m,tz);if(t>Date.now()+60000)throw Error('Choose a time that has already occurred.');let destination=item&&date.value===(item.localDate||p.date)?day:date.value,nd=foodDay(destination),k=kind.value,arr=k==='fuel'||k==='lean'?nd.fuel:k==='snack'?nd.snacks:nd.condiments,entry={...(item||{}),time:t,zone:tz,localDate:date.value,quantity:quantity.valueAsNumber};if(!unchanged)delete entry.zoneEstimated;if(k==='fuel'||k==='lean'){entry.type=k;if(!item?.name){delete entry.name;delete entry.grams}}else{delete entry.type;entry.name=food.value.trim();entry.grams=grams.value===''?null:grams.valueAsNumber}if(item&&list.includes(item))list.splice(list.indexOf(item),1);arr.push(entry);arr.sort((a,b)=>a.time-b.time);routineSave();historyDate=destination===activeFoodDate()?null:destination;dlg.close();renderRoutine()}catch(err){dlg.querySelector('[data-error]').textContent=err.message}};
+ dlg.querySelector('[data-delete]').onclick=()=>{if(item&&confirm('Delete this food entry?')){list.splice(list.indexOf(item),1);routineSave();dlg.close();renderRoutine()}};dlg.querySelector('[data-close]').onclick=()=>dlg.close();dlg.onclose=()=>dlg.remove();dlg.showModal()
+}
+let extraKind='snack',extraSessionCounts=new Map();const limitFields={snack:'snackLimit',condiment:'condimentLimit',carb:'carbLimit'};
+function extraStats(d){let all=[...d.snacks,...d.condiments],sum=a=>a.reduce((n,x)=>n+(x.quantity??1),0);return {snack:sum(d.snacks),condiment:sum(d.condiments),carb:all.reduce((n,x)=>n+(x.grams??0)*(x.quantity??1),0),unknown:all.filter(x=>x.grams==null).length}}
+const num=n=>String(Math.round(n*100)/100);
+function planExtraAssessment(d){
+ const gum=/\b(gum|mints?)\b/i;
+ const units=x=>x.quantity??1;
+ const gumPieces=d.snacks.filter(x=>gum.test(x.name||x.food||'')).reduce((n,x)=>n+units(x),0);
+ const solidSnacks=d.snacks.filter(x=>!gum.test(x.name||x.food||'')).reduce((n,x)=>n+units(x),0);
+ const snackUnits=solidSnacks+gumPieces/3;
+ const condimentUnits=d.condiments.reduce((n,x)=>n+units(x)*Math.max(1,x.grams??1),0);
+ // Carbohydrate-heavy custom foods are not treated as ordinary permitted snacks.
+ // Compare logged carbs to the known 3-piece gum option; this is a coaching
+ // severity heuristic, not a fixed daily carb allowance or metabolic threshold.
+ const customCarbUnits=d.snacks.filter(x=>!gum.test(x.name||x.food||'')&&!/\b(nuts?|almonds?|walnuts?|pistachios?|cheese|celery|pickles?|gelatin|jell-o)\b/i.test(x.name||x.food||'')).reduce((n,x)=>n+units(x)*Math.max(0,(x.grams??0)/3-1),0);
+ const snackLoad=Math.max(0,(snackUnits-1)/4);
+ const condimentLoad=Math.max(0,(condimentUnits-3)/9);
+ const customLoad=customCarbUnits/4;
+ const load=Math.max(snackLoad,condimentLoad,customLoad);
+ const over=[],hit=[];
+ if(snackUnits>1+1e-8)over.push('Optional snack allowance exceeded');
+ else if(snackUnits>=1-1e-8)hit.push('Optional snack allowance reached');
+ if(condimentUnits>3+1e-8)over.push('Condiment allowance exceeded');
+ else if(condimentUnits>=3-1e-8)hit.push('Condiment allowance reached');
+ if(customLoad>0)over.push('Carbohydrate-heavy extra food logged');
+ return {gumPieces,solidSnacks,snackUnits,condimentUnits,snackLoad,condimentLoad,customLoad,load,over,hit};
+}
+function extraMessages(d){const {over,hit}=planExtraAssessment(d);return {over,hit}}
+// Estimate future eating opportunities at the normal 2.5-hour interval, through the last preferred meal time.
+function projectMealPace(logs,day,now){
+ const recorded=logs.filter(x=>Number.isFinite(x.time)&&x.time<=now).sort((a,b)=>a.time-b.time);
+ const consumed=recorded.reduce((sum,x)=>sum+(x.quantity??1),0);
+ const end=dayTime(day,preferred.at(-1));
+ const nominal=150*60000;
+ if(!recorded.length)return {consumed,future:0,total:consumed,excess:0,intervalMinutes:150};
+ // Use the typical observed gap, bounded by the normal 2–3 hour range.
+ // A single early meal is not enough to establish a faster pattern.
+ const gaps=recorded.slice(1).map((x,i)=>x.time-recorded[i].time).sort((a,b)=>a-b);
+ const mid=Math.floor(gaps.length/2);
+ const typical=gaps.length?(gaps.length%2?gaps[mid]:(gaps[mid-1]+gaps[mid])/2):nominal;
+ const interval=Math.max(120*60000,Math.min(180*60000,typical));
+ const last=recorded.at(-1).time;
+ const next=Math.max(now,last+interval);
+ const future=next<=end?1+Math.floor((end-next)/interval):0;
+ const total=consumed+future;
+ // Compare with the usual daily schedule as well as projected opportunities.
+ // A faster morning pace should be visible before any actual allowance is exceeded.
+ const expected=preferred.filter(m=>dayTime(day,m)<=now).length;
+ const ahead=recorded.length>=2&&now<=end&&future>0?Math.max(0,consumed-expected):0;
+ const excess=Math.max(0,total-6,ahead);
+ // Do not label a lone, early standard portion as an established overage trend.
+ const warning=recorded.length>=2||consumed>1?excess:0;
+ return {consumed,future,total,excess:warning,ahead,expected,intervalMinutes:Math.round(interval/60000)};
+}
+function nutritionDayPosition(day,now,activeDay=activeFoodDate()){
+ if(day!==activeDay)return day<activeDay?100:0;
+ const start=dayTime(day,preferred[0]),end=dayTime(day,preferred.at(-1));
+ return Math.max(0,Math.min(100,100*(now-start)/Math.max(1,end-start)));
+}
+function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now(),snapshot=false,snapshotDue=undefined){
+ const c=mealCounts(d.fuel),t=extraStats(d),portion=d.fuel.reduce((n,x)=>n+Math.max(0,(x.quantity??1)-1),0);
+ const fuelPortions=d.fuel.filter(x=>x.type==='fuel').reduce((n,x)=>n+(x.quantity??1),0),leanPortions=d.fuel.filter(x=>x.type==='lean').reduce((n,x)=>n+(x.quantity??1),0);
+ const planned=Math.max(Math.min(fuelPortions,5)+Math.min(leanPortions,1),Math.min(fuelPortions,4)+Math.min(leanPortions,2));
+ const excessFor=(f,g)=>Math.max(0,fuelPortions-f)+Math.max(0,leanPortions-g);
+ const extraMeals=Math.max(portion,Math.min(excessFor(5,1),excessFor(4,2)));
+ const extras=planExtraAssessment(d),{gumPieces,solidSnacks}=extras;
+ const extremeSnacks=solidSnacks>=15;
+ const severe=extraMeals>=2||extremeSnacks||extras.load>=1;
+ const over=extraMeals>1e-8||extras.over.length>0||extremeSnacks;
+ const extraServings=t.snack+t.condiment;
+ const stages=Math.max(1,Math.min(6,planned));
+ const projectedExtra=forecast&&stages<6?Math.max(0,extras.snackUnits*6/stages-1,extras.condimentUnits*2/stages-1):0;
+ const trends=projectedExtra>0&&extraServings>1;
+ const pace=forecast&&!plannedMealsComplete(d.fuel)?projectMealPace(d.fuel,day,now):null;
+ const ordered=d.fuel.filter(x=>Number.isFinite(x.time)).slice().sort((a,b)=>a.time-b.time),gaps=ordered.slice(1).map((x,i)=>(x.time-ordered[i].time)/60000);const lateGap=Math.max(0,...gaps.map(g=>g-180));const current=snapshot||day===activeFoodDate(), historical=!snapshot&&day<activeFoodDate(), due=snapshotDue===undefined?nextFuel(day,ordered):snapshotDue;const elapsedLate=due===null?0:current?Math.max(0,(now-due)/60000-30):historical&&ordered.length?Math.max(0,(dayTime(day,23*60+59)-due)/60000-30):0;const assessmentTime=historical?dayTime(day,preferred.at(-1)+30):now;const expected=preferred.filter(m=>dayTime(day,m)+30*60000<=assessmentTime).length;const missed=Math.max(0,expected-(Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2))));const timingRisk=Math.max(0,Math.min(1,Math.max(lateGap,elapsedLate)/180,));const timingIssue=timingRisk>0||missed>0||gaps.some(g=>g<120);const trending=!over&&(trends||(pace?.excess??0)>1e-8||timingIssue);
+ const risk=Math.max(0,Math.min(1,Math.max((pace?.excess??0)/6,projectedExtra,timingRisk,missed/Math.max(1,expected),timingIssue?0.2:0)));
+ const allowed=Math.max(Math.min(1,extras.snackUnits),Math.min(1,extras.condimentUnits/3));
+ const base=Math.min(100,(planned+allowed*0.5)/6*100);
+ const value=over?(severe?Math.min(150,125+Math.max(0,extraMeals-2)*8+Math.min(25,extras.load*10)):100+Math.max(3,Math.min(24,extraMeals*12+extras.load*25))):base;
+ // Red means a substantial deviation that remaining on-time meals cannot undo.
+ // Assess actual gaps and the ability to fit remaining meals at least two hours apart.
+ const remainingFor=(counts,f,g)=>Math.max(0,f-counts.fuel)+Math.max(0,g-counts.lean);
+ const remaining=Math.min(remainingFor(c,5,1),remainingFor(c,4,2));
+ const deadline=dayTime(day,23*60+59);
+ const lastTime=ordered.at(-1)?.time;
+ const assessAt=historical?deadline:now;
+ const firstLate=Math.max(0,((ordered[0]?.time??Math.min(assessAt,deadline))-dayTime(day,preferred[0]))/60000-30);
+ const openGap=remaining&&lastTime!=null?Math.max(0,(assessAt-lastTime)/60000-180):0;
+ const cumulativeGapDeviation=firstLate+openGap+gaps.reduce((sum,g)=>sum+Math.max(0,g-180,120-g),0);
+ const earliest=Math.max(assessAt,lastTime==null?dayTime(day,preferred[0]):lastTime+120*60000);
+ const available=earliest<=deadline?1+Math.floor((deadline-earliest)/(120*60000)):0;
+ const cannotFinish=remaining>available;
+ // A late cluster of meals cannot erase a prior point when the regular schedule became impossible.
+ const wasImpossible=ordered.some((entry,i)=>{
+   const prior=mealCounts(ordered.slice(0,i)),left=Math.min(remainingFor(prior,5,1),remainingFor(prior,4,2));
+   const next=Math.max(entry.time,i?ordered[i-1].time+120*60000:dayTime(day,preferred[0]));
+   const slots=next<=deadline?1+Math.floor((deadline-next)/(120*60000)):0;
+   return left>slots;
+ });
+ // A single extended meal gap is a recoverable warning, not a failed day.
+ const severeTiming=cannotFinish||wasImpossible;
+ const intakeSeverity=Math.max(extraMeals/2,extras.load,extremeSnacks?1:0);
+ const timingSeverity=Math.min(1,cumulativeGapDeviation/180);
+ // Combine only substantial actual deviations; do not double-count projected excess.
+ const combinedSevere=over&&timingSeverity>=0.5&&intakeSeverity>=0.5&&intakeSeverity+timingSeverity>=1.25;
+ let regularRecovery=0;
+ for(let i=gaps.length-1;i>=0&&gaps[i]>=120&&gaps[i]<=180;i--)regularRecovery++;
+ const timingLoad=0.55*(1-Math.exp(-cumulativeGapDeviation/120))*Math.pow(0.8,regularRecovery);
+ const forecastLoad=Math.min(0.36,(over?0:Math.max(0,projectedExtra)*0.22)+Math.max(0,pace?.excess??0)*0.05);
+ const intakeLoad=Math.min(1,Math.max(0,intakeSeverity))*0.78;
+ const observedLoad=Math.max(timingLoad,intakeLoad)+0.25*Math.min(timingLoad,intakeLoad);
+ const red=severe||severeTiming||combinedSevere;
+ const severity=red?1:Math.min(0.74,Math.max(c.lean===2?0.3:0,observedLoad,forecastLoad));
+ const recovered=c.fuel===4&&c.lean===2;
+ const recoveryPossible=!red&&!historical&&c.fuel<=4&&c.lean<=2&&remainingFor(c,4,2)<=available;
+ const state=red?'red':recovered||c.lean===2||severity>=0.18||over||trending?'yellow':'green';
+ const reasons=[];
+ if(gumPieces>3)reasons.push(num(gumPieces)+' pieces of gum');
+ if(extremeSnacks||solidSnacks>1)reasons.push(num(solidSnacks)+' snack servings logged');
+ if(extras.condimentLoad>0)reasons.push('Condiment allowance exceeded');
+ if(combinedSevere&&!severe&&!severeTiming)reasons.push('Excess intake and irregular fueling together');
+ if(c.fuel>5)reasons.push((c.fuel-5)+' extra fueling'+(c.fuel-5===1?'':'s'));
+ if(c.lean>2||c.fuel>=5&&c.lean>1)reasons.push('Lean & Green exceeds both daily meal patterns');
+ if(portion>0)reasons.push(num(portion)+' extra meal portions');
+ if(t.carb>0&&(extras.load>0||extraMeals>0))reasons.push(num(t.carb)+' g logged extra carbs');
+ reasons.push(...extras.over.filter(x=>!reasons.includes(x)));
+ if(trending&&pace?.excess>0)reasons.push('Meals running ahead of schedule');
+ if(trending&&trends)reasons.push('High pace of optional extras');
+ if(historical||assessAt>=deadline){
+   if(!plannedMealsComplete(d.fuel)){const target=c.lean>=2?4:5;if(c.fuel<target)reasons.push((target-c.fuel)+' missed fueling'+(target-c.fuel===1?'':'s'));if(c.lean<1)reasons.push('Missed Lean & Green');}
+ }else if(cannotFinish)reasons.push('Not enough time for all remaining meals at regular intervals');
+ else if(missed>0||elapsedLate>0)reasons.push('Behind fueling schedule');
+ if(wasImpossible&&!cannotFinish)reasons.push('Regular fueling schedule could no longer be completed');
+ if(recovered&&!red)reasons.push('4 & 2 completed — a constructive alternative to abandoning the plan.');
+ else if(recoveryPossible&&state==='yellow'&&(timingIssue||c.lean===2))reasons.push('You can still finish with 4 Fuelings and 2 Lean & Green meals rather than abandoning your plan.');
+ if(firstLate>0&&ordered.length)reasons.push('Late first meal');
+ if(gaps.some(g=>g>180)||openGap>0)reasons.push('More than 3 hours between meals');
+ if(gaps.some(g=>g<120))reasons.push('Meals less than 2 hours apart');
+ return {dayPosition:nutritionDayPosition(day,now,snapshot?day:activeFoodDate()),progress:Math.max(0,Math.min(100,base)),trending,over,value,state,risk,severity,label:state==='red'?'Daily target no longer achievable':recovered?'4 & 2 completed':state==='yellow'?'Off track':planned===6?'Planned meals complete':planned===0&&extraServings===0?'Not started':'On track',reasons};
+}
+function nutritionBarVisual(m){
+ const green='#70bd79',yellow='#efc453',red='#ee8078',gray='#87969a';
+ const marker=Math.max(0,Math.min(100,m.dayPosition));
+ const completed=m.state==='red'?red:m.state==='yellow'?yellow:green;
+ const warningStart=m.state==='yellow'&&!m.over?marker*(1-Math.max(.2,Math.min(1,m.risk))):0;
+ let background=gray;
+ // A warning before the usual first fueling must remain visible without moving the clock marker.
+ if(marker===0&&m.state!=='green')background='linear-gradient(to right,'+completed+' 0%,'+completed+' 4%,'+gray+' 4%,'+gray+' 100%)';
+ if(marker>0){const stops=m.state==='yellow'&&!m.over?[green+' 0%',green+' '+warningStart+'%',yellow+' '+marker+'%']:[completed+' 0%',completed+' '+marker+'%'];background='linear-gradient(to right,'+stops.join(',')+','+gray+' '+marker+'%,'+gray+' 100%)';}
+ return {marker,background,completed,remaining:gray};
+}
+// Reconstruct the nutrition color history from logged entry times and elapsed fueling windows.
+// Keep the clock marker and steps meter behavior unchanged.
+// Continuous color mapping: green -> yellow -> orange -> red.
+function nutritionSeverityColor(value){
+ const stops=[[0,[112,189,121]],[0.46,[239,196,83]],[0.75,[239,151,79]],[1,[238,128,120]]];
+ const v=Math.max(0,Math.min(1,value));
+ for(let i=1;i<stops.length;i++)if(v<=stops[i][0]){
+   const [lo,a]=stops[i-1],[hi,b]=stops[i],f=(v-lo)/(hi-lo);
+   return 'rgb('+a.map((n,j)=>Math.round(n+(b[j]-n)*f)).join(',')+')';
+ }
+ return 'rgb(238,128,120)';
+}
+function nutritionTimelineVisual(d,l,day,activeDay,m,now=Date.now()){
+ const visual=nutritionBarVisual(m),marker=visual.marker,gray='#87969a';
+ if(day>activeDay)return {...visual,background:gray,transitions:[],state:m.state};
+ const start=dayTime(day,preferred[0]),end=dayTime(day,preferred.at(-1));
+ const through=Math.min(dayTime(day,23*60+59),day<activeDay?dayTime(day,23*60+59):now);
+ if(through<start)return {...visual,transitions:[],state:m.state};
+ const logged=[...d.fuel,...d.snacks,...d.condiments].filter(x=>Number.isFinite(x.time));
+ const times=new Set([start,through]);
+ for(let t=start+60000;t<through;t+=60000)times.add(t);
+ for(const x of logged)if(x.time>=start&&x.time<=through)times.add(x.time);
+ const dueCache=new Map(),points=[],transitions=[];
+ let lockedRed=false,redReasons=[],previousState='green',shown=0,previousTime=start,prevTarget=0;
+ const position=t=>Math.max(0,Math.min(marker,100*(t-start)/(end-start)));
+ for(const t of [...times].sort((a,b)=>a-b)){
+   const partial={...d,fuel:d.fuel.filter(x=>Number.isFinite(x.time)&&x.time<=t),snacks:d.snacks.filter(x=>Number.isFinite(x.time)&&x.time<=t),condiments:d.condiments.filter(x=>Number.isFinite(x.time)&&x.time<=t)};
+   const key=partial.fuel.length;
+   if(!dueCache.has(key))dueCache.set(key,nextFuel(day,partial.fuel));
+   const s=t===through&&day<activeDay?m:nutritionMeterState(partial,l,true,day,t,true,dueCache.get(key));
+   const elapsed=Math.max(0,(t-previousTime)/60000);
+   // Small events move color gently; larger events move it faster.
+   // Advance toward the previous target before processing a new event,
+   // so a new snack cannot recolor earlier history.
+   shown+=Math.sign(prevTarget-shown)*Math.min(Math.abs(prevTarget-shown),elapsed*(0.004+0.016*Math.abs(prevTarget-shown)));
+   if(s.state==='red'&&!lockedRed){lockedRed=true;redReasons=s.reasons.slice();}
+   const state=lockedRed?'red':s.state;
+   if(state!==previousState){transitions.push({time:t,state,reasons:lockedRed?redReasons:s.reasons.slice()});previousState=state;}
+   // Red locks the target immediately, but the visual color approaches it smoothly.
+   prevTarget=lockedRed?1:s.severity;
+   previousTime=t;
+   // Preserve event timing and use continuous colors, rather than abrupt
+   // equal-position color stops at every green/yellow boundary.
+   points.push({p:position(t),color:nutritionSeverityColor(shown)});
+ }
+ const visible=points.filter((p,i)=>i===0||i===points.length-1||i%5===0||p.color!==points[i-1].color);
+ const stops=visible.map(p=>p.color+' '+p.p.toFixed(4)+'%');
+ const finalColor=nutritionSeverityColor(shown);
+ stops.push(finalColor+' '+marker+'%',gray+' '+marker+'%',gray+' 100%');
+ return {...visual,background:'linear-gradient(to right,'+stops.join(',')+')',transitions,state:lockedRed?'red':m.state,redReasons};
+}
+function stepPaceState(count,goal,dayPosition,available){
+ const elapsed=Math.max(0,Math.min(1,dayPosition/100)),expected=goal*elapsed;
+ if(!available)return {dayPosition,state:'neutral',risk:0,over:false};
+ // A short early-day grace period and 10% tolerance avoid premature warnings.
+ const behind=count<goal&&(elapsed>=1||(elapsed>=.10&&count<expected*.90));
+ return {dayPosition,state:behind?'yellow':'green',risk:behind?Math.max(0,Math.min(1,1-count/Math.max(1,expected))):0,over:false};
+}
+function renderStepMeter(d,day=today(),now=Date.now()){
+ const available=['Health Connect','Manual','Google Health'].includes(d.stepSource)&&Number.isFinite(d.steps),count=available?Math.max(0,d.steps):0,goal=routine.goal;
+ const position=nutritionDayPosition(day,now,day),m=stepPaceState(count,goal,position,available);
+ const visual=nutritionBarVisual(m),bar=$('stepBar');
+ $('stepTotal').textContent=available?count.toLocaleString():'—';
+ bar.style.background=available?visual.background:'#87969a';
+ bar.setAttribute('aria-valuenow',String(Math.round(position)));
+ bar.setAttribute('aria-valuetext',Math.round(position)+'% of the day; '+(available?count+' of '+goal+' steps; '+(count>=goal?'goal reached':m.state==='yellow'?'behind pace':'on pace'):'step data unavailable'));
+}
+function wireSectionToggle(button,panel,onCollapse){
+ button.onclick=()=>{
+  const open=panel.hidden;panel.hidden=!open;button.setAttribute('aria-expanded',String(open));
+  if(!open&&onCollapse)onCollapse();
+ };
+}
+function nutritionMealCoaching(m,visual,historical,d,day,now=Date.now()){
+ const counts=mealCounts(d.fuel),remaining=Math.max(0,5-counts.fuel)+Math.max(0,1-counts.lean),last=d.fuel.at(-1)?.time;
+ const earliest=Math.max(now,last==null?dayTime(day,preferred[0]):last+120*60000),deadline=dayTime(day,preferred.at(-1));
+ const fiveOnePossible=counts.fuel<=5&&counts.lean<=1&&(remaining===0||(earliest<=deadline&&1+Math.floor((deadline-earliest)/(120*60000))>=remaining));
+ const next=nextFuel(day,d.fuel),nextHint=next===null?'':next<=now?' Your next meal is due now.':' Aim for '+timeLabel(next)+'.';
+ const state=visual.state||m.state;
+ const reasons=[...(visual.redReasons||[]),...m.reasons].join(' ');
+ const timing=/behind fueling|irregular fueling|hours between|hours apart|late first|missed fueling|missed Lean|ahead of schedule|regular fueling schedule|remaining meals/i.test(reasons);
+ const intake=/gum|snack|condiment|extra carb|excess intake|carbohydrate-heavy|extra fueling|extra meal|exceeds both/i.test(reasons);
+ const recovery=/4 & 2 completed/i.test(reasons);
+ const possible=/You can still finish with 4 Fuelings/i.test(m.reasons.join(' '))&&!fiveOnePossible;
+ if(state==='green')return m.label==='Not started'?'':m.label==='Planned meals complete'?'You completed your planned meals and stayed on track.':'You’re on track. Keep up the steady fueling routine.';
+ if(recovery&&state!=='red')return 'You completed a 4 & 2 day rather than abandoning your plan. '+(historical?'Aim for your usual 5 & 1 next time.':'That is a constructive alternative.');
+ const condimentOnly=!timing&&/condiment/i.test(reasons)&&! /gum|snack|carbohydrate-heavy|extra fueling|extra meal|exceeds both/i.test(reasons);
+ if(!historical&&state!=='red'&&condimentOnly)return 'Excess condiments are putting you off track. Avoid additional condiments and snacks today, and continue your regular fueling schedule to get back on track.'+(possible?' A 4 & 2 day is still an option.':'');
+ const issue=timing&&intake?'Irregular fueling and extra food intake':timing?'Irregular fueling':condimentOnly?'Excess condiments':intake?'Extra food intake':'Nutrition deviations';
+ const action=timing&&intake?'consistent fuelings and fewer extras':timing?'regular fueling intervals':intake?'keeping extras within the plan':'your planned fueling routine';
+ if(state==='red'){
+   if(historical){
+     const firstRed=visual.transitions?.find(x=>x.state==='red');
+     const when=firstRed?' by '+(new Date(firstRed.time).getHours()<12?'late morning':new Date(firstRed.time).getHours()<15?'early afternoon':new Date(firstRed.time).getHours()<18?'late afternoon':'evening'):'';
+     return issue+' put the daily target out of reach'+when+'. Next time, focus on '+action+'.';
+   }
+   return issue+' put the daily target out of reach. Continue your planned meals and focus on '+action+'.';
+ }
+ if(!historical){
+   if(!intake&&timing&&!m.over&&m.severity<0.25&&fiveOnePossible){
+     const gaps=d.fuel.slice(1).map((x,i)=>(x.time-d.fuel[i].time)/60000),lastGap=gaps.at(-1);
+     const detail=lastGap>180&&lastGap<=210?'Your last fueling was slightly delayed.':lastGap<120&&lastGap>=90?'Your last fueling was a little early.':'Your fueling timing is slightly off pace.';
+     return detail+' Your 5 & 1 day is still on track.'+nextHint;
+   }
+   if(!intake&&!timing&&m.severity<0.25&&fiveOnePossible)return 'A small deviation is developing, but your 5 & 1 day is still achievable.'+nextHint;
+   if(possible&&!timing&&!intake)return 'A 4 & 2 day is still an option. Continue your remaining meals at regular intervals.';
+   const verb=issue==='Irregular fueling'||issue==='Extra food intake'?' is':' are';
+   const guidance=intake?'Avoid additional extras and continue your regular fueling schedule to get back on track.': 'Continue your planned meals at regular intervals.';
+   return issue+verb+' putting you off track. '+guidance+(possible?' A 4 & 2 day is still an option.':'');
+ }
+ return issue+' took you off track. Next time, focus on '+action+'.';
+}
+
+function nutritionCoachingSummary(m,visual,historical,d,day,now=Date.now(),parts=false){
+ const meal=nutritionMealCoaching(m,visual,historical,d,day,now);
+ // Steps and water are independent coaching signals, not nutrition color penalties.
+ if(historical||day!==today())return parts?{meal,steps:'',water:''}:meal;
+ const position=nutritionDayPosition(day,now,day),fraction=Math.max(0,Math.min(1,position/100));let steps='',waterTip='';
+ const goal=Number.isFinite(routine.goal)&&routine.goal>0?routine.goal:8000;
+ const available=['Health Connect','Manual','Google Health'].includes(d.stepSource)&&Number.isFinite(d.steps);
+ if(available){
+   const count=Math.max(0,d.steps),stale=['Health Connect','Google Health'].includes(d.stepSource)&&Number.isFinite(d.stepsReadAt)&&now-d.stepsReadAt>30*60000;
+   if(count>=goal)steps='Step goal reached.';
+   else if(stale)steps='Step data may be out of date.';
+   else if(stepPaceState(count,goal,position,true).state==='yellow')steps='Steps are behind pace; a short walk could help.';
+   else if(fraction>=.10)steps='Steps are on pace.';
+ }
+ const waterGoal=Number.isFinite(routine.waterGoal)&&routine.waterGoal>=0?routine.waterGoal:64;
+ const water=(d.water||[]).reduce((n,e)=>n+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0);
+ const waterPace=waterPaceState(water,waterGoal,position);
+ if(waterGoal>0){
+  if(water>=waterGoal)waterTip='Water goal reached.';
+  else if(waterPace.state==='red')waterTip='Water is significantly behind pace. Sip steadily; do not rush to catch up.';
+  else if(waterPace.state==='yellow')waterTip='Water is behind pace; sip steadily.';
+  else if(fraction>=.15)waterTip='Water is on pace.';
+ }
+ return parts?{meal,steps,water:waterTip}:[meal,steps,waterTip].filter(Boolean).join(' ');
+}
+function compactFuelAdvice(m,visual,message){
+ if(!message)return 'Fueling: ready to start.';
+ const state=visual.state||m.state;
+ const reasons=[...(visual.redReasons||[]),...(m.reasons||[])].join(' ');
+ if(state==='green')return /completed your planned meals/i.test(message)?'Fueling: daily plan complete.':'Fueling: on track.';
+ if(state==='red')return /condiment/i.test(message)?'Fueling: excess condiments; off plan.':/extra food|extra intake/i.test(message)?'Fueling: extras exceeded plan.':/irregular/i.test(message)?'Fueling: timing off plan.':'Fueling: daily target out of reach.';
+ if(/completed a 4 & 2/i.test(message))return 'Fueling: 4 & 2 plan complete.';
+ if(/slightly delayed/i.test(message))return 'Fueling: a little late; still on track.';
+ if(/little early/i.test(message))return 'Fueling: a little early; still on track.';
+ if(/slightly off pace|small deviation/i.test(message))return 'Fueling: slight timing deviation.';
+ if(/excess condiments/i.test(message))return 'Fueling: limit extra condiments.';
+ if(/irregular fueling and extra/i.test(message))return 'Fueling: space meals; limit extras.';
+ if(/extra food intake/i.test(message))return 'Fueling: limit extras today.';
+ if(/4 & 2 day is still an option/i.test(message))return 'Fueling: 4 & 2 still achievable.';
+ if(/irregular fueling/i.test(message)||/hours between|hours apart|late first/i.test(reasons))return 'Fueling: keep meals 2–3 hours apart.';
+ return 'Fueling: return to planned meals.';
+}
+function compactWaterAdvice(message){
+ if(/goal reached/i.test(message))return 'Water: goal reached.';
+ if(/significantly behind/i.test(message))return 'Water: far behind; sip steadily.';
+ if(/behind/i.test(message))return 'Water: behind pace; sip steadily.';
+ if(/on pace/i.test(message))return 'Water: on pace.';
+ return 'Water: ready to log.';
+}
+function compactActivityAdvice(steps,workout){
+ const stepStatus=/goal reached/i.test(steps)?'step goal met':/out of date/i.test(steps)?'steps need sync':/behind/i.test(steps)?'steps behind':/on pace/i.test(steps)?'steps on pace':'steps pending';
+ const workoutStatus=/rest day/i.test(workout)?'rest day':/complete/i.test(workout)?'workout done':/still to do/i.test(workout)?'workout due today':'no workout';
+ return 'Exercise: '+stepStatus+' · '+workoutStatus;
+}
+function coachingLine(id,message,tone='neutral',full=message){
+ const el=$(id);el.textContent=message;el.hidden=!message;el.dataset.tone=tone;el.title=full||message;el.setAttribute('aria-label',full||message);
+}
+function setCoachingDetail(id,message,tone){
+ const el=$(id);el.textContent=message;el.dataset.tone=tone;
+}
+function renderFuelWaterDetails(m,visual,d,day,advice,now=Date.now()){
+ const counts=mealCounts(d.fuel),fourTwo=counts.lean>=2;
+ const targetFuel=fourTwo?4:5,targetLean=fourTwo?2:1,next=nextFuel(day,d.fuel);
+ const mealStatus=counts.fuel+' of '+targetFuel+' fuelings and '+counts.lean+' of '+targetLean+' Lean & Green meals logged.';
+ const nextText=next===null?' Planned meals complete.':next<=now?' Your next meal is due.':' Next planned meal: '+timeLabel(next)+'.';
+ setCoachingDetail('coachFuelDetail',mealStatus+nextText+' '+(advice.meal||'Start with your planned fueling and continue at regular intervals.'),visual.state||m.state);
+ const current=foodDay(today()),goal=Number.isFinite(routine.waterGoal)&&routine.waterGoal>=0?routine.waterGoal:64;
+ const water=(current.water||[]).reduce((n,e)=>n+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0);
+ const position=nutritionDayPosition(today(),now,today()),pace=waterPaceState(water,goal,position);
+ const expected=Math.round(goal*position/100);
+ const waterText=goal<=0?num(water)+' oz logged. Water goal is disabled in Settings.':num(water)+' of '+num(goal)+' oz logged; about '+expected+' oz expected by now. '+(advice.water||'Log water as you drink it throughout the day.');
+ setCoachingDetail('coachWaterDetail',waterText,pace.state);
+}
+function renderActivityDetails(day,entry,scheduled,rows,stepsAdvice){
+ const d=foodDay(day),goal=Number.isFinite(routine.goal)&&routine.goal>0?routine.goal:8000,now=Date.now();
+ const available=['Health Connect','Manual','Google Health'].includes(d.stepSource)&&Number.isFinite(d.steps);
+ const stale=available&&['Health Connect','Google Health'].includes(d.stepSource)&&Number.isFinite(d.stepsReadAt)&&now-d.stepsReadAt>30*60000;
+ const position=nutritionDayPosition(day,now,day),expected=Math.round(goal*position/100),count=available?Math.max(0,d.steps):0;
+ const steps=available?count.toLocaleString()+' of '+goal.toLocaleString()+' steps logged; about '+expected.toLocaleString()+' expected by now. '+(stepsAdvice||'Keep moving at a comfortable pace.'): 'No step data is available yet. Check health sync or your tracking settings.';
+ setCoachingDetail('coachStepsDetail',steps,stale?'yellow':available?stepPaceState(count,goal,position,true).state:'neutral');
+ const challenge=challengePaceState(rows,baseCount()),done=rows.filter(r=>r.complete&&!r.rest).length;
+ const status=!scheduled?'No workout scheduled today.':entry?.rest?'Today is a rest day.':workoutComplete(entry)?'Today’s workout is complete.':'Today’s workout has '+workoutChecks(entry).filter(Boolean).length+' of 5 exercises completed.';
+ const follow=challenge.progress>=1?'Challenge complete.':challenge.missed?'Missed days extend the challenge; resume your planned progression at a comfortable pace.':'Keep following your scheduled workouts and rest when needed.';
+ setCoachingDetail('coachWorkoutDetail',status+' '+done+' workouts completed; '+challenge.missed+' missed days. '+follow,challenge.state);
+}
+// The overall bar tracks today's elapsed time, not the average of incompatible meter lengths.
+function overallDayState(fuel,water,steps,workout,challenge,position){
+ const daily=[fuel,water,steps,workout].filter(s=>s==='green'||s==='yellow'||s==='red');
+ const red=daily.filter(s=>s==='red').length,yellow=daily.filter(s=>s==='yellow').length;
+ const challengeWarning=challenge==='red'||challenge==='yellow';
+ const state=!daily.length?'neutral':red>0||(position>=100&&yellow>=2)?'red':yellow>0||challengeWarning?'yellow':'green';
+ return {state,position,known:daily.length,red,yellow,challengeWarning};
+}
+let overallFuelState='neutral';
+function renderOverallMeter(rows,entry,scheduled,now=Date.now()){
+ const day=today(),d=foodDay(day),position=nutritionDayPosition(day,now,day);
+ const water=(d.water||[]).reduce((n,e)=>n+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0);
+ const waterGoal=Number.isFinite(routine.waterGoal)&&routine.waterGoal>=0?routine.waterGoal:64;
+ const waterState=waterPaceState(water,waterGoal,position).state;
+ const goal=Number.isFinite(routine.goal)&&routine.goal>0?routine.goal:8000;
+ const available=['Health Connect','Manual','Google Health'].includes(d.stepSource)&&Number.isFinite(d.steps);
+ const stale=available&&['Health Connect','Google Health'].includes(d.stepSource)&&Number.isFinite(d.stepsReadAt)&&now-d.stepsReadAt>30*60000;
+ const steps=stepPaceState(available?Math.max(0,d.steps):0,goal,position,available&&!stale).state;
+ const challenge=challengePaceState(rows,baseCount());
+ const workout=!scheduled||entry?.rest?'neutral':workoutComplete(entry)?'green':position>=100?'red':position>=80?'yellow':'green';
+ const m=overallDayState(overallFuelState,waterState,steps,workout,challenge.state,position);
+ const bar=$('overallBar'),label=m.state==='red'?'Significantly off target':m.state==='yellow'?'Some areas need attention':m.state==='green'?'On track':'Awaiting data';
+ bar.style.background=adherenceMeterBackground(position/100,m.state);
+ bar.setAttribute('aria-valuenow',String(Math.round(position)));
+ bar.setAttribute('aria-valuetext',Math.round(position)+'% of planned day elapsed; '+label);
+ const names=[['Fueling',overallFuelState],['Water',waterState],['Steps',steps],['Today’s workout',workout]].filter(([,s])=>s==='yellow'||s==='red').map(([name,s])=>name+(s==='red'?' significantly off target':' needs attention'));
+ const detail=[label+'.',names.length?names.join('; ')+'.':'No current daily warnings.',challenge.state!=='green'?'The monthly exercise challenge is behind schedule.':'',!available||stale?'Step data is unavailable or stale and is not scored.':'',waterGoal===0?'Water goal is disabled and is not scored.':''].filter(Boolean).join(' ');
+ setCoachingDetail('coachOverallDetail',detail,m.state);
+}
+let lastActivityCoaching='';
+function refreshWorkoutCoaching(){
+ const day=today(),entry=state.logs[day],index=diff(parse(day),parse(state.start)),rows=workoutRows(),scheduled=index>=0&&index<rows.length;
+ const workout=!scheduled?'':entry?.rest?'Rest day.':workoutComplete(entry)?'Workout complete.': 'Workout still to do.';
+ const activity=[lastActivityCoaching,workout].filter(Boolean).join(' ');
+ coachingLine('coachActivity',compactActivityAdvice(lastActivityCoaching,workout),/behind|out of date/i.test(lastActivityCoaching)?'yellow':/goal reached|on pace/i.test(lastActivityCoaching)||workoutComplete(entry)?'green':'neutral',activity);
+ renderActivityDetails(day,entry,scheduled,rows,lastActivityCoaching);
+ renderOverallMeter(rows,entry,scheduled);
+ $('coachEmpty').hidden=['coachFuel','coachWater','coachActivity'].some(id=>!$(id).hidden);
+}
+function renderDashboardCoaching(m,visual,d,day){
+ const advice=nutritionCoachingSummary(m,visual,false,d,day,Date.now(),true);
+ const tone=visual.state||m.state;
+ overallFuelState=tone;
+ coachingLine('coachFuel',compactFuelAdvice(m,visual,advice.meal),tone,advice.meal);
+ coachingLine('coachWater',routine.waterGoal===0?'Water: goal disabled.':compactWaterAdvice(advice.water),routine.waterGoal===0||!advice.water?'neutral':/significantly behind/i.test(advice.water)?'red':/behind/i.test(advice.water)?'yellow':'green',advice.water);
+ renderFuelWaterDetails(m,visual,d,day,advice);
+ lastActivityCoaching=advice.steps;refreshWorkoutCoaching();
+}
+
+function renderNutritionMeter(d,l,day=activeFoodDate(),activeDay=activeFoodDate()){
+ const m=nutritionMeterState(d,l,day===activeDay,day),colors={green:'#a8e4a8',yellow:'#f4cc65',red:'#ff9b91',neutral:'#b3c1c3'};
+ if(!$('nutritionDetails')){
+  $('fuelBar').style.display='none';
+  const panel=$('nutritionExtra'),history=$('foodHistoryDetails');if(history)panel.append(history);
+  const breakdown=$('nutritionBreakdown')||$('extraCounts')?.parentElement;
+  const note=document.createElement('p');note.id='nutritionDetails';note.className='muted';note.style.cssText='font-size:13px;margin:10px 0 0';
+  if(breakdown){panel.insertBefore(breakdown,history||null);breakdown.hidden=false;breakdown.append(note);}else{panel.insertBefore(note,history||null);}
+  $('openFoodScanner').onclick=openFoodScanner;
+  wireSectionToggle($('fuelExpand'),panel);
+ }
+ const counts=mealCounts(d.fuel);$('fuelTotal').textContent=counts.fuel+' of '+(counts.lean>=2?4:5);
+ const visual=nutritionTimelineVisual(d,l,day,activeDay,m);$('nutritionTrack').style.background=visual.background;
+ const displayState=visual.state||m.state;
+ $('nutritionTrack').setAttribute('aria-valuenow',String(Math.round(visual.marker)));
+ $('nutritionTrack').setAttribute('aria-valuetext','Approximate position in the fueling day, '+(displayState==='red'?'Daily target no longer achievable':m.label));
+ const note=$('nutritionDetails');note.textContent=day!==activeDay?nutritionMealCoaching(m,visual,true,d,day):'';note.hidden=!note.textContent;
+ if(day===activeDay){renderDashboardCoaching(m,visual,d,day)}else{
+  const current=foodDay(activeDay),currentMeter=nutritionMeterState(current,l,true,activeDay);
+  renderDashboardCoaching(currentMeter,nutritionTimelineVisual(current,l,activeDay,activeDay,currentMeter),current,activeDay);
+ }
+ note.style.color='#e4eaeb';
+ $('extraStatus').textContent='';
+ renderExtraBreakdown(d,l,m);
+ return m;
+}
+function renderExtras(d){return renderNutritionMeter(d,routine.extraLimits)}
+function renderExtraBreakdown(d,l,meter){
+ let t=extraStats(d),m=extraMessages(d),counts=mealCounts(d.fuel);
+ const recovery=counts.lean>=2&&counts.fuel<=4;
+ if($('mealCounts'))$('mealCounts').textContent=counts.fuel+' of '+(recovery?4:5)+' fuelings · '+counts.lean+' of '+(recovery?2:1)+' Lean & Green'+(recovery?' · 4 & 2 alternative':'');
+ $('extraCounts').textContent='Snacks: '+num(t.snack)+'  ·  Condiments: '+num(t.condiment);
+ $('extraCarbs').textContent='Extra carbs: '+num(t.carb)+' g'+(t.unknown?' known':'');
+ $('extraCarbs').style.fontWeight='700';
+ $('extraWarning').textContent='';
+ $('extraWarning').style.color=meter.state==='red'?'#ff9b91':'#f4cc65';
+}
+
+// Legacy custom allowance data is preserved but no longer used.
+function alertExtras(before,after){let newly=after.over.filter(x=>!before.over.some(y=>y===x));if(!newly.length)return;try{navigator.vibrate?.([200,100,200]);if('Notification'in window&&Notification.permission==='granted')new Notification('Fuel Forward · Extra limit exceeded',{body:newly.join(' • ')})}catch(e){}}
+function logExtra(food,quantity=1){let d=routineDay(),before=extraMessages(d),entries=extraKind==='snack'?d.snacks:d.condiments;entries.push({...food,quantity,...newFoodTime()});const itemKey=extraKind+':'+food.name.trim().toLowerCase(),total=(extraSessionCounts.get(itemKey)||0)+quantity;extraSessionCounts.set(itemKey,total);routineSave();renderRoutine();const notice=$('extraLogged');if(notice)notice.textContent='Logged '+num(total)+' × '+food.name;alertExtras(before,extraMessages(d))}
+function openExtra(kind){if(!$('snackDialog').open||extraKind!==kind)extraSessionCounts.clear();extraKind=kind;$('extraLogged').textContent='';$('snackTitle').textContent=kind==='snack'?'Log snack or gum':'Log condiment';$('snackOptions').replaceChildren();for(let food of routine.extraFoods[kind]){let b=document.createElement('button');b.type='button';b.textContent=food.name+(food.serving?' · '+food.serving:'')+' · '+(food.grams==null?'carbs unknown':(food.estimated?'~':'')+num(food.grams)+' g carbs');b.onclick=()=>logExtra(food);$('snackOptions').append(b)}$('snackCustom').value='';$('extraServing').value='';$('extraGrams').value='';$('extraQuantity').value=1;$('extraDetails').open=!routine.extraFoods[kind].length;if(!$('snackDialog').open)$('snackDialog').showModal()}
+function readExtra(){let name=$('snackCustom').value.trim();if(!name)return null;return {name,serving:$('extraServing').value.trim(),grams:$('extraGrams').value===''?null:$('extraGrams').valueAsNumber}}
+$('snackNow').onclick=()=>openExtra('snack');$('condimentNow').onclick=()=>openExtra('condiment');$('snackClose').onclick=()=>$('snackDialog').close();$('snackForm').onsubmit=e=>{e.preventDefault();let f=readExtra();if(f)logExtra(f,$('extraQuantity').valueAsNumber)};$('snackFavorite').onclick=()=>{if(!$('snackForm').reportValidity())return;let f=readExtra();if(!f)return;let a=routine.extraFoods[extraKind],i=a.findIndex(x=>x.name.toLowerCase()===f.name.toLowerCase());if(i<0)a.push(f);else a[i]=f;routineSave();openExtra(extraKind);$('extraLogged').textContent='Favorite saved.'};
+const fuelAlarmStartup=Date.now();
+let nativeFuelAlarms=false,lastFuelAlarmPayload='',webAlarmContext=null,webAlarmTarget=0;
+routine.fuelAlerts={sound:true,vibrate:true,volume:80,...(routine.fuelAlerts||{})};
+function alarmBridge(action,extra={}){
+ try{window.ThriveHealth?.postMessage(JSON.stringify({action,...extra}))}catch(e){}
+}
+function syncFuelAlarm(force=false){
+ const day=activeFoodDate(),d=foodDay(day),next=nextFuel(day,d.fuel),now=Date.now();
+ // Stop old alerts after the meal is recorded; after the final meal schedule tomorrow's first reminder.
+ const tomorrow=iso(add(parse(today()),1));
+ const target=next===null||next<now-40*60000?dayTime(tomorrow,preferred[0]):next;
+ const kind=target===next?nextName(d.fuel):'meal';
+ const p={target,kind,sound:!!routine.fuelAlerts.sound,vibrate:!!routine.fuelAlerts.vibrate,volume:Math.min(100,Math.max(10,Number(routine.fuelAlerts.volume)||80))};
+ if(webAlarmTarget&&webAlarmTarget!==next){if($('fuelAlarmDialog').open)$('fuelAlarmDialog').close();webAlarmTarget=0}
+ if(nativeFuelAlarms){const key=JSON.stringify(p);if(force||key!==lastFuelAlarmPayload){lastFuelAlarmPayload=key;alarmBridge('scheduleFuelAlarm',p)}}
+}
+function applyFuelAlarmStatus(msg){
+ nativeFuelAlarms=true;
+ $('fuelNotifyStatus').textContent=msg.allowed?(msg.exact?'Notifications enabled.':'Notifications enabled. Android may delay alarms.'):'Enable notifications to receive reminders when the app is closed.';
+ $('fuelNotify').textContent=msg.allowed?'Notification settings':'Enable notifications';
+ $('fuelExact').hidden=!!msg.exact;
+ if($('fuelAlarmDialog').open)$('fuelAlarmDialog').close();
+ syncFuelAlarm();
+}
+function unlockFuelAudio(){
+ if(nativeFuelAlarms||!routine.fuelAlerts.sound)return;
+ try{const A=window.AudioContext||window.webkitAudioContext;if(!A)return;webAlarmContext=webAlarmContext||new A();if(webAlarmContext.state==='suspended')webAlarmContext.resume().catch(()=>{})}catch(e){}
+}
+document.addEventListener('pointerdown',unlockFuelAudio,{passive:true});
+function webAlarmSound(strong){
+ if(!routine.fuelAlerts.sound||!webAlarmContext||webAlarmContext.state!=='running')return;
+ try{const a=webAlarmContext,now=a.currentTime,volume=Math.min(1,Math.max(.1,routine.fuelAlerts.volume/100));for(let i=0;i<(strong?4:1);i++){const o=a.createOscillator(),g=a.createGain(),t=now+i*.43;o.type='sine';o.frequency.value=i%2?740:988;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(volume*.35,t+.025);g.gain.exponentialRampToValueAtTime(.001,t+.28);o.connect(g);g.connect(a.destination);o.start(t);o.stop(t+.30)}}catch(e){}
+}
+function browserFuelAlarm(target,now,d){
+ if(now<target-15*60000||now>target+40*60000)return;
+ const snooze=routine.fuelSnooze?.target===target?routine.fuelSnooze.until:0;
+ if(snooze&&now<snooze)return;
+ const stage=snooze?'snooze-'+snooze:now>=target+10*60000?'late':now>=target?'due':'pre';
+ const key='fuel-'+target+'-'+stage;
+ if(routine.notified[key]||(stage==='pre'&&routine.notified['target-'+target]))return;
+ routine.notified[key]=true;routineSave();
+ const strong=stage!=='pre',title=strong?'Time to fuel!':'Fueling coming up',body=strong?'Your next '+nextName(d.fuel)+' is due.':'Your target is '+timeLabel(target)+'.';
+ if(routine.fuelAlerts.vibrate)try{navigator.vibrate?.(strong?[500,200,500,200,700]:[200,100,200])}catch(e){}
+ webAlarmSound(strong);
+ if('Notification'in window&&Notification.permission==='granted')try{
+  if(navigator.serviceWorker)navigator.serviceWorker.getRegistration().then(reg=>{if(reg)reg.showNotification(title,{body,tag:'fuel-alarm',silent:true}).catch(()=>{});else try{new Notification(title,{body,tag:'fuel-alarm',silent:true})}catch(e){}}).catch(()=>{});
+  else new Notification(title,{body,tag:'fuel-alarm',silent:true});
+ }catch(e){}
+ if(strong&&!document.hidden){webAlarmTarget=target;$('fuelAlarmMessage').textContent=body;if(!$('fuelAlarmDialog').open)$('fuelAlarmDialog').showModal()}
+}
+$('fuelAlarmOpen').onclick=()=>$('fuelAlarmDialog').close();
+$('fuelAlarmSnooze').onclick=()=>{if(webAlarmTarget){routine.fuelSnooze={target:webAlarmTarget,until:Date.now()+10*60000};routineSave()}$('fuelAlarmDialog').close()};
+function renderFuelAlertSettings(){
+ $('fuelSound').checked=!!routine.fuelAlerts.sound;$('fuelVibration').checked=!!routine.fuelAlerts.vibrate;
+ $('fuelVolume').value=routine.fuelAlerts.volume;$('fuelVolumeValue').textContent=routine.fuelAlerts.volume+'%';$('fuelVolumeRow').hidden=!routine.fuelAlerts.sound;
+}
+function saveFuelAlertSettings(){routine.fuelAlerts.sound=$('fuelSound').checked;routine.fuelAlerts.vibrate=$('fuelVibration').checked;routine.fuelAlerts.volume=Number($('fuelVolume').value);routineSave();renderFuelAlertSettings();syncFuelAlarm()}
+$('fuelSound').onchange=saveFuelAlertSettings;$('fuelVibration').onchange=saveFuelAlertSettings;$('fuelVolume').oninput=saveFuelAlertSettings;
+$('fuelExact').onclick=()=>alarmBridge('fuelExactPermission');
+$('fuelNotify').onclick=async()=>{
+ if(nativeFuelAlarms){alarmBridge('fuelNotificationPermission');return}
+ const el=$('fuelNotifyStatus');if(!('Notification'in window)){el.textContent='Install the updated Android APK for background alarms.';return}
+ try{const permission=await Notification.requestPermission();el.textContent=permission==='granted'?'Permission granted. Browser reminders require the app to remain active.':'Notifications not enabled.'}catch(e){el.textContent='Install the updated Android APK for background alarms.'}
+};
+renderFuelAlertSettings();
+
+$('stepGoal').value=routine.goal;$('stepGoalSave').onclick=()=>{let v=$('stepGoal').valueAsNumber;if(Number.isInteger(v)&&v>0&&v<=200000){routine.goal=v;routineSave();renderRoutine()}};
+if($('waterGoal')&&$('waterGoalSave')){$('waterGoal').value=Number.isFinite(routine.waterGoal)?routine.waterGoal:64;$('waterGoalSave').onclick=()=>{const v=$('waterGoal').valueAsNumber;if(Number.isFinite(v)&&v>=0&&v<=200){routine.waterGoal=v;routineSave();renderRoutine()}};}
+$('fuelCalendar').onclick=()=>{let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Fuel Forward//Fueling//EN','CALSCALE:GREGORIAN'];for(let i=0;i<meals.length;i++){let m=preferred[i],t=String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');lines.push('BEGIN:VEVENT','UID:step-it-up-fuel-'+today()+'-'+i+'@local','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,''),'DTSTART:'+stamp(parse(today()),t),'DURATION:PT10M','RRULE:FREQ=DAILY','SUMMARY:'+meals[i].name,'BEGIN:VALARM','TRIGGER:-PT15M','ACTION:DISPLAY','DESCRIPTION:Upcoming '+meals[i].name,'END:VALARM','END:VEVENT')}lines.push('END:VCALENDAR');download('step-it-up-fueling-reminders.ics','text/calendar',lines.join('\r\n')+'\r\n')};
+
+function compositionFields(){return [["weightLb","Weight","lb"],["bmi","BMI",""],["bodyFatPct","Body Fat","%"],["fatFreeLb","Fat-free Body Weight","lb"],["subFat","Subcutaneous Fat","%"],["visceral","Visceral Fat",""],["waterPct","Body Water","%"],["skeletal","Skeletal Muscle","%"],["muscleLb","Muscle Mass","lb"],["boneLb","Bone Mass","lb"],["protein","Protein","%"],["bmr","BMR"," kcal/day"],["metAge","Metabolic Age",""]]}
+function compositionPut(date,key,value,time,source,color){if(!Number.isFinite(value)||value<0||!Number.isFinite(time))return;let d=foodDay(date);d.composition=d.composition||{};let old=d.composition[key];if(!old||time>old.time||(time===old.time&&source!=='Health Connect'))d.composition[key]={value,time,source,...(color?{color}:{})}}
+// Optional local personal profile. Never infer sex or date of birth from measurements.
+// A partial ISO date preserves the user's actual precision instead of inventing a birthday.
+function profileAgeRange(birth,date){
+ if(!/^\d{4}(?:-\d{2}(?:-\d{2})?)?$/.test(birth||'')||!/^\d{4}-\d{2}-\d{2}$/.test(date||''))return null;
+ const [y,m,d]=birth.split('-').map(Number);
+ const [cy,cm,cd]=date.split('-').map(Number);
+ if(y<1900||y>cy||m!==undefined&&(m<1||m>12)||d!==undefined&&(d<1||d>new Date(Date.UTC(y,m,0)).getUTCDate()))return null;
+ const earliest=birth.length===4?birth+'-01-01':birth.length===7?birth+'-01':birth;
+ if(earliest>date)return null;
+ const latest=birth.length===4?birth+'-12-31':birth.length===7?birth+'-'+String(new Date(Date.UTC(y,m,0)).getUTCDate()).padStart(2,'0'):birth;
+ const ageAt=x=>cy-y-(date.slice(5)<x.slice(5)?1:0);
+ const low=Math.max(0,ageAt(latest)),high=ageAt(earliest);
+ return low<=120&&high>=0?{low,high:Math.min(120,high)}:null;
+}
+function profileAge(birth,date){const r=profileAgeRange(birth,date);return r?Math.round((r.low+r.high)/2):null}
+function heightParts(m){if(!Number.isFinite(m)||m<=0)return ['',''];const inches=Math.round(m/0.0254*10)/10,feet=Math.floor(inches/12);return [feet,Math.round((inches-feet*12)*10)/10]}
+function heightFromParts(feet,inches){if(feet===''&&inches==='')return null;if(feet==='')return NaN;const ft=Number(feet),inch=inches===''?0:Number(inches),total=ft*12+inch;return Number.isInteger(ft)&&ft>=1&&ft<=8&&Number.isFinite(inch)&&inch>=0&&inch<12&&total>=20&&total<=100?total*0.0254:NaN}
+function syncedHeight(date){
+ const rows=Object.entries(routine.days).filter(([day,e])=>day<=date&&e.composition?.heightM?.value>=0.508&&e.composition.heightM.value<=2.54).sort((a,b)=>b[0].localeCompare(a[0]));
+ return rows[0]?.[1]?.composition?.heightM||null;
+}
+function profileHeight(date){return syncedHeight(date)?.value||routine.compositionHeightM||syncedHeight(today())?.value||null}
+function estimateRestingEnergy(weightLb,heightM,age,sex){
+ if(!Number.isFinite(weightLb)||weightLb<=0||!Number.isFinite(heightM)||heightM<0.508||heightM>2.54||!Number.isInteger(age)||age<19||age>78||!['male','female'].includes(sex))return null;
+ const value=10*weightLb*0.45359237+625*heightM-5*age+(sex==='male'?5:-161);
+ return value>0?Math.round(value):null;
+}
+function renderProfile(){
+ const synced=syncedHeight(today()),note=$('profileHeightStatus'),r=profileAgeRange(routine.profile?.birthDate,today());
+ if(note){const p=heightParts(synced?.value);note.textContent=synced?'Synced height: '+p[0]+' ft '+p[1]+' in. Used automatically.':'No synced height available. Your saved height is used if provided.'}
+ const el=$('profileAge');if(el)el.textContent=!r?'':r.low===r.high?'Age: '+r.low+' years':'Age: '+r.low+'–'+r.high+' years (approx.)';
+}
+function compositionDay(date,d){
+ const out={...(d.composition||{})};
+ function set(k,v,t,source){if(Number.isFinite(v)&&Number.isFinite(t)&&(!out[k]||t>out[k].time))out[k]={value:v,time:t,source}}
+ if(d.weightSource==='Health Connect')set('weightLb',d.weightLb,d.weightTime,'Health Connect');
+ set('bodyFatPct',d.bodyFatPct,d.bodyFatTime,d.bodyFatSource||'Health Connect');
+ let w=out.weightLb, fat=out.bodyFatPct, water=out.waterLb;
+ const paired=(a,b)=>a&&b&&(Math.abs(a.time-b.time)<=15*60000||(a.source==='Manual'&&b.source==='Manual'));
+ const height=profileHeight(date);
+ if(w&&height>0&&!out.bmi)set('bmi',w.value*0.45359237/(height*height),w.time,'Calculated');
+ if(w&&height&&!out.bmr){const age=profileAge(routine.profile?.birthDate,date),ree=estimateRestingEnergy(w.value,height,age,routine.profile?.sex);if(ree!==null)set('bmr',ree,w.time,'Estimated resting energy (Mifflin–St Jeor)');}
+ if(paired(w,fat)&&!out.fatFreeLb)set('fatFreeLb',w.value*(1-fat.value/100),Math.max(w.time,fat.time),'Calculated');
+ if(paired(w,water)&&w.value>0&&!out.waterPct&&water.value<=w.value)set('waterPct',100*water.value/w.value,Math.max(w.time,water.time),'Calculated');
+ return out;
+}
+// Reference colors are screening / scale-app comparisons, not diagnoses.
+// Example profile cutoffs are opt-in, not generalized to every user.
+// Automatic adult screening references; source and personal ranges have priority.
+function exampleScaleColor(key,v,source,sex,confirmed){
+ if(key==='bodyFatPct'){
+  if(v<=0||v>100)return 'neutral';
+  if(sex==='male')return v<6?'yellow':v<25?'green':'red';
+  if(sex==='female')return v<14?'yellow':v<32?'green':'red';
+  return v<6?'yellow':v>=32?'red':v>=14&&v<25?'green':'neutral';
+ }
+ const scale=/^(FITINDEX|RENPHO)$/i.test(source||'');
+ if(!confirmed&&!(sex==='male'&&scale))return 'neutral';
+ switch(key){
+  case 'subFat':return v>=0&&v<=100?(v>=8.6&&v<=16.7?'green':'yellow'):'neutral';
+  case 'visceral':return v>=0?(v<11?'green':v<15?'yellow':'red'):'neutral';
+  case 'waterPct':return v>0&&v<=100?(v>=50?'green':'yellow'):'neutral';
+  case 'skeletal':return v>0&&v<=100?(v>=49?'green':'yellow'):'neutral';
+  case 'protein':return v>0&&v<=100?(v>=16?'green':'yellow'):'neutral';
+  case 'muscleLb':return confirmed&&v>0?(v>=111.2?'green':'yellow'):'neutral';
+  case 'boneLb':return confirmed&&v>0?(v>=5.6?'green':'yellow'):'neutral';
+  case 'bmr':return confirmed&&scale&&v>0?(v>=1644?'green':'yellow'):'neutral';
+  default:return 'neutral';
+ }
+}
+// ESPEN / GLIM low FFMI thresholds: 15 female, 17 male (kg/m²).
+// The additional 1 kg/m² yellow buffer is a Fuel Forward design choice, not a validated cutoff.
+function fatFreeMassReference(pounds,height,sex){
+ if(!Number.isFinite(pounds)||pounds<=0||!Number.isFinite(height)||height<0.508||height>2.54||!['female','male'].includes(sex))return null;
+ const index=pounds*0.45359237/(height*height),low=sex==='female'?15:17;
+ return {index,level:index+1e-9<low?'red':index+1e-9<low+1?'yellow':'green'};
+}
+function compositionClassification(key,m,date=today(),context={}){
+ if(!Number.isFinite(m?.value))return {level:'neutral',basis:''};
+ const v=m.value;
+ if(['red','yellow','green'].includes(m.color))return {level:m.color,basis:'Source classification'};
+ const r=routine.compositionRanges?.[key];
+ if(r){
+  if((Number.isFinite(r.rl)&&v<r.rl)||(Number.isFinite(r.rh)&&v>r.rh))return {level:'red',basis:'Personal reference range'};
+  if((Number.isFinite(r.gl)&&v<r.gl)||(Number.isFinite(r.gh)&&v>r.gh))return {level:'yellow',basis:'Personal reference range'};
+  if(Number.isFinite(r.gl)||Number.isFinite(r.gh))return {level:'green',basis:'Personal reference range'};
+ }
+ const age=profileAgeRange(routine.profile?.birthDate,date);
+ if(age&&age.low<20)return {level:'neutral',basis:''};
+ const ageNote=!age?' (adult assumed)':'';
+ if(key==='weightLb'||key==='bmi'){
+  const h=profileHeight(date),pairedBmi=context.bmi&&Number.isFinite(context.bmi.time)&&Number.isFinite(m.time)&&Math.abs(context.bmi.time-m.time)<=15*60000?context.bmi.value:null;
+  const bmi=key==='bmi'?v:h>0?v*0.45359237/(h*h):pairedBmi;
+  if(Number.isFinite(bmi)&&bmi>0)return {level:bmi>=30?'red':bmi>=25||bmi<18.5?'yellow':'green',basis:'Adult BMI screening'+ageNote};
+ }
+ if(key==='fatFreeLb'){
+  const ff=fatFreeMassReference(v,profileHeight(date),routine.profile?.sex);
+  if(ff)return {level:ff.level,basis:'FFMI '+ff.index.toFixed(1)+' kg/m² · low-mass screening'+ageNote};
+ }
+ const sex=routine.profile?.sex,confirmed=!!routine.exampleScaleRanges&&sex!=='female';
+ const level=exampleScaleColor(key,v,m.source,sex,confirmed);
+ if(level!=='neutral')return {level,basis:(key==='bodyFatPct'?'Adult body-fat reference':'Example scale-app reference')+ageNote};
+ return {level:'neutral',basis:''};
+}
+function compositionColor(key,m,date=today(),context={}){return compositionClassification(key,m,date,context).level}
+
+// Metric details are inline and shared across both grids. The date axis is always 30 calendar days.
+let selectedMetric='weightLb',metricHistory=[];
+const metricPaint={green:'#85dd91',yellow:'#f3cf59',red:'#ff8585',neutral:'#87969a'};
+function metricElement(key){return $(key==='weightLb'?'weightTotal':key==='bodyFatPct'?'bodyFatTotal':'metric_'+key)}
+function metricTile(key){return metricElement(key)?.closest('.compositionMetric')}
+function metricSeries(history,key,end){
+ const first=add(parse(end),-29),out=[];
+ for(const [date,c] of history){const day=diff(parse(date),first);if(day>=0&&day<=29&&Number.isFinite(c[key]?.value))out.push({date,day,value:c[key].value,source:c[key].source})}
+ return out.sort((a,b)=>a.day-b.day);
+}
+function metricFormat(v,unit){return num(Math.round(v*10)/10)+(unit==='lb'?' lb':unit)}
+function metricBoundaries(key,m,date,context){
+ const r=routine.compositionRanges?.[key];
+ // When source colors are supplied without boundaries, avoid pretending that local bands are the source's.
+ if(['red','yellow','green'].includes(m?.color))return null;
+ if(r&&[r.rl,r.gl,r.gh,r.rh].some(Number.isFinite))return {cuts:[r.rl,r.gl,r.gh,r.rh].filter(Number.isFinite),basis:'Personal reference'};
+ const age=profileAgeRange(routine.profile?.birthDate,date);if(age&&age.low<20)return null;
+ const h=profileHeight(date),sex=routine.profile?.sex,confirmed=!!routine.exampleScaleRanges&&sex!=='female';
+ const scale=/^(FITINDEX|RENPHO)$/i.test(m?.source||'');
+ if(key==='bmi')return {cuts:[18.5,25,30],basis:'Adult BMI screening'};
+ if(key==='weightLb'){
+  const b=context?.bmi,paired=b&&Number.isFinite(b.time)&&Number.isFinite(m?.time)&&Math.abs(b.time-m.time)<=15*60000&&b.value>0&&m.value>0;
+  const factor=h>0?h*h/0.45359237:paired?m.value/b.value:null;
+  if(factor)return {cuts:[18.5,25,30].map(x=>x*factor),basis:'Height-adjusted BMI screening'};
+ }
+ if(key==='fatFreeLb'&&h>0&&['male','female'].includes(sex)){const low=sex==='female'?15:17;return {cuts:[low,low+1].map(x=>x*h*h/0.45359237),basis:'Height-adjusted low-mass screening'}}
+ if(key==='bodyFatPct')return {cuts:sex==='male'?[6,25]:sex==='female'?[14,32]:[6,14,25,32],basis:'Adult body-fat reference'};
+ if(!confirmed&&!(sex==='male'&&scale))return null;
+ const bands={subFat:[8.6,16.7],visceral:[11,15],waterPct:[50],skeletal:[49],protein:[16]};
+ if(confirmed){bands.muscleLb=[111.2];bands.boneLb=[5.6];if(scale)bands.bmr=[1644]}
+ return bands[key]?{cuts:bands[key],basis:'Scale-app reference'}:null;
+}
+function metricRangeModel(key,m,date,context){
+ if(!Number.isFinite(m?.value))return null;
+ const bounds=metricBoundaries(key,m,date,context);
+ if(!bounds)return null;
+ const cuts=[...new Set(bounds.cuts)].sort((a,b)=>a-b);if(!cuts.length)return null;
+ const span=cuts.length>1?cuts.at(-1)-cuts[0]:Math.max(Math.abs(cuts[0])*.25,1);
+ // Include the current reading and leave room on either side of the thresholds.
+ const min=Math.min(cuts[0]-span*.35,m.value-span*.1),max=Math.max(cuts.at(-1)+span*.35,m.value+span*.1);
+ if(!Number.isFinite(min)||!Number.isFinite(max)||max<=min)return null;
+ const pos=v=>Math.max(0,Math.min(100,(v-min)/(max-min)*100));
+ const stops=[min,...cuts,max];
+ const segments=stops.slice(0,-1).map((a,i)=>{const b=stops[i+1],v=(a+b)/2;return {left:pos(a),right:pos(b),level:compositionColor(key,{...m,value:v},date,context)}});
+ return {cuts,segments,marker:pos(m.value),basis:bounds.basis,positions:cuts.map(pos)};
+}
+function metricNode(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n}
+function metricSvg(tag,attrs){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));return e}
+function makeMetricChart(series,unit,end){
+ const wrap=metricNode('div','metric-chart');
+ if(!series.length){wrap.append(metricNode('p','muted metric-empty','No readings in the last 30 days.'));return wrap}
+ const W=320,H=82,L=45,R=12,T=8,B=62,values=series.map(p=>p.value);
+ const floor=Math.min(...values),ceil=Math.max(...values),pad=Math.max((ceil-floor)*.12,Math.abs(ceil)*.005,.1),lo=floor-pad,hi=ceil+pad;
+ const x=d=>L+d/29*(W-L-R),y=v=>B-(v-lo)/(hi-lo)*(B-T);
+ const svg=metricSvg('svg',{viewBox:'0 0 '+W+' '+H,role:'img','aria-label':'30-day chart, '+series.length+' recorded days; first '+metricFormat(values[0],unit)+', latest '+metricFormat(values.at(-1),unit)});
+ for(const v of [hi,(hi+lo)/2,lo]){svg.append(metricSvg('line',{x1:L,x2:W-R,y1:y(v),y2:y(v),stroke:'var(--line)','stroke-width':1}));const t=metricSvg('text',{x:L-5,y:y(v)+3,'text-anchor':'end',fill:'var(--muted)','font-size':10});t.textContent=num(Math.round(v*10)/10);svg.append(t)}
+ if(series.length>1)svg.append(metricSvg('polyline',{points:series.map(p=>x(p.day)+','+y(p.value)).join(' '),fill:'none',stroke:'var(--accent)','stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'}));
+ for(const p of series){const dot=metricSvg('circle',{cx:x(p.day),cy:y(p.value),r:2.6,fill:'var(--accent)'}),tip=metricSvg('title',{});tip.textContent=fmt(parse(p.date),{month:'short',day:'numeric'})+': '+metricFormat(p.value,unit);dot.append(tip);svg.append(dot)}
+ for(const [d,anchor] of [[0,'start'],[29,'end']]){const t=metricSvg('text',{x:x(d),y:77,'text-anchor':anchor,fill:'var(--muted)','font-size':10});t.textContent=fmt(add(parse(end),d-29),{month:'short',day:'numeric'});svg.append(t)}
+ wrap.append(svg);if(series.length===1)wrap.append(metricNode('small','muted','One reading in the last 30 days.'));return wrap;
+}
+function renderMetricPanel(){
+ let panel=$('metricTrendPanel');
+ if(!selectedMetric){panel?.remove();return}
+ const tile=metricTile(selectedMetric);
+ if(!tile||tile.hidden||!tile.parentElement){selectedMetric=null;panel?.remove();return}
+ const field=compositionFields().find(f=>f[0]===selectedMetric);if(!field)return;
+ const [key,label,unit]=field,hit=metricHistory.find(([d,c])=>Number.isFinite(c[key]?.value)),m=hit?.[1]?.[key];
+ if(!panel){panel=metricNode('div','metric-trend-panel');panel.id='metricTrendPanel';panel.setAttribute('role','region')}
+ const visible=[...tile.parentElement.children].filter(e=>e.classList.contains('compositionMetric')&&!e.hidden);
+ const cols=tile.parentElement.id==='compositionGrid'?4:3;
+ const idx=visible.indexOf(tile),last=visible[Math.min(visible.length-1,Math.floor(idx/cols)*cols+cols-1)];
+ if(last.nextElementSibling!==panel)last.after(panel);
+ panel.style.setProperty('--metric-pointer',((idx%cols+.5)*100/cols)+'%');
+ panel.setAttribute('aria-label',label+' details');panel.replaceChildren();
+ const title=metricNode('div','row metric-panel-title');title.append(metricNode('strong','',label+' · 30 days'));const close=metricNode('button','metric-panel-close','×');close.type='button';close.setAttribute('aria-label','Close metric details');close.onclick=()=>{selectedMetric=null;updateMetricSelection();renderMetricPanel();tile.focus({preventScroll:true})};title.append(close);panel.append(title);
+ const series=metricSeries(metricHistory,key,today());panel.append(makeMetricChart(series,unit,today()));
+ const range=metricRangeModel(key,m,hit?.[0]||today(),hit?.[1]||{});
+ if(m){
+  const head=metricNode('div','row metric-range-title'),caption=metricNode('small','muted',range?'Reference range':'Latest reading'),v=metricNode('strong','',metricFormat(m.value,unit));v.dataset.level=compositionColor(key,m,hit[0],hit[1]);head.append(caption,v);panel.append(head);
+  if(range){
+   const line=metricNode('div','metric-range');line.setAttribute('role','img');line.setAttribute('aria-label',range.basis+'; reference boundaries '+range.cuts.map(x=>metricFormat(x,unit)).join(', '));
+   for(const seg of range.segments){const b=metricNode('span','metric-range-segment');b.style.left=seg.left+'%';b.style.width=(seg.right-seg.left)+'%';b.style.background=metricPaint[seg.level]||metricPaint.neutral;line.append(b)}
+   range.cuts.forEach((cut,i)=>{const tick=metricNode('span','metric-range-tick',metricFormat(cut,unit));tick.style.left=range.positions[i]+'%';line.append(tick)});
+   const marker=metricNode('span','metric-range-marker');marker.style.left=range.marker+'%';marker.style.borderColor=metricPaint[v.dataset.level]||metricPaint.neutral;line.append(marker);panel.append(line);
+  }else panel.append(metricNode('small','muted','Reference boundaries not available for this reading.'));
+ }else panel.append(metricNode('small','muted','No measurement available for a reference marker.'));
+}
+function updateMetricSelection(){
+ for(const [key] of compositionFields()){const tile=metricTile(key);if(!tile)continue;const on=key===selectedMetric;tile.classList.toggle('metric-selected',on);tile.setAttribute('aria-expanded',String(on));if(on)tile.setAttribute('aria-controls','metricTrendPanel');else tile.removeAttribute('aria-controls')}
+}
+function setupMetricPanels(){
+ for(const [key,label] of compositionFields()){
+  const tile=metricTile(key);if(!tile)continue;tile.tabIndex=0;tile.setAttribute('role','button');tile.setAttribute('aria-label',label+' trend and reference range');
+  const toggle=()=>{selectedMetric=selectedMetric===key?null:key;updateMetricSelection();renderMetricPanel()};
+  tile.onclick=toggle;tile.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle()}};
+ }
+ const more=$('bodyMetricsExtra');wireSectionToggle($('metricsExpand'),more,()=>{if(selectedMetric&&more.contains(metricTile(selectedMetric))){selectedMetric=null;updateMetricSelection();renderMetricPanel()}});
+ updateMetricSelection();
+}
+function renderComposition(){
+ const history=Object.entries(routine.days).filter(([date])=>date<=today()).sort((a,b)=>b[0].localeCompare(a[0])).map(([date,d])=>[date,compositionDay(date,d)]);
+ for(const [key,label,unit] of compositionFields()){
+  const hit=history.find(([date,c])=>Number.isFinite(c[key]?.value)), m=hit?.[1]?.[key], el=$(key==='weightLb'?'weightTotal':key==='bodyFatPct'?'bodyFatTotal':'metric_'+key);
+  el.textContent=m?num(Math.round(m.value*10)/10)+(unit==='lb'?' lb':unit):'—';const classification=compositionClassification(key,m,hit?.[0]||today(),hit?.[1]||{});el.dataset.level=classification.level;
+  if(key==='bmr'&&$('bmrLabel'))$('bmrLabel').textContent=m?.source==='Estimated resting energy (Mifflin–St Jeor)'?'Estimated resting energy':'BMR';
+  el.title=m?fmt(parse(hit[0]),{month:'short',day:'numeric'})+' · '+m.source+(classification.basis?' · '+classification.basis:' · No applicable reference range'):'Not available';
+ }
+ renderProfile();
+ const core=['weightLb','bodyFatPct','fatFreeLb','muscleLb','visceral'];const secondary=$('compositionExtra');if(secondary){for(const [key] of compositionFields()){const metric=$(key==='weightLb'?'weightTotal':key==='bodyFatPct'?'bodyFatTotal':'metric_'+key)?.closest('.compositionMetric');if(metric&&secondary.contains(metric))metric.hidden=!history.some(([date,c])=>Number.isFinite(c[key]?.value))&&!core.includes(key);}}const box=$('weightHistory');box.replaceChildren();let count=0;
+ for(const [date,c] of history){const available=compositionFields().filter(([key])=>Number.isFinite(c[key]?.value));if(!available.length)continue;if(++count>30)break;const item=document.createElement('details'),summary=document.createElement('summary');summary.textContent=fmt(parse(date),{month:'short',day:'numeric',year:'numeric'});item.append(summary);for(const [key,label,unit] of available){const row=document.createElement('div');row.className='row';const name=document.createElement('small');name.textContent=label;const v=document.createElement('span');v.textContent=num(Math.round(c[key].value*10)/10)+(unit==='lb'?' lb':unit);v.dataset.level=compositionColor(key,c[key],date,c);row.append(name,v);item.append(row)}box.append(item)}
+ if(!count)box.textContent='No measurements yet.';
+ metricHistory=history;updateMetricSelection();renderMetricPanel();
+}
+function setupComposition(){
+ const ft=$('profileFeet'),inch=$('profileInches'),year=$('profileYear'),month=$('profileMonth'),day=$('profileDay'),sex=$('profileSex'),status=$('profileStatus');
+ const parts=heightParts(routine.compositionHeightM);ft.value=parts[0];inch.value=parts[1];
+ year.max=Number(today().slice(0,4));
+ const bp=(routine.profile?.birthDate||'').split('-');year.value=bp[0]||'';month.value=bp[1]||'';day.value=bp[2]?Number(bp[2]):'';sex.value=routine.profile?.sex||'';
+ function dayOptions(){day.disabled=!month.value;const y=Number(year.value)||2000,m=Number(month.value);day.max=m?new Date(Date.UTC(y,m,0)).getUTCDate():31;if(!m)day.value=''}
+ month.onchange=dayOptions;year.oninput=dayOptions;dayOptions();
+ $('compositionHeightSave').onclick=()=>{
+  if(![ft,inch,year,month,day].every(e=>e.reportValidity()))return;
+  if(!year.value&&(month.value||day.value)){status.textContent='Enter the birth year first.';return;}
+  const birth=year.value?year.value+(month.value?'-'+month.value+(day.value?'-'+String(day.value).padStart(2,'0'):''):''):null;
+  if(birth&&!profileAgeRange(birth,today())){status.textContent='Enter a valid birth year or date.';return;}
+  const h=heightFromParts(ft.value,inch.value);
+  if(Number.isNaN(h)){status.textContent='Enter a valid height in feet and inches.';return;}
+  if(h===null)delete routine.compositionHeightM;else routine.compositionHeightM=h;
+  routine.profile={...(routine.profile||{}),birthDate:birth,sex:['male','female'].includes(sex.value)?sex.value:null};
+  routineSave();renderRoutine();status.textContent='Profile saved on this device.';
+ };
+ renderProfile();
+ const preset=$('exampleScaleRanges');preset.checked=!!routine.exampleScaleRanges;preset.onchange=()=>{routine.exampleScaleRanges=preset.checked;routineSave();renderRoutine();};
+ const ids={rl:'referenceRedLow',gl:'referenceGreenLow',gh:'referenceGreenHigh',rh:'referenceRedHigh'};
+ function load(){const r=routine.compositionRanges?.[$('referenceMetric').value]||{};for(const [k,id] of Object.entries(ids))$(id).value=Number.isFinite(r[k])?r[k]:'';$('referenceStatus').textContent=''}
+ $('referenceMetric').onchange=load;load();
+ $('referenceSave').onclick=()=>{const r={};for(const [k,id] of Object.entries(ids)){const e=$(id);if(e.value!==''&&!Number.isFinite(e.valueAsNumber))return;if(e.value!=='')r[k]=e.valueAsNumber}const v=['rl','gl','gh','rh'].filter(k=>Number.isFinite(r[k])).map(k=>r[k]);if(v.some((n,i)=>i>0&&n<v[i-1])){$('referenceStatus').textContent='Reference boundaries must be in increasing order.';return}routine.compositionRanges=routine.compositionRanges||{};routine.compositionRanges[$('referenceMetric').value]=r;routineSave();renderRoutine();$('referenceStatus').textContent='Saved.'};
+ $('scaleImport').onchange=importScaleCsv;
+}
+function csvRows(s){const rows=[];let row=[],cell='',quote=false;for(let i=0;i<s.length;i++){const c=s[i];if(c==='"'){if(quote&&s[i+1]==='"'){cell+='"';i++}else quote=!quote}else if(!quote&&(c===','||c==='\n'||c==='\r')){row.push(cell);cell='';if(c!==','){rows.push(row);row=[];if(c==='\r'&&s[i+1]==='\n')i++}}else cell+=c}if(quote)throw Error('Unclosed CSV quotation');if(cell||row.length){row.push(cell);rows.push(row)}return rows}
+async function importScaleCsv(){const input=$('scaleImport'), status=$('scaleImportStatus');try{
+ const file=input.files?.[0];if(!file)return;if(file.size>5000000)throw Error('File is too large.');
+ const rows=csvRows((await file.text()).replace(/^\uFEFF/,''));const headers=rows.shift()||[];const norm=s=>String(s).toLowerCase().replace(/[^a-z0-9]/g,'');
+ const aliases={weightLb:['weight','bodyweight'],bmi:['bmi','bodymassindex'],bodyFatPct:['bodyfat','bodyfatpercentage'],fatFreeLb:['fatfreebodyweight','fatfreemass','leanbodymass'],subFat:['subcutaneousfat'],visceral:['visceralfat','visceralfatlevel'],waterPct:['bodywater','bodywaterpercentage'],skeletal:['skeletalmuscle','skeletalmusclepercentage'],muscleLb:['musclemass'],boneLb:['bonemass'],protein:['protein','proteinpercentage'],bmr:['bmr','basalmetabolicrate'],metAge:['metabolicage','bodyage']};
+ const strip=s=>norm(String(s).replace(/\s*\([^)]*\)\s*$/,'').replace(/\s*(?:kg|lbs?|%|kcal\/day|kcal)\s*$/i,''));
+ const dateCol=headers.findIndex(h=>['date','time','datetime','measurementdate','measurementtime','dateandtime'].includes(norm(h)));if(dateCol<0)throw Error('No recognizable measurement date column.');
+ const massKeys=['weightLb','fatFreeLb','muscleLb','boneLb'], defaultUnit=$('scaleUnit').value, source=$('scaleSource').value;
+ const columns=[];for(const [k,names] of Object.entries(aliases)){const index=headers.findIndex(h=>names.includes(strip(h)));if(index<0)continue;const h=headers[index];let unit=/\bkg\b/i.test(h)?'kg':/\blbs?\b/i.test(h)?'lb':defaultUnit;if(massKeys.includes(k)&&!unit)throw Error('Choose lb or kg for unlabeled mass columns.');const ci=headers.findIndex(x=>names.some(n=>[n+'color',n+'status',n+'category'].includes(norm(x))));columns.push({k,index,unit,ci})}
+ if(!columns.length)throw Error('No recognized scale measurements.');
+ let staged=[];for(const row of rows){const raw=String(row[dateCol]||'').trim();if(!raw)continue;const time=Date.parse(raw);if(!Number.isFinite(time)||time>Date.now())continue;const date=zoneParts(time,phoneZone()).date;for(const {k,index,unit,ci} of columns){const rawValue=String(row[index]||'').trim();if(!/^\d+(?:\.\d+)?\s*(?:%|kg|lbs?|kcal(?:\/day)?)?$/i.test(rawValue))continue;let value=parseFloat(rawValue);if(massKeys.includes(k)&&(/\bkg\b/i.test(rawValue)||(!/\blbs?\b/i.test(rawValue)&&unit==='kg')))value*=2.20462262185;if(['bodyFatPct','subFat','waterPct','skeletal','protein'].includes(k)&&value>100)continue;const rawColor=String(row[ci]||'').trim().toLowerCase();const color=['red','yellow','green'].includes(rawColor)?rawColor:null;staged.push({date,k,value,time,source,color})}}
+ if(!staged.length)throw Error('No valid measurements found. Check the date format and CSV columns.');
+ if(!confirm('Import '+staged.length+' recognized measurement values from '+source+'? Choose only your own profile export.'))return;
+ for(const m of staged)compositionPut(m.date,m.k,m.value,m.time,m.source,m.color);routineSave();renderRoutine();status.textContent='Imported '+staged.length+' values. Missing or unrecognized columns were skipped.';
+ }catch(e){status.textContent=String(e.message||'Could not import scale CSV.')}finally{input.value=''}}
+
+function waterPaceState(water,goal,dayPosition){
+ const fraction=Math.max(0,Math.min(1,dayPosition/100));
+ if(!(goal>0))return {progress:0,state:'neutral'};
+ const progress=Math.max(0,Math.min(1,water/goal)),ratio=progress/Math.max(.001,fraction);
+ const state=progress>=1?'green':fraction>=1||(fraction>=.75&&ratio<.60)?'red':fraction>=.15&&ratio<.85?'yellow':'green';
+ return {progress,state};
+}
+function renderWaterMeter(d,day=today(),now=Date.now()){
+ const water=(d.water||[]).reduce((n,e)=>n+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0),goal=Number.isFinite(routine.waterGoal)&&routine.waterGoal>=0?routine.waterGoal:64,bar=$('waterBar');
+ const m=waterPaceState(water,goal,nutritionDayPosition(day,now,day));
+ $('waterTotal').textContent=num(water)+' oz';
+ bar.style.background=adherenceMeterBackground(m.progress,m.state);
+ bar.setAttribute('aria-valuemax',String(goal>0?goal:Math.max(1,water)));
+ bar.setAttribute('aria-valuenow',String(goal>0?Math.min(water,goal):water));
+ bar.setAttribute('aria-valuetext',num(water)+' ounces'+(goal>0?' of '+num(goal)+' ounce goal; '+(m.progress>=1?'goal reached':m.state==='red'?'significantly behind pace':m.state==='yellow'?'behind pace':'on pace'):'; goal disabled'));
+}
+function renderDailyTracking(d){renderComposition();renderWaterMeter(d)}
+function addWater(oz){if(!Number.isFinite(oz)||oz<1||oz>200)return;foodDay(today()).water.push({oz,time:Date.now(),zone:phoneZone()});routineSave();renderRoutine()}
+for(const oz of [8,12,20,40])$('water'+oz).onclick=()=>addWater(oz);
+// Suggestions stay on this device until a shared review backend is configured.
+const suggestionKey='fuel-forward-suggestions-v1';
+function normalizeSuggestions(v){
+ const items=Array.isArray(v?.items)?v.items.filter(x=>x&&typeof x.id==='string'&&typeof x.text==='string'&&x.text.trim()).map(x=>({id:x.id.slice(0,100),text:x.text.slice(0,4000),created:typeof x.created==='string'?x.created:'',reviewed:!!x.reviewed})): [];
+ return {draft:typeof v?.draft==='string'?v.draft.slice(0,4000):'',items:[...new Map(items.map(x=>[x.id,x])).values()]};
+}
+let suggestionSaved=normalizeSuggestions(null);
+try{suggestionSaved=normalizeSuggestions(JSON.parse(localStorage.getItem(suggestionKey)))}catch(e){}
+function persistSuggestions(value=suggestionSaved){
+ try{localStorage.setItem(suggestionKey,JSON.stringify(value));return true}catch(e){return false}
+}
+// Remove any legacy receiving email address; preserve the typed draft.
+persistSuggestions();
+$('suggestionText').value=suggestionSaved.draft;
+function suggestionStatus(message){const el=$('suggestionStatus');el.textContent=message;el.hidden=!message}
+$('suggestionText').oninput=()=>{suggestionSaved.draft=$('suggestionText').value;const ok=persistSuggestions();suggestionStatus(ok?'':'Draft could not be saved on this device.')};
+function reviewSuggestion(id,reviewed){
+ const next={...suggestionSaved,items:suggestionSaved.items.map(x=>x.id===id?{...x,reviewed}:x)};
+ if(!persistSuggestions(next)){suggestionStatus('Could not save this change.');return}
+ suggestionSaved=next;renderSuggestions();suggestionStatus('');
+}
+function renderSuggestions(){
+ const pending=suggestionSaved.items.filter(x=>!x.reviewed),reviewed=suggestionSaved.items.filter(x=>x.reviewed);
+ $('suggestionCount').textContent='Pending suggestions ('+pending.length+')';$('suggestionCopy').hidden=!pending.length;$('suggestionReviewed').hidden=!reviewed.length;
+ function draw(container,items,done){
+  container.replaceChildren();
+  for(const item of items){const card=document.createElement('div');card.className='suggestion-item';const body=document.createElement('p');body.className='suggestion-body';body.textContent=item.text;const row=document.createElement('div');row.className='row';const status=document.createElement('small');status.textContent=done?'Reviewed':'Awaiting review';const action=document.createElement('button');action.type='button';action.className='smallButton';action.textContent=done?'Return to pending':'Mark reviewed';action.onclick=()=>{if(done||confirm('Mark this suggestion reviewed? It will remain in the app.'))reviewSuggestion(item.id,!done)};row.append(status,action);card.append(body,row);container.append(card)}
+ }
+ draw($('suggestionList'),pending,false);draw($('suggestionReviewedList'),reviewed,true);
+}
+$('suggestionForm').onsubmit=e=>{
+ e.preventDefault();const text=$('suggestionText').value.trim();if(!text)return;
+ const id=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+ const next={draft:'',items:[...suggestionSaved.items,{id,text,created:new Date().toISOString(),reviewed:false}]};
+ if(!persistSuggestions(next)){suggestionStatus('Could not save. Your text has been kept here.');return}
+ suggestionSaved=next;$('suggestionText').value='';renderSuggestions();suggestionStatus('Suggestion saved.');
+};
+$('suggestionCopy').onclick=async()=>{
+ const text='Fuel Forward — pending suggestions\n\n'+suggestionSaved.items.filter(x=>!x.reviewed).map((x,i)=>(i+1)+'. '+x.text).join('\n\n');
+ if(window.ThriveHealth){try{window.ThriveHealth.postMessage(JSON.stringify({action:'copySuggestions',text}));suggestionStatus('If clipboard copying is unavailable, use the selectable list below.')}catch(e){}}
+ else try{await navigator.clipboard.writeText(text);suggestionStatus('Pending suggestions copied.');return}catch(e){}
+ // Provide a reliable fallback for Android shells that have not yet been updated.
+ let field=$('suggestionCopyText');if(!field){field=document.createElement('textarea');field.id='suggestionCopyText';field.readOnly=true;field.rows=5;field.setAttribute('aria-label','Pending suggestions for review');$('suggestionList').after(field)}
+ field.value=text;field.focus();field.select();
+};
+function applySuggestionResult(msg){suggestionStatus(msg.copied?'Pending suggestions copied.':'Select and copy the pending suggestions.')}
+renderSuggestions();
+
+const manualHealthFields=[["steps","Steps",0,200000,1],["weightLb","Weight (lb)",1,1500,0.1],["bodyFatPct","Body fat (%)",0,100,0.1],["fatFreeLb","Fat-free body weight (lb)",0,1500,0.1],["subFat","Subcutaneous fat (%)",0,100,0.1],["visceral","Visceral fat score",0,1000,0.1],["waterPct","Body water (%)",0,100,0.1],["skeletal","Skeletal muscle (%)",0,100,0.1],["muscleLb","Muscle mass (lb)",0,1500,0.1],["boneLb","Bone mass (lb)",0,200,0.1],["protein","Protein (%)",0,100,0.1],["bmr","BMR (kcal/day)",1,15000,1],["metAge","Metabolic age",1,150,1]];
+function manualHealthMessage(text){const el=$('manualHealthStatus');el.textContent=text;el.hidden=!text}
+function validManualDate(date,limit=today()){return /^\d{4}-\d{2}-\d{2}$/.test(date)&&date<=limit&&date>='1900-01-01'&&iso(parse(date))===date}
+function readManualValues(values){
+ const out={};
+ for(const [key,label,min,max,step] of manualHealthFields){
+  const raw=values[key];if(raw==null||String(raw).trim()==='')continue;
+  const value=Number(raw);
+  if(!Number.isFinite(value)||value<min||value>max||(step===1&&!Number.isInteger(value)))throw Error('Check '+label+'.');
+  out[key]=value;
+ }
+ if(!Object.keys(out).length)throw Error('Enter at least one measurement.');
+ return out;
+}
+function setupManualHealth(){
+ const form=$('manualHealthForm'),date=$('manualHealthDate');
+ function load(){
+  date.max=today();if(!validManualDate(date.value))date.value=today();
+  const d=routine.days[date.value]||{};
+  for(const [key] of manualHealthFields){
+   const el=$('manual_'+key);
+   if(key==='steps')el.value=d.stepSource==='Manual'&&Number.isFinite(d.steps)?d.steps:'';
+   else {const v=d.composition?.[key];el.value=v?.source==='Manual'&&Number.isFinite(v.value)?v.value:''}
+  }
+  manualHealthMessage('');
+ }
+ date.value=today();load();date.onchange=load;
+ $('manualHealth').addEventListener('toggle',()=>{if($('manualHealth').open){date.max=today()}});
+ form.onsubmit=e=>{
+  e.preventDefault();
+  if(!form.reportValidity()||!validManualDate(date.value)){manualHealthMessage('Choose a valid date through today.');return}
+  let values;try{values=readManualValues(Object.fromEntries(manualHealthFields.map(([key])=>[key,$('manual_'+key).value])))}catch(err){manualHealthMessage(err.message);return}
+  const d=foodDay(date.value),time=date.value===today()?Date.now():parse(date.value).getTime();
+  let saved=0,skippedSteps=false;
+  for(const [key,value] of Object.entries(values)){
+   if(key==='steps'){
+    if(d.stepSource==='Health Connect'){skippedSteps=true;continue}
+    d.steps=value;d.stepSource='Manual';saved++;
+   }else{
+    // Explicit manual corrections update the same day's own readings; other dates are untouched.
+    d.composition=d.composition||{};
+    d.composition[key]={value,time,source:'Manual'};
+    saved++;
+   }
+  }
+  routineSave();renderRoutine();
+  manualHealthMessage((saved?'Measurements saved.':'No changes saved.')+(skippedSteps?' Steps already sync from Health Connect.':''));
+ };
+}
+
+
+function normalizeNutritionRows(lines){
+ const patterns=[
+  [/^([a-z]{4,7})\s+(size)\b/i,'serving','Serving size'],
+  [/^([a-z]{3,6})\s+(fat)\b/i,'total','Total Fat'],
+  [/^([a-z]{3,6})\s+(carbohydrates?)\b/i,'total','Total Carbohydrate'],
+  [/^([a-z]{3,6})\s+(sugars?)\b/i,'total','Total Sugars'],
+  [/^([a-z]{5,8})\s+(fiber|fibre)\b/i,'dietary','Dietary Fiber'],
+  [/^([a-z]{5,8})(?=\s*[:<\d]|$)/i,'protein','Protein'],
+  [/^([a-z]{6,9})(?=\s*[:\d]|$)/i,'calories','Calories']
+ ];
+ const dist=(a,b)=>{let prev=Array.from({length:b.length+1},(_,i)=>i);for(let i=0;i<a.length;i++){const row=[i+1];for(let j=0;j<b.length;j++)row.push(Math.min(row[j]+1,prev[j+1]+1,prev[j]+(a[i]===b[j]?0:1)));prev=row}return prev[b.length]};
+ let repaired=false;
+ const normalized=lines.map(line=>{
+  for(const [re,word,label] of patterns){
+   const m=line.match(re);if(!m)continue;
+   const w=m[1].toLowerCase(),limit=word==='total'?2:1;
+   if(dist(w,word)>limit)continue;
+   if(word==='total'&&w!=='total'&&!/^(?:[a-z]?otal|[a-z]?tal|[a-z]tal|tot[a-z]l|to[a-z]al|t[a-z]tal|[a-z]otal|tota[a-z]|totl|tota|otal|tal|btal)$/.test(w))continue;
+   const fixed=label+line.slice(m[0].length);
+   if(fixed.toLowerCase()!==line.toLowerCase())repaired=true;
+   return fixed;
+  }
+  return line;
+ });
+ return {normalized,repaired};
+}
+function parseNutritionLabel(raw){
+ const lines=String(raw||'').split(/\r?\n/).map(x=>x.trim().replace(/\u00a0/g,' ')).filter(Boolean);
+ const stop=lines.findIndex(x=>/^ingredients?\b/i.test(x));
+ const {normalized:panel,repaired}=normalizeNutritionRows(stop<0?lines:lines.slice(0,stop)),result={};if(repaired)result.repaired=true;
+ if(panel.some(x=>/\bper (?:container|package|bottle)\b/i.test(x))&&panel.some(x=>/\bper serving\b/i.test(x)))return {ambiguous:true};
+ const unique=a=>[...new Set(a)];
+ const portion=/^(?:\d+(?:[ .\/]\d+)*|[½¼¾⅓⅔])\s*(?:bags?|packets?|packages?|pieces?|sticks?|cups?|tablespoons?|teaspoons?|tbsp|tsp|scoops?|bars?|cookies?|crackers?|slices?|containers?|bottles?|pouches?|oz|fl\s*oz|g|grams?|ml)\b/i;
+ const servings=panel.filter(x=>/^serving size\b/i.test(x));
+ if(servings.length===1){let v=servings[0].replace(/^serving size\s*:?\s*/i,'').trim();if(!v){const next=panel[panel.indexOf(servings[0])+1]||'';if(portion.test(next))v=next;else{const detached=unique(panel.filter(x=>portion.test(x)&&/\(\s*\d+(?:\.\d+)?\s*(?:g|ml)\s*\)/i.test(x)));if(detached.length===1){v=detached[0];result.detached=true}}}if(v)result.serving=v.slice(0,120)}
+ const fields={calories:/^calories\b/i,grams:/^total carbohydrate(?:s)?\b/i,fiber:/^dietary fi(?:b|br)er\b/i,sugar:/^total sugars?\b/i,protein:/^protein\b/i,fat:/^total fat\b/i};
+ for(const [key,pattern] of Object.entries(fields)){
+  const rows=panel.filter(x=>pattern.test(x));if(rows.length!==1)continue;
+  const read=tail=>{const m=tail.trim().match(key==='calories'?/^(\d{1,4})(?:\s*kcal)?$/i:/^(?:(<|less than)\s*)?(\d+(?:\.\d+)?)\s*g\b(?:\s+\d+(?:\.\d+)?\s*%)?$/i);if(!m)return null;return key==='calories'?+m[1]:m[1]?'<'+Number(m[2]):Number(m[2])};
+  const tail=rows[0].replace(pattern,'').replace(/^\s*:\s*/,'').trim();let v=read(tail);
+  if(!tail&&key==='calories'){const nums=panel.filter(x=>/^\d{1,4}$/.test(x)).map(Number);if(nums.length===1&&nums[0]<=2000){v=nums[0];result.detached=true}}
+  else if(!tail){const i=panel.indexOf(rows[0]);const next=read(panel[i+1]||'');if(next!==null&&read(panel[i+2]||'')===null){v=next;result.detached=true}}
+  if(v!==null)result[key]=v;
+ }
+ return result;
+}
+function productNameCandidates(raw){
+ const lines=String(raw||'').split(/\r?\n/).map(x=>x.trim().replace(/\s+/g,' ')).filter(Boolean);
+ return [...new Set(lines.filter(x=>x.length<=80&&/[a-z]{2,}/i.test(x)&&!/\b(?:nutrition facts|serving size|ingredients|net wt|net weight|calories|daily value|gluten free|sugar free|high protein|low carb|per serving|made with|best before|distributed by)\b/i.test(x)&&!/^\d/.test(x)&&!/\b\d+\s*(?:g|mg|oz|kcal)\b/i.test(x)&&!/https?:|www\./i.test(x)))].slice(0,8);
+}
+function parseScanAmount(value){
+ const s=String(value??'').trim();if(!s)return {value:null};
+ const m=s.match(/^(<\s*)?(\d+(?:\.\d+)?|\.\d+)$/);
+ if(!m||!Number.isFinite(+m[2])||+m[2]>10000||(m[1]&&+m[2]<=0))return {invalid:true};
+ return m[1]?{value:null,upperBound:+m[2]}:{value:+m[2]};
+}
+
+const MEAL_VISION_URL='https://fuel-forward-meal-vision.harrisj1122.workers.dev/analyze';
+const scanFields=['calories','grams','fiber','sugar','protein','fat'];
+let scanSupported=false,scanBarcodeSupported=false,scanMealSupported=false,scanMealVisionSupported=false,scanPending=null,scanSerial=0,scanTarget='nutrition',scanMeta={},scanLabel={},webMealPhotoURL='';
+const scanKinds=['fuel','lean','snack','condiment'];
+function normalizeBarcode(v){
+ const s=String(v??'').replace(/[\s-]/g,'');
+ if(!/^(?:\d{8}|\d{12}|\d{13}|\d{14})$/.test(s))return '';
+ let sum=0;for(let i=s.length-2,j=3;i>=0;i--,j=4-j)sum+=Number(s[i])*j;
+ return (10-sum%10)%10===Number(s.at(-1))?s:'';
+}
+function barcodeIdentity(v){const s=normalizeBarcode(v);return s?s.padStart(14,'0'):''}
+function scanCatalog(kind){
+ if(kind==='snack'||kind==='condiment')return routine.extraFoods[kind];
+ routine.mealCatalog=routine.mealCatalog||{fuel:[],lean:[]};
+ if(!Array.isArray(routine.mealCatalog[kind]))routine.mealCatalog[kind]=[];
+ return routine.mealCatalog[kind];
+}
+function scanCatalogIndex(list,food){
+ const id=barcodeIdentity(food.barcode);
+ return list.findIndex(x=>id&&barcodeIdentity(x.barcode)?id===barcodeIdentity(x.barcode):x.name.trim().toLowerCase()===food.name.trim().toLowerCase());
+}
+function catalogBarcode(code){const id=barcodeIdentity(code);if(!id)return null;for(const kind of scanKinds){const food=scanCatalog(kind).find(x=>barcodeIdentity(x.barcode)===id);if(food)return {food,kind}}return null}
+function renderScanCatalog(){
+ const kind=$('scanKind').value,box=$('scanSaved');box.replaceChildren();if(!kind)return;
+ for(const food of scanCatalog(kind)){const b=document.createElement('button');b.type='button';b.textContent=food.name+(food.serving?' · '+food.serving:'');b.onclick=()=>{scanLabel={};fillScanFood(food);$('scanStatus').textContent='Saved item selected. Check serving and quantity before logging.'};box.append(b)}
+}
+let reviewedMealText = "";
+let nativeMealRevision = false;
+function resetMealReview(){
+ reviewedMealText = "";
+ $('mealReview').hidden=true;
+ $('mealEditPanel').hidden=true;
+ $('mealCorrection').value='';
+}
+function fillScanFood(food){
+ resetMealReview();
+ scanMeta={barcode:normalizeBarcode(food.barcode),source:food.source||'saved catalog',estimated:!!food.estimated,notes:food.notes||''};
+ $('scanBarcode').value=scanMeta.barcode||'';$('scanName').value=food.name||'';$('scanServing').value=food.serving||'';
+ for(const k of scanFields)$('scan_'+k).value=food[k]??(food[k+'UpperBound']!=null?'<'+food[k+'UpperBound']:'');
+ $('scanMealEstimate').textContent=scanMeta.notes;$('scanMealEstimate').hidden=!scanMeta.notes;scanControls();
+}
+function scanControls(){
+ const busy=scanPending!==null;
+ for(const id of ['scanFrontCamera','scanFrontGallery','scanCamera','scanGallery'])$(id).disabled=!scanSupported||busy;
+ for(const id of ['scanBarcodeCamera','scanBarcodeGallery'])$(id).disabled=busy||!(scanBarcodeSupported||(!window.ThriveHealth&&typeof BarcodeDetector!=='undefined'));
+ for(const id of ['scanMealCamera','scanMealGallery','scanAnalyzeMeal'])$(id).disabled=busy;
+ const editing=!$('mealEditPanel').hidden;
+ for(const id of ['mealConfirm','mealEdit','mealCancelEdit','mealCorrection','scanLookup'])$(id).disabled=busy;
+ $('mealRecalculate').disabled=busy||!$('mealCorrection').value.trim();
+ for(const id of ['scanLog','scanSave','scanBoth'])$(id).disabled=busy||editing;
+}
+function openFoodScanner(){
+ if($('scanFoodDialog').open)return;$('scanFoodForm').reset();$('scanSaved').replaceChildren();$('scanBarcode').value='';$('scanMealNotes').value='';$('scanBarcodeState').textContent='';$('scanFallback').open=false;$('scanMealSection').open=false;$('scanMealEstimate').hidden=true;$('scanMealEstimate').textContent='';$('scanFrontText').textContent='';$('scanFrontDetails').hidden=true;$('scanFrontDetails').open=false;$('scanRawDetails').open=false;$('scanNameChoices').replaceChildren();$('scanFrontState').textContent='';$('scanLabelState').textContent='';scanPending=null;scanMeta={};scanLabel={};clearMealPhoto();
+ const last=routine.lastScanDiagnostics;$('scanRawText').textContent=last?'Previous scan (not applied to this food):\n'+last.text:'';$('scanRawDetails').hidden=!last;
+ $('scanStatus').textContent=scanBarcodeSupported?'Scan the UPC or enter its digits. Use a label or front photo only if needed.':window.ThriveHealth?'Install the latest Android APK for barcode and meal scanning.':'Look up UPC digits or choose a barcode photo on supported browsers. Label values can also be entered manually.';
+ $('scanFoodDialog').showModal();scanControls();
+}
+function rememberScan(raw){if(!raw)return;routine.lastScanDiagnostics={text:String(raw).slice(0,16000),time:Date.now()};routineSave();$('scanRawText').textContent=raw;$('scanRawDetails').hidden=false;}
+function validNumber(x){return typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=10000}
+function offProduct(p,code){
+ if(!p||!normalizeBarcode(code))return null;
+ const name=[p.brands,p.product_name_en||p.product_name].filter(x=>typeof x==='string'&&x.trim()).join(' ').trim().slice(0,80);
+ if(!name)return null;
+ const n=p.nutriments||{},serving=typeof p.serving_size==='string'?p.serving_size.trim().slice(0,120):'';
+ const food={name,serving,barcode:code,source:'Open Food Facts (review package)',estimated:false};
+ // Only explicit per-serving data. The 100 g values are not interchangeable.
+ // Use gross carbs, or available carbs plus fiber, never net carbs alone.
+ const get=k=>serving&&validNumber(n[k+'_serving'])?n[k+'_serving']:null;
+ const round=v=>v===null?null:Math.round(v*100)/100;
+ let carb=get('carbohydrates-total'),available=get('carbohydrates'),fiber=get('fiber');
+ if(carb===null&&available!==null&&fiber!==null)carb=available+fiber;
+ const fields={calories:get('energy-kcal'),grams:carb,fiber,sugar:get('sugars'),protein:get('proteins'),fat:get('fat')};
+ for(const k of scanFields)food[k]=round(fields[k]);
+ return food;
+}
+function sameServing(a,b){const norm=s=>String(s||'').toLowerCase().replace(/[\s.,()]/g,'');return !!norm(a)&&norm(a)===norm(b)}
+function applyLabelValues(parsed){
+ if(parsed.ambiguous)return;
+ const has=scanFields.some(k=>parsed[k]!=null);if(!has&&!parsed.serving)return;
+ const old=$('scanServing').value.trim();
+ // Do not silently combine nutrients that may refer to different portions.
+ if(has&&(!parsed.serving||!sameServing(old,parsed.serving))&&scanFields.some(k=>$('scan_'+k).value!=='')){
+  if(!parsed.serving){$('scanStatus').textContent='Label serving size was not recognized. Compare with the existing serving before replacing values.';return}
+  for(const k of scanFields)$('scan_'+k).value='';
+ }
+ if(parsed.serving)$('scanServing').value=parsed.serving;
+ for(const k of scanFields)if(parsed[k]!=null)$('scan_'+k).value=parsed[k];
+ if(has){scanMeta.source=scanMeta.source?.includes('Open Food Facts')?'Open Food Facts + photographed label (review serving)':'photographed nutrition label';scanMeta.estimated=false;}
+}
+function missingScan(){return !$('scanName').value.trim()||!$('scanServing').value.trim()||scanFields.some(k=>$('scan_'+k).value==='')}
+function lookupResult(food,code,kind){
+ if(food){fillScanFood({...food,barcode:code});if(kind){$('scanKind').value=kind;renderScanCatalog()}}
+ else{scanMeta.barcode=code;$('scanBarcode').value=code}
+ if(Object.keys(scanLabel).length)applyLabelValues(scanLabel);
+ const incomplete=missingScan();$('scanFallback').open=incomplete;
+ $('scanBarcodeState').textContent=food?(kind?'Found in your catalog.':'Found in Open Food Facts.'): 'Product not found or lookup unavailable.';
+ $('scanStatus').textContent=(food?'Review the product and per-serving amounts. ':'')+(incomplete?'Some details are missing. Use a label or front photo, or enter them manually.':'Confirm the category and log or save.');
+}
+async function lookupFoodBarcode(raw,parsed={}){
+ const code=normalizeBarcode(raw);if(!code){$('scanStatus').textContent='Enter a valid UPC or EAN including its check digit.';return}
+ if(scanPending!==null)return;
+ scanLabel=parsed;const existingId=barcodeIdentity(scanMeta.barcode);
+ if(existingId&&existingId!==barcodeIdentity(code)){fillScanFood({barcode:code});$('scanKind').value='';renderScanCatalog()}
+ $('scanBarcode').value=code;scanMeta.barcode=code;
+ const hit=catalogBarcode(code);if(hit){lookupResult(hit.food,code,hit.kind);return}
+ const id=++scanSerial;scanPending=id;scanControls();$('scanStatus').textContent='Looking up product…';
+ if(window.ThriveHealth){
+  if(!scanBarcodeSupported){scanPending=null;scanControls();lookupResult(null,code);return}
+  try{window.ThriveHealth.postMessage(JSON.stringify({action:'lookupFoodBarcode',id,code}))}catch(e){scanPending=null;scanControls();lookupResult(null,code)}return;
+ }
+ try{
+  const response=await fetch('https://world.openfoodfacts.org/api/v2/product/'+code+'.json?fields=code,product_name,product_name_en,brands,serving_size,nutriments',{signal:AbortSignal.timeout(12000),credentials:'omit',referrerPolicy:'no-referrer'});
+  const data=response.ok?await response.json():null;
+  if(scanPending!==id||!$('scanFoodDialog').open)return;scanPending=null;scanControls();lookupResult(data?.status===1?offProduct(data.product,code):null,code);
+ }catch(e){if(scanPending!==id)return;scanPending=null;scanControls();lookupResult(null,code)}
+}
+function mealResult(obj){
+ const correction=$('mealEditPanel').hidden ? '' : $('mealCorrection').value.trim();
+ if(correction && (obj?.detailsUnverified || obj?.photoDescription)){
+  $('scanStatus').textContent='Your correction could not be calculated. Keep your first estimate or try Update estimate again.';
+  return true;
+ }
+ if(obj?.photoDescription){
+  fillScanFood({serving:'1 meal',notes:obj.photoDescription});
+  reviewedMealText=obj.photoDescription.slice(0,2400);
+  $('mealReview').hidden=false;$('mealConfirm').hidden=true;$('mealEdit').hidden=false;
+  $('mealReviewTitle').textContent='What was on your plate?';
+  $('scanStatus').textContent='The scanner returned a description, but no nutrition values. Tap Correct meal to identify the foods and try again.';
+  return true;
+ }
+ if(!obj||typeof obj.name!=='string'||!obj.name.trim()||!Array.isArray(obj.items)||!obj.items.length)return false;
+ const food={name:obj.name.trim().slice(0,80),serving:'1 photographed meal',source:'AI meal estimate (user reviewed)',estimated:true};
+ for(const k of scanFields)food[k]=validNumber(obj[k])?Math.round(obj[k]*10)/10:null;
+ const hasNutrition=scanFields.some(k=>food[k]!==null);
+ if(food.grams!==null&&food.fiber!==null&&food.fiber>food.grams)food.grams=null;
+ food.notes=obj.items.slice(0,20).map(x=>typeof x==='string'?x.slice(0,150):'').filter(Boolean).join('\n')+(typeof obj.assumptions==='string'?'\n'+obj.assumptions.slice(0,700):'');
+ if(correction)food.notes += '\nYour correction: '+correction;
+ fillScanFood(food);if(!scanKinds.includes($('scanKind').value))$('scanKind').value='lean';renderScanCatalog();$('scanMealEstimate').hidden=false;
+ $('scanAnalyzeMeal').hidden=true;
+ $('mealReview').hidden=false;
+ $('mealConfirm').hidden=false;
+ $('mealEdit').hidden=false;
+ $('mealReviewTitle').textContent='Does this look right? '+food.name;
+ reviewedMealText=[food.name,...obj.items,obj.assumptions, correction || $('scanMealNotes').value.trim()].filter(Boolean).join('\n').slice(0,2400);
+ $('mealCorrection').value='';
+ $('scanStatus').textContent=correction?'Updated nutrition estimate. Review the foods and portions before logging.':'Review the identified foods and portions before logging.';
+ if(!hasNutrition)$('scanStatus').textContent='Foods identified. Nutrition values are unavailable. Review the foods or tap Correct meal to try again.';
+ else if(obj.detailsUnverified)$('scanStatus').textContent='Photo estimate ready. Check your meal notes and portions before logging.';
+ scanControls();return true;
+}
+function clearMealPhoto(){ resetMealReview(); $('scanAnalyzeMeal').hidden=true; if(webMealPhotoURL){URL.revokeObjectURL(webMealPhotoURL);webMealPhotoURL=''}const img=$('scanMealPhoto');img.removeAttribute('src');img.hidden=true;$('scanWebMeal').value=''}
+function prepareMealEntry(photo){
+ const canAnalyze = !!photo && (!window.ThriveHealth || scanMealVisionSupported);
+ $('scanAnalyzeMeal').hidden = !canAnalyze;
+ if(photo){const img=$('scanMealPhoto');img.src=photo;img.hidden=false}
+ const notes=$('scanMealNotes').value.trim().slice(0,500);
+ fillScanFood({serving:'1 meal',source:'manual meal nutrition (user reviewed)',estimated:false,notes});
+ if(!scanKinds.includes($('scanKind').value))$('scanKind').value='lean';renderScanCatalog();
+ $('scanStatus').textContent=canAnalyze ? 'Photo ready. Tap Analyze photo for an editable estimate.' : 'Enter the meal nutrition manually.';
+}
+async function analyzeSelectedMeal(){
+ if(scanPending!==null || !$('scanFoodDialog').open)return;
+ const img=$('scanMealPhoto');
+ if(!img.getAttribute('src'))return;
+ if(!MEAL_VISION_URL|| (window.ThriveHealth&&!scanMealVisionSupported)){$('scanStatus').textContent='Meal analysis service is not available yet. Enter values manually.';return}
+ const correcting=!$('mealEditPanel').hidden;
+ const notes=(correcting?$('mealCorrection'):$('scanMealNotes')).value.trim().slice(0,500);
+ if(correcting&&!notes)return;
+ const id=++scanSerial;scanPending=id;scanTarget='meal';scanControls();
+ $('scanStatus').textContent=correcting?'Updating the nutrition estimate…':'Analyzing meal…';
+ if(window.ThriveHealth){
+  try{
+   const previousMeal=correcting?reviewedMealText:'';
+   let nativeNotes=notes;
+   if(previousMeal&&!nativeMealRevision){
+    // Leave room for the user's change in the 500-character legacy notes field.
+    const prefix='Previous scan: ', separator='\nMy correction: ';
+    const room=500-prefix.length-separator.length-notes.length;
+    if(room>0)nativeNotes=prefix+previousMeal.slice(0,room)+separator+notes;
+   }
+   window.ThriveHealth.postMessage(JSON.stringify({action:'analyzeMealPhoto',id,photo:previousMeal&&nativeMealRevision?'':img.src,notes:nativeNotes,correcting,previousMeal}));
+   return;
+  }catch(e){scanPending=null;scanControls();$('scanStatus').textContent='Meal analysis unavailable. Enter values manually.';return}
+ }
+ try{
+  const payload={notes,correcting};
+  if(correcting && reviewedMealText) {
+   payload.previousMeal=reviewedMealText;
+  } else {
+   await img.decode();
+   const canvas=document.createElement('canvas');
+   const scale=Math.min(1,1024/Math.max(img.naturalWidth,img.naturalHeight));
+   canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+   canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+   canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+   let data=canvas.toDataURL('image/jpeg',.78);
+   if(data.length>1330000)data=canvas.toDataURL('image/jpeg',.6);
+   payload.image=data;
+  }
+  if(scanPending!==id)return;
+  const response=await fetch(MEAL_VISION_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(90000)});
+  const result=await response.json();if(scanPending!==id)return;
+  if(!response.ok){$('scanStatus').textContent=result.error||'Meal analysis unavailable. Try again.';return}
+  if(!mealResult(result.meal))throw Error('No usable estimate. Try another photo.');
+ }catch(e){if(scanPending===id)$('scanStatus').textContent='Unable to estimate the meal. Try again or enter values manually.'}
+ finally{if(scanPending===id){scanPending=null;scanControls()}}
+}
+function startFoodScan(action,target='nutrition'){
+ if(scanPending!==null)return;
+ if(target==='meal'){
+   if(!window.ThriveHealth){const input=$('scanWebMeal');input.value='';if(action==='scanFoodCamera')input.setAttribute('capture','environment');else input.removeAttribute('capture');input.click();return}
+   if(!scanMealSupported){prepareMealEntry(null);return}
+   scanTarget=target;scanPending=++scanSerial;scanControls();$('scanStatus').textContent='Waiting for meal photo…';
+   try{window.ThriveHealth.postMessage(JSON.stringify({action,id:scanPending,target}))}catch(e){scanPending=null;scanControls();$('scanStatus').textContent='Meal photo unavailable. Enter values manually.'}return;
+ }
+ if(target==='barcode'&&!window.ThriveHealth){const input=$('scanWebBarcode');input.value='';if(action==='scanFoodCamera')input.setAttribute('capture','environment');else input.removeAttribute('capture');input.click();return}
+ if(!scanSupported)return;
+ scanTarget=target;scanPending=++scanSerial;scanControls();$('scanStatus').textContent='Waiting for photo…';
+ try{window.ThriveHealth.postMessage(JSON.stringify({action,id:scanPending,target}))}catch(e){scanPending=null;scanControls();$('scanStatus').textContent='Camera unavailable. Enter values manually.'}
+}
+function applyFoodScan(msg){
+ if(msg.type==='foodScanCapability'){scanSupported=msg.available===true;scanBarcodeSupported=msg.barcode===true;scanMealSupported=msg.meal===true;scanMealVisionSupported=msg.mealVision===true;nativeMealRevision=msg.mealRevision===true;scanControls();return}
+ if(msg.id!==scanPending||!$('scanFoodDialog').open)return;
+ scanPending=null;scanControls();
+ if(msg.type==='foodMealEstimate'){if(!mealResult(msg.meal))$('scanStatus').textContent=msg.status||'Meal analysis unavailable. Enter values manually.';return}
+ if(msg.type==='foodBarcodeResult'){const code=normalizeBarcode(msg.code);if(code)lookupResult(offProduct(msg.product,code),code);return}
+ if(scanTarget==='meal'){if(typeof msg.photo==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(msg.photo)){clearMealPhoto();prepareMealEntry(msg.photo)}else if(/cancel/i.test(msg.status||'')){$('scanStatus').textContent='Photo cancelled.'}else{clearMealPhoto();prepareMealEntry(null);$('scanStatus').textContent='Meal photo preview unavailable. Enter values manually or install the updated Android app.'}return}
+ const raw=typeof msg.text==='string'?msg.text:'';
+ if(scanTarget==='front'){
+  if(!raw.trim()){$('scanStatus').textContent=msg.status||'No product name found.';return}
+  const candidates=productNameCandidates(raw);$('scanFrontText').textContent=raw;$('scanFrontDetails').hidden=false;$('scanFrontState').textContent='Front photo read';const box=$('scanNameChoices');box.replaceChildren();
+  const suggestions=[...new Set([candidates.slice(0,3).join(' ').slice(0,80),...candidates])].filter(Boolean);
+  for(const name of suggestions){const b=document.createElement('button');b.type='button';b.textContent=name;b.onclick=()=>{$('scanName').value=name;};box.append(b)}
+  if(!$('scanName').value.trim()&&suggestions.length)$('scanName').value=suggestions[0];
+  $('scanStatus').textContent='Confirm or edit the suggested product name.';return;
+ }
+ if(raw.trim())rememberScan(raw);
+ const parsed=parseNutritionLabel(raw);
+ const codes=[...new Set((Array.isArray(msg.barcodes)?msg.barcodes:[]).map(normalizeBarcode).filter(Boolean))];
+ if(codes.length===1&&scanTarget==='barcode'){lookupFoodBarcode(codes[0],parsed);return}
+ if(codes.length>1&&scanTarget==='barcode'){$('scanStatus').textContent='Multiple barcodes found. Enter the product’s UPC manually.';scanLabel=parsed;return}
+ if(scanTarget==='barcode'){$('scanFallback').open=true;$('scanStatus').textContent='No single UPC recognized. Enter the printed digits or use a clear label photo.'}
+ else $('scanStatus').textContent=parsed.ambiguous?'Multiple nutrition columns detected. Enter per-serving values manually.':raw.trim()?'Review extracted values and fill any gaps.':msg.status||'No label text found.';
+ if(raw.trim()){$('scanLabelState').textContent='Nutrition photo read';applyLabelValues(parsed)}
+}
+$('scanWebBarcode').onchange=async()=>{
+ const file=$('scanWebBarcode').files?.[0];if(!file||scanPending!==null)return;
+ try{const bmp=await createImageBitmap(file);try{const hits=await new BarcodeDetector({formats:['upc_a','ean_13','ean_8']}).detect(bmp);const codes=[...new Set(hits.map(x=>normalizeBarcode(x.rawValue)).filter(Boolean))];if(codes.length===1)lookupFoodBarcode(codes[0]);else $('scanStatus').textContent='No single barcode found. Enter the printed digits.'}finally{bmp.close()}}catch(e){$('scanStatus').textContent='Barcode photos are not supported in this browser. Enter the printed digits.'}
+};
+$('scanWebMeal').onchange=()=>{
+ const file=$('scanWebMeal').files?.[0];if(!file||scanPending!==null)return;
+ if(file.type&&!file.type.startsWith('image/')){$('scanStatus').textContent='Choose an image file.';return}
+ if(webMealPhotoURL)URL.revokeObjectURL(webMealPhotoURL);
+ webMealPhotoURL=URL.createObjectURL(file);prepareMealEntry(webMealPhotoURL);
+};
+function finishFoodScan(mode){
+ if(scanPending!==null||!$('mealEditPanel').hidden||!$('scanFoodForm').reportValidity())return;
+ const kind=$('scanKind').value,name=$('scanName').value.trim();if(!name||!scanKinds.includes(kind))return;
+ const food={name,serving:$('scanServing').value.trim(),source:scanMeta.source||'manual nutrition entry',estimated:!!scanMeta.estimated};
+ if(scanMeta.notes)food.notes=scanMeta.notes;
+ const code=normalizeBarcode(scanMeta.barcode);if(code&&!food.estimated)food.barcode=code;
+ for(const k of scanFields){const el=$('scan_'+k),v=parseScanAmount(el.value);if(v.invalid){$('scanStatus').textContent='Enter a valid nonnegative amount, or a label value such as <1.';el.focus();return}food[k]=v.value;if(v.upperBound!=null)food[k+'UpperBound']=v.upperBound;}
+ const quantity=$('scanQuantity').valueAsNumber;
+ if(food.grams===null&&!confirm(food.gramsUpperBound!=null?'Less-than carbs will be saved as a bound. Continue?':'Total carbs are unknown. Continue without guessing?'))return;
+ if(mode!=='log'){const list=scanCatalog(kind),idx=scanCatalogIndex(list,food);if(idx>=0&&!confirm('Replace the matching saved item?'))return;}
+ if(mode!=='save'){
+  if(kind==='fuel'||kind==='lean'){if(!recordMeal(kind,food,quantity))return}
+  else{const previous=extraKind;extraKind=kind;try{logExtra(food,quantity)}finally{extraKind=previous}}
+ }
+ if(mode!=='log'){const list=scanCatalog(kind),idx=scanCatalogIndex(list,food);if(idx<0)list.push(food);else list[idx]=food;routineSave();renderScanCatalog()}
+ $('scanStatus').textContent=mode==='save'?'Saved to catalog.':mode==='log'?'Food logged.':'Food logged and saved to catalog.';
+ if(mode!=='save')$('scanFoodDialog').close();
+}
+$('scanKind').onchange=renderScanCatalog;$('scanFoodClose').onclick=()=>$('scanFoodDialog').close();
+$('scanFoodDialog').addEventListener('close',()=>{scanPending=null;clearMealPhoto();scanControls()});
+$('scanLookup').onclick=()=>lookupFoodBarcode($('scanBarcode').value,scanLabel);
+$('scanBarcodeCamera').onclick=()=>startFoodScan('scanFoodCamera','barcode');$('scanBarcodeGallery').onclick=()=>startFoodScan('scanFoodGallery','barcode');
+$('scanFrontCamera').onclick=()=>startFoodScan('scanFoodCamera','front');$('scanFrontGallery').onclick=()=>startFoodScan('scanFoodGallery','front');$('scanCamera').onclick=()=>startFoodScan('scanFoodCamera','nutrition');$('scanGallery').onclick=()=>startFoodScan('scanFoodGallery','nutrition');
+let previousMealDescription='';
+$('mealConfirm').onclick=()=>{
+ $('mealReviewTitle').textContent='Meal confirmed: '+$('scanName').value;
+ $('mealConfirm').hidden=true;
+ $('scanStatus').textContent='Review the nutrition and tap Log now when ready.';
+};
+$('mealEdit').onclick=()=>{
+ previousMealDescription=$('mealCorrection').value;
+ $('mealConfirm').hidden=true;
+ $('mealEdit').hidden=true;
+ $('mealEditPanel').hidden=false;
+ $('scanStatus').textContent='Describe just the change, then tap Update estimate.';
+ scanControls();
+ $('mealCorrection').focus();
+};
+$('mealCancelEdit').onclick=()=>{
+ $('mealCorrection').value=previousMealDescription;
+ $('mealEditPanel').hidden=true;
+ $('mealConfirm').hidden=!scanMeta.estimated;
+ $('mealEdit').hidden=false;
+ $('scanStatus').textContent='Review the current estimate before logging.';
+ scanControls();
+};
+$('mealCorrection').oninput=scanControls;
+$('mealRecalculate').onclick=analyzeSelectedMeal;
+$('scanAnalyzeMeal').onclick=analyzeSelectedMeal;
+$('scanMealCamera').onclick=()=>startFoodScan('scanFoodCamera','meal');$('scanMealGallery').onclick=()=>startFoodScan('scanFoodGallery','meal');
+$('scanLog').onclick=()=>finishFoodScan('log');$('scanSave').onclick=()=>finishFoodScan('save');$('scanBoth').onclick=()=>finishFoodScan('both');
+
+const healthBridge=window.ThriveHealth;
+function requestHealth(action){if(!healthBridge){$('healthStatus').textContent='Install the native Android app to sync steps, weight and body fat.';return}try{healthBridge.postMessage(JSON.stringify({action}))}catch(e){$('healthStatus').textContent='Health Connect is unavailable.';renderDashboardHealthStatus({connected:false,status:'Health Connect is unavailable.'})}}
+// Keep routine sync diagnostics in Settings, not on the main dashboard.
+function renderDashboardHealthStatus(data){
+ const el=$('dailyHealthStatus'),status=String(data.status||'');
+ if(data.connected===true){
+  const valid=Number.isInteger(data.steps)&&data.steps>=0&&data.steps<=200000;
+  el.hidden=valid;
+  el.textContent=valid?'':(/permission/i.test(status)&&/steps permission/i.test(status)?'Steps permission missing. Check Settings.':'Steps not refreshed. Showing last available count.');
+  return;
+ }
+ el.hidden=false;
+ el.textContent=/unavailable|could not be read/i.test(status)?'Health Connect unavailable. Check Settings to reconnect.':'Connect Health Connect in Settings to sync current data.';
+}
+function applyHealthResult(data){if(!data||typeof data!=='object')return;$('healthStatus').textContent=String(data.status||'Health Connect').slice(0,300);$('healthRefresh').hidden=!data.connected;renderDashboardHealthStatus(data);
+ if(typeof data.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.date)){
+ let d=foodDay(data.date);
+ if(Number.isInteger(data.steps)&&data.steps>=0&&data.steps<=200000){d.steps=data.steps;d.stepSource='Health Connect';d.stepsReadAt=Number.isFinite(data.stepsReadAt)?data.stepsReadAt:Date.now();d.stepsDataOrigin=typeof data.stepsDataOrigin==='string'?data.stepsDataOrigin:'Health Connect';}
+ if(Number.isFinite(data.weightLb)&&data.weightLb>=1&&data.weightLb<=1500&&Number.isFinite(data.weightTime)){
+ let date=typeof data.weightDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.weightDate)?data.weightDate:data.date;let wd=foodDay(date);
+ if(wd.weightSource!=='Health Connect'||!wd.weightTime||data.weightTime>=wd.weightTime){wd.weightLb=Math.round(data.weightLb*10)/10;wd.weightTime=data.weightTime;wd.weightSource='Health Connect';}}
+ const validDate=date=>typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&date<=today();
+ if(Array.isArray(data.weights))for(const w of data.weights){if(!w||!validDate(w.date)||!Number.isFinite(w.time)||!Number.isFinite(w.weightLb)||w.weightLb<1||w.weightLb>1500)continue;const day=foodDay(w.date);if(day.weightSource!=='Health Connect'||!day.weightTime||w.time>=day.weightTime){day.weightLb=Math.round(w.weightLb*10)/10;day.weightTime=w.time;day.weightSource='Health Connect';}}
+ if(Array.isArray(data.composition))for(const m of data.composition){if(m&&validDate(m.date)&&['heightM','fatFreeLb','waterLb','boneLb','bmr'].includes(m.key))compositionPut(m.date,m.key,m.value,m.time,'Health Connect');}
+ if(Array.isArray(data.bodyFats))for(const f of data.bodyFats){if(!f||!validDate(f.date)||!Number.isFinite(f.time)||!Number.isFinite(f.percent)||f.percent<0||f.percent>100)continue;const day=foodDay(f.date);if(!day.bodyFatTime||f.time>=day.bodyFatTime){day.bodyFatPct=Math.round(f.percent*10)/10;day.bodyFatTime=f.time;day.bodyFatSource='Health Connect';}}
+ routineSave();renderRoutine();
+ }
+}
+if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){$('updateStatus').textContent=String(msg.status||'Update check complete.');$('checkUpdate').disabled=false;}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){applySuggestionResult(msg)}else if(msg.type==='foodScanCapability'||msg.type==='foodScanResult'||msg.type==='foodBarcodeResult'||msg.type==='foodMealEstimate'){applyFoodScan(msg)}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect once to read steps, weight and body fat.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
+$('healthConnect').onclick=()=>requestHealth('connect');$('healthRefresh').onclick=()=>requestHealth('refresh');
+setupComposition();setupMetricPanels();setupManualHealth();wireSectionToggle($('coachExpand'),$('coachDetails'));if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('foodScanCapability');requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
+
+const shareUrl='https://jkharris27.github.io/Nutrition-App/install.html';async function copyShareLink(){if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'copyLink'}));return}try{await navigator.clipboard.writeText(shareUrl);$('shareStatus').textContent='Link copied.'}catch(e){prompt('Copy this app link:',shareUrl)}}$('openShare').onclick=()=>{$('shareStatus').textContent='';$('shareDialog').showModal()};$('closeShare').onclick=()=>$('shareDialog').close();$('copyShare').onclick=copyShareLink;$('shareApp').onclick=async()=>{if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'shareLink'}));return}try{if(navigator.share){await navigator.share({title:'Fuel Forward',url:shareUrl});return}await copyShareLink()}catch(e){if(e.name!=='AbortError')await copyShareLink()}};
+$('restoreInput').onchange=async()=>{let file=$('restoreInput').files?.[0];if(!file)return;try{let b=JSON.parse(await file.text());if(b.version!==1||!b.workout?.logs||typeof b.workout.start!=='string'||!b.routine?.days||typeof b.routine.days!=='object'||Array.isArray(b.routine.days))throw Error('Invalid Fuel Forward backup');if(!confirm('Replace the records on this device with this backup? Export current records first if needed.'))return;localStorage.setItem(key,JSON.stringify(b.workout));localStorage.setItem(routineKey,JSON.stringify(b.routine));if(b.suggestions){const restored=normalizeSuggestions(b.suggestions);const merged={draft:suggestionSaved.draft||restored.draft,items:[...new Map([...restored.items,...suggestionSaved.items].map(x=>[x.id,x])).values()]};persistSuggestions(merged)}location.reload()}catch(e){$('restoreStatus').textContent='Could not restore this backup.'}finally{$('restoreInput').value=''}};
+$('backup').onclick=()=>download('thrivestride-backup-'+today()+'.json','application/json',JSON.stringify({version:1,workout:state,routine,suggestions:suggestionSaved},null,2));
+// A single Back action returns all transient app UI to the dashboard.
+// The old native bridge name is kept as an alias for already-installed APKs.
+function setupDashboardNavigation(nav,loc,events,native){
+ const marker='fuelForwardDashboardLayer';
+ const marked=()=>nav.state?.[marker]===true;
+ const settings=$('settings');
+ const dialogs=()=>[...document.querySelectorAll('dialog[open]')];
+ const openDetails=()=>[...document.querySelectorAll('main details[open]')].filter(d=>!d.closest('dialog')&&!d.closest('[hidden]'));
+ const expanded=id=>$(id)?.getAttribute('aria-expanded')==='true';
+ function hasLayer(){return dialogs().length>0||workoutExpanded||calendarExpanded||!!timer||!!(selectedMetric&&selectedMetric!=='weightLb')||expanded('fuelExpand')||expanded('coachExpand')||expanded('metricsExpand')||openDetails().length>0}
+ function collapse(){
+  if(!hasLayer())return false;
+  // Close without submitting forms; existing dialog close listeners still run.
+  for(const d of dialogs().reverse())d.close();
+  for(const d of openDetails())d.open=false;
+  if(expanded('fuelExpand'))$('fuelExpand').click();
+  if(expanded('coachExpand'))$('coachExpand').click();
+  if(expanded('metricsExpand'))$('metricsExpand').click();
+  if(selectedMetric&&selectedMetric!=='weightLb'){selectedMetric='weightLb';updateMetricSelection();renderMetricPanel()}
+  if(timer)closeTimer();
+  if(workoutExpanded||calendarExpanded){workoutExpanded=false;calendarExpanded=false;selected=todayIndex();render()}
+  // Also collapse hidden nested details, so the next expansion opens cleanly.
+  for(const d of document.querySelectorAll('main details[open]'))if(!d.closest('dialog'))d.open=false;
+  if(historyDate!==null){historyDate=null;renderFoodHistory(activeFoodDate())}
+  return true;
+ }
+ $('settingsOpen').onclick=()=>{if(!settings.open){settings.showModal();settings.scrollTop=0}};
+ $('settingsClose').onclick=()=>settings.close();
+ // Native Back is dispatched by the APK. Browser Back uses a single history entry
+ // for all transient UI, rather than one entry per nested menu.
+ if(!native){
+  let returning=false;
+  function sync(){
+   if(returning)return;
+   if(hasLayer()&&!marked())nav.pushState({...nav.state,[marker]:true},'',loc.href);
+   else if(!hasLayer()&&marked()){returning=true;nav.back()}
+  }
+  events.addEventListener('popstate',()=>{
+   if(returning){returning=false;sync();return}
+   if(!marked()){collapse();return}
+   // Forward into a historical overlay should not resurrect stale UI.
+   if(!hasLayer()){returning=true;nav.back()}
+  });
+  const observer=new MutationObserver(sync);
+  observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open','hidden','aria-expanded']});
+  document.addEventListener('toggle',sync,true);
+  // Register immediately after a user interaction, including dynamic dialogs.
+  document.addEventListener('click',()=>queueMicrotask(sync),true);
+  sync();
+ }
+ return collapse;
+}
+if($('settingsOpen')){
+ if(location.hash==='#settings'||location.hash==='#about')history.replaceState(null,'',location.pathname+location.search);
+ if(history.state?.fuelForwardSettings){const old={...history.state};delete old.fuelForwardSettings;if(!window.ThriveHealth)old.fuelForwardDashboardLayer=true;history.replaceState(old,'',location.href)}
+ window.dismissFuelForwardDashboard=setupDashboardNavigation(history,location,window,!!window.ThriveHealth);
+ window.dismissFuelForwardSettings=window.dismissFuelForwardDashboard;
+}
+
+$('checkUpdate').onclick=async()=>{if(window.ThriveHealth){$('updateStatus').textContent='Checking for interface updates…';$('checkUpdate').disabled=true;try{window.ThriveHealth.postMessage(JSON.stringify({action:'checkUpdate'}));setTimeout(()=>{if($('checkUpdate').disabled){$('checkUpdate').disabled=false;$('updateStatus').textContent='No update response. Older Android versions require a new APK.'}},15000)}catch(e){$('checkUpdate').disabled=false;$('updateStatus').textContent='Update check unavailable.'}return}try{let reg=await navigator.serviceWorker.getRegistration();if(reg)await reg.update();$('updateStatus').textContent='Update check complete. Reload for the latest available build.'}catch(e){$('updateStatus').textContent='Update unavailable while offline.'}};
+// Experimental dashboard does not install a service worker or cache OAuth responses.
+let previousWorkoutDate=today();setInterval(()=>{if(today()!==previousWorkoutDate){previousWorkoutDate=today();closeTimer();workoutExpanded=false;calendarExpanded=false;selected=todayIndex();render()}},15000);
+
+if(!window.ThriveHealth){
+ const button=$('installWebHere'),status=$('installWebStatus');
+ const ios=/iPad|iPhone|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ const standalone=()=>navigator.standalone===true||window.matchMedia('(display-mode: standalone)').matches;
+ let promptEvent=null;
+ function hint(){status.hidden=false;status.textContent=ios?'In Safari, tap Share, then Add to Home Screen. If you opened a link inside another app, open it in Safari first.':'In your browser menu, choose Install app or Add to Home screen. If necessary, open this page in Chrome.';}
+ function refreshInstall(){button.hidden=standalone();if(standalone())status.hidden=true}
+ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();promptEvent=e;refreshInstall()});
+ window.addEventListener('appinstalled',()=>{promptEvent=null;refreshInstall()});
+ button.onclick=async()=>{if(!promptEvent){hint();return}const event=promptEvent;promptEvent=null;try{await event.prompt();const choice=await event.userChoice;if(choice.outcome!=='accepted')hint()}catch(e){hint()}refreshInstall()};
+ refreshInstall();
+}
+
+ // Staging-only Google Health integration. Never overwrite manual or native readings.
+ function mergeGoogleHealth(days,payload,now,today){
+  const changed={steps:0,weight:0,fat:0};
+  const dateOK=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&s<=today&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+  const get=date=>days[date]||(days[date]={fuel:[],steps:0});
+  if(Array.isArray(payload.preferredSteps))for(const row of payload.preferredSteps){
+   if(!dateOK(row.date)||!Number.isInteger(row.steps)||row.steps<0||row.steps>200000||!['Samsung Health','Google combined'].includes(row.source))continue;
+   const d=get(row.date);
+   if(['Manual','Health Connect'].includes(d.stepSource))continue;
+   d.steps=row.steps;d.stepSource='Google Health';d.stepsDataOrigin=row.source;d.stepsReadAt=now;changed.steps++;
+  }
+  if(Array.isArray(payload.rows))for(const row of payload.rows){
+   if(!dateOK(row.date))continue;
+   for(const [key,min,max,counter] of [['weightLb',1,1500,'weight'],['bodyFatPct',0,100,'fat']]){
+    const m=row[key];if(!m||!Number.isFinite(m.value)||m.value<min||m.value>max||!Number.isFinite(m.time)||m.time>now)continue;
+    const d=get(row.date),old=d.composition?.[key],legacySource=key==='weightLb'?d.weightSource:d.bodyFatSource,legacyTime=key==='weightLb'?d.weightTime:d.bodyFatTime;
+    if(old?.source==='Manual'||old?.source==='Health Connect'||legacySource==='Manual'||legacySource==='Health Connect'||(old&&m.time<old.time)||(Number.isFinite(legacyTime)&&m.time<legacyTime))continue;
+    d.composition=d.composition||{};d.composition[key]={value:m.value,time:m.time,source:'Google Health'};changed[counter]++;
+   }
+  }
+  return changed;
+ }
+ function startGoogleHealth(){
+  if(window.ThriveHealth||location.origin!=='https://fuel-forward-health-test.harrisj1122.workers.dev'||!location.pathname.startsWith('/app/'))return;
+  let busy=false,connected=false,disabled=false;
+  const status=s=>{$('googleStatus').textContent=s};
+  function controls(on){connected=on;$('googleConnect').hidden=on;$('googleRefresh').hidden=$('googleDisconnect').hidden=!on}
+  async function sync(){
+   if(busy||disabled||document.hidden)return;
+   busy=true;
+   try{
+    const from=add(parse(today()),-29),to=add(parse(today()),1);
+    const res=await fetch('/sync',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({start:iso(from),end:iso(to)})});
+    if(res.status===401){controls(false);status('Connect Google Health to begin or renew your session. Saved readings are retained.');return}
+    if(!res.ok)throw Error('sync');
+    const payload=await res.json();controls(true);
+    const changed=mergeGoogleHealth(routine.days,payload,Date.now(),today());
+    if(changed.steps||changed.weight||changed.fat){routineSave();renderRoutine()}
+    const d=routine.days[today()],source=d?.stepSource==='Google Health'?d.stepsDataOrigin:d?.stepSource||'not available';
+    status('Synced '+new Date().toLocaleTimeString()+'. Steps: '+source+'. '+(payload.preferredSteps===null?'Step source lookup unavailable; saved counts kept. ':'')+(payload.missing?.length?'Unavailable: '+payload.missing.join(', ')+'.':''));
+   }catch{status('Sync unavailable. Saved records are unchanged.');if(!connected)controls(false)}
+   finally{busy=false}
+  }
+  $('googleConnect').onclick=()=>{const form=document.createElement('form');form.method='POST';form.action='/connect?return=app';document.body.append(form);form.submit()};
+  $('googleRefresh').onclick=sync;
+  $('googleDisconnect').onclick=async()=>{if(busy)return;busy=true;disabled=true;try{const res=await fetch('/disconnect',{method:'POST',credentials:'same-origin'});controls(false);status(res.ok?'Disconnected. Saved readings are retained.':'Disconnected locally; check Google account permissions.')}catch{controls(false);status('Disconnect could not be confirmed. Saved records are retained.')}finally{busy=false}};
+  if(location.hash){controls(false);status('Google sign-in was not completed. Connect again to retry.');history.replaceState(null,'',location.pathname+location.search)}else sync();
+  document.addEventListener('visibilitychange',()=>{if(connected&&!document.hidden)sync()});
+  setInterval(()=>{if(connected)sync()},300000);
+ }
+ startGoogleHealth();

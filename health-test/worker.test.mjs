@@ -34,7 +34,7 @@ test('Isolated OAuth, automatic renewal, partial results and revocation',async t
  assert.equal((await call('/sync',session+'bad',dates)).status,401)
  const sync=await call('/sync',session,dates)
  assert.equal(renewed,true)
- assert.deepEqual(await sync.json(),{sources:null,rows:[{date:iso(0),steps:5123,weightLb:{value:200,time:now}}],missing:['Body fat']})
+ assert.deepEqual(await sync.json(),{sources:null,rows:[{date:iso(0),steps:5123,weightLb:{value:200,time:now}}],preferredSteps:null,missing:['Body fat']})
  assert.equal((await call('/disconnect',cookie(sync,'session'))).status,200)
 })
 test('Form sends same-origin metadata while OAuth redirects remain private',async()=>{
@@ -80,4 +80,13 @@ test('separates app records, ignores repeated IDs and never assumes a Samsung ph
  assert.deepEqual(summarizeSteps([s,s,phone,{}]),{groups:[
   {label:'Samsung Health',count:5593,records:1},
   {label:'App unidentified',count:4359,records:1}],skipped:1})
+})
+
+import {selectDailySteps} from './worker.mjs'
+test('prefers Samsung per day, deduplicates, uses combined only on successful source lookup',()=>{
+ const point=(name,d,count,pkg)=>({name,steps:{count:String(count),interval:{civilStartTime:{date:{year:2026,month:12,day:d}}}},dataSource:{application:{packageName:pkg}}})
+ const a=point('a',10,5593,'com.sec.android.app.shealth'),b=point('b',10,4359,'other');
+ const r=[{date:'2026-12-10',steps:9558},{date:'2026-12-11',steps:4100}];
+ assert.deepEqual(selectDailySteps(r,[a,a,b],'2026-12-10','2026-12-12'),[{date:'2026-12-10',steps:5593,source:'Samsung Health'},{date:'2026-12-11',steps:4100,source:'Google combined'}]);
+ assert.equal(selectDailySteps(r,[{}],'2026-12-10','2026-12-12'),null);
 })

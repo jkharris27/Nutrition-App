@@ -523,6 +523,35 @@ function renderOverallMeter(rows,entry,scheduled,now=Date.now()){
  const detail=[label+'.',names.length?names.join('; ')+'.':'No current daily warnings.',challenge.state!=='green'?'The monthly exercise challenge is behind schedule.':'',!available||stale?'Step data is unavailable or stale and is not scored.':'',waterGoal===0?'Water goal is disabled and is not scored.':''].filter(Boolean).join(' ');
  setCoachingDetail('coachOverallDetail',detail,m.state);
 }
+// Weight change is an observation, never an attribution of fat gain or loss.
+function weightCoaching(day,days,logs,goals,readWeight){
+ const current=readWeight(day,days[day]||{});
+ if(!current||!Number.isFinite(current.value))return {short:'Weight: awaiting today’s reading.',detail:'A new weight measurement is needed before comparing with earlier days.'};
+ const previous=Object.keys(days).filter(d=>d<day).sort().reverse().map(d=>({date:d,reading:readWeight(d,days[d])})).find(x=>Number.isFinite(x.reading?.value));
+ if(!previous)return {short:'Weight: first reading logged.',detail:'Today’s reading is available; an earlier weight is needed to assess change.'};
+ const change=Math.round((current.value-previous.reading.value)*10)/10,amount=Math.abs(change).toFixed(1),trend=change>0?'up '+amount+' lb':change<0?'down '+amount+' lb':'unchanged';
+ const priorDates=Object.keys(days).filter(d=>d>=previous.date&&d<day).sort(),recent=priorDates.slice(-3),notes=[],hints=[];
+ for(const date of recent){
+  const d=days[date],f=Array.isArray(d.fuel)?d.fuel:[],snacks=Array.isArray(d.snacks)?d.snacks:[],condiments=Array.isArray(d.condiments)?d.condiments:[],water=Array.isArray(d.water)?d.water:[],entry=logs[date];
+  const fuels=f.filter(x=>x.type==='fuel').length,lean=f.filter(x=>x.type==='lean').length,extras=[...snacks,...condiments].reduce((n,x)=>n+(Number.isFinite(x.quantity)?x.quantity:1),0),carbs=[...snacks,...condiments].reduce((n,x)=>n+(Number.isFinite(x.grams)?x.grams:0)*(Number.isFinite(x.quantity)?x.quantity:1),0);
+  const oz=water.reduce((n,x)=>n+(Number.isFinite(x.oz)?x.oz:0),0),steps=['Manual','Health Connect','Google Health'].includes(d.stepSource)&&Number.isFinite(d.steps)?d.steps:null;
+  const complete=[0,1,2,3,4].every(i=>entry?.checks?.[i]||entry?.checks2?.[i]);
+  const parts=[];
+  if(f.length||extras){parts.push(fuels+' fuelings, '+lean+' Lean & Green, '+extras+' extras'+(carbs?' ('+Math.round(carbs)+' g logged extra carbs)':''));if(extras&&change>0)hints.push('extras');if(change<0&&((fuels===5&&lean===1)||(fuels===4&&lean===2))&&!extras)hints.push('planned meals');}
+  if(water.length){parts.push(Math.round(oz)+' oz water'+(goals.water>0?' / '+goals.water+' oz goal':''));if(goals.water>0&&oz<goals.water)hints.push('hydration');}
+  if(steps!==null){parts.push(steps.toLocaleString()+' steps'+(goals.steps>0?' / '+goals.steps.toLocaleString()+' goal':''));if(change<0&&goals.steps>0&&steps>=goals.steps)hints.push('activity');}
+  if(entry){parts.push(entry.rest?'rest day':complete?'workout completed':'workout not marked complete');if(change>0&&complete)hints.push('workout recovery');if(change<0&&complete)hints.push('activity');}
+  if(parts.length)notes.push(date+': '+parts.join('; ')+'.');
+ }
+ const distinct=[...new Set(hints)],reason=distinct[0]||'daily fluctuation';
+ const possible=distinct.map(h=>({extras:'Extra intake may affect energy balance or water retention; logged extras alone do not establish calorie or sodium totals.','planned meals':'Following planned meals may support longer-term fat loss, but one day cannot establish a calorie deficit.',hydration:'Differences in hydration can change scale weight in either direction.','workout recovery':'Exercise recovery can temporarily increase water retention.',activity:'Recorded activity may contribute to energy expenditure, but does not establish fat loss.'}[h]));
+ const interval=previous.date===new Date(Date.parse(day+'T12:00:00Z')-86400000).toISOString().slice(0,10)?'yesterday':previous.date;
+ return {short:'Weight: '+trend+' · '+reason+'.',detail:'Weight '+trend+' since '+interval+'. '+(notes.length?'Recent logged behavior: '+notes.join(' '):'No recent intake, water or activity logs are available.')+' '+possible.join(' ')+' Daily weight also varies with fluid, glycogen, food in the digestive tract and measurement conditions. These are possible contributors, not proven causes. Missing logs do not mean no intake or activity; look at the longer-term trend.'};
+}
+function renderWeightCoaching(){
+ const c=weightCoaching(today(),routine.days,state.logs,{water:Number.isFinite(routine.waterGoal)?routine.waterGoal:64,steps:Number.isFinite(routine.goal)?routine.goal:8000},(date,d)=>compositionDay(date,d).weightLb);
+ coachingLine('coachWeight',c.short,'neutral',c.detail);setCoachingDetail('coachWeightDetail',c.detail,'neutral');
+}
 let lastActivityCoaching='';
 function refreshWorkoutCoaching(){
  const day=today(),entry=state.logs[day],index=diff(parse(day),parse(state.start)),rows=workoutRows(),scheduled=index>=0&&index<rows.length;
@@ -531,7 +560,8 @@ function refreshWorkoutCoaching(){
  coachingLine('coachActivity',compactActivityAdvice(lastActivityCoaching,workout),/behind|out of date/i.test(lastActivityCoaching)?'yellow':/goal reached|on pace/i.test(lastActivityCoaching)||workoutComplete(entry)?'green':'neutral',activity);
  renderActivityDetails(day,entry,scheduled,rows,lastActivityCoaching);
  renderOverallMeter(rows,entry,scheduled);
- $('coachEmpty').hidden=['coachFuel','coachWater','coachActivity'].some(id=>!$(id).hidden);
+ renderWeightCoaching();
+ $('coachEmpty').hidden=['coachFuel','coachWater','coachActivity','coachWeight'].some(id=>!$(id).hidden);
 }
 function renderDashboardCoaching(m,visual,d,day){
  const advice=nutritionCoachingSummary(m,visual,false,d,day,Date.now(),true);
@@ -694,7 +724,7 @@ function renderProfile(){
 function compositionDay(date,d){
  const out={...(d.composition||{})};
  function set(k,v,t,source){if(Number.isFinite(v)&&Number.isFinite(t)&&(!out[k]||t>out[k].time))out[k]={value:v,time:t,source}}
- if(d.weightSource==='Health Connect')set('weightLb',d.weightLb,d.weightTime,'Health Connect');
+ if(['Health Connect','Google Health','Manual'].includes(d.weightSource))set('weightLb',d.weightLb,d.weightTime,d.weightSource);
  set('bodyFatPct',d.bodyFatPct,d.bodyFatTime,d.bodyFatSource||'Health Connect');
  let w=out.weightLb, fat=out.bodyFatPct, water=out.waterLb;
  const paired=(a,b)=>a&&b&&(Math.abs(a.time-b.time)<=15*60000||(a.source==='Manual'&&b.source==='Manual'));
@@ -835,7 +865,7 @@ function renderMetricPanel(){
  const [key,label,unit]=field,hit=metricHistory.find(([d,c])=>Number.isFinite(c[key]?.value)),m=hit?.[1]?.[key];
  if(!panel){panel=metricNode('div','metric-trend-panel');panel.id='metricTrendPanel';panel.setAttribute('role','region')}
  const visible=[...tile.parentElement.children].filter(e=>e.classList.contains('compositionMetric')&&!e.hidden);
- const cols=tile.parentElement.id==='compositionGrid'?4:3;
+ const cols=4;
  const idx=visible.indexOf(tile),last=visible[Math.min(visible.length-1,Math.floor(idx/cols)*cols+cols-1)];
  if(last.nextElementSibling!==panel)last.after(panel);
  panel.style.setProperty('--metric-pointer',((idx%cols+.5)*100/cols)+'%');
@@ -874,7 +904,7 @@ function renderComposition(){
   el.title=m?fmt(parse(hit[0]),{month:'short',day:'numeric'})+' · '+m.source+(classification.basis?' · '+classification.basis:' · No applicable reference range'):'Not available';
  }
  renderProfile();
- const core=['weightLb','bodyFatPct','fatFreeLb','muscleLb','visceral'];const secondary=$('compositionExtra');if(secondary){for(const [key] of compositionFields()){const metric=$(key==='weightLb'?'weightTotal':key==='bodyFatPct'?'bodyFatTotal':'metric_'+key)?.closest('.compositionMetric');if(metric&&secondary.contains(metric))metric.hidden=!history.some(([date,c])=>Number.isFinite(c[key]?.value))&&!core.includes(key);}}const box=$('weightHistory');box.replaceChildren();let count=0;
+ const secondary=$('compositionExtra');if(secondary){for(const metric of secondary.querySelectorAll('.compositionMetric'))metric.hidden=false;}const box=$('weightHistory');box.replaceChildren();let count=0;
  for(const [date,c] of history){const available=compositionFields().filter(([key])=>Number.isFinite(c[key]?.value));if(!available.length)continue;if(++count>30)break;const item=document.createElement('details'),summary=document.createElement('summary');summary.textContent=fmt(parse(date),{month:'short',day:'numeric',year:'numeric'});item.append(summary);for(const [key,label,unit] of available){const row=document.createElement('div');row.className='row';const name=document.createElement('small');name.textContent=label;const v=document.createElement('span');v.textContent=num(Math.round(c[key].value*10)/10)+(unit==='lb'?' lb':unit);v.dataset.level=compositionColor(key,c[key],date,c);row.append(name,v);item.append(row)}box.append(item)}
  if(!count)box.textContent='No measurements yet.';
  metricHistory=history;updateMetricSelection();renderMetricPanel();
@@ -1431,7 +1461,7 @@ function applyHealthResult(data){if(!data||typeof data!=='object')return;$('heal
  routineSave();renderRoutine();
  }
 }
-if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){$('updateStatus').textContent=String(msg.status||'Update check complete.');$('checkUpdate').disabled=false;}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){applySuggestionResult(msg)}else if(msg.type==='foodScanCapability'||msg.type==='foodScanResult'||msg.type==='foodBarcodeResult'||msg.type==='foodMealEstimate'){applyFoodScan(msg)}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect once to read steps, weight and body fat.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
+if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){$('updateStatus').textContent=String(msg.status||'Update check complete.');$('checkUpdate').disabled=false;}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){applySuggestionResult(msg)}else if(msg.type==='foodScanCapability'||msg.type==='foodScanResult'||msg.type==='foodBarcodeResult'||msg.type==='foodMealEstimate'){applyFoodScan(msg)}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect once to read steps and all available body composition measurements.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
 $('healthConnect').onclick=()=>requestHealth('connect');$('healthRefresh').onclick=()=>requestHealth('refresh');
 setupComposition();setupMetricPanels();setupManualHealth();wireSectionToggle($('coachExpand'),$('coachDetails'));if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('foodScanCapability');requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
 

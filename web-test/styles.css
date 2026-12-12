@@ -245,3 +245,12 @@ main>#coaching.card{margin-bottom:4px}
 
 /* Dedicated test identity. */
 main>header{border-bottom:2px solid #e7ae43}main>header h1{font-size:clamp(17px,5vw,27px);white-space:nowrap}.web-test-badge{display:inline-block;vertical-align:middle;background:#e7ae43;color:#302000;padding:3px 6px;border-radius:5px;font-size:10px;font-weight:800;letter-spacing:0;line-height:1.2}
+
+/* Expanded metric tiles use exactly the compact primary metric layout. */
+#compositionExtra{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:5px 0 0}
+#compositionExtra .compositionMetric{min-height:56px;padding:4px 2px;gap:3px}
+#compositionExtra .compositionMetric strong{font-size:clamp(12px,3.6vw,18px);line-height:1.15}
+#compositionExtra .compositionMetric small{font-size:10px;line-height:1.15}
+@media(max-height:740px){#compositionExtra .compositionMetric{min-height:50px}}
+main:has(#metricTrendPanel) #compositionExtra .compositionMetric{min-height:50px}
+#coachWeight{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -56,3 +56,16 @@ for (const relative of ['../app.js','../web-test/app.js']) {
  merge(days,{rows:[{date,bmr:{value:1750,time:25}}]},30,date);assert.equal(days[date].composition.bmr.value,1800);
 }
 console.log('PASS: optional height and BMR, preserve native measurements, reject stale/invalid data and retain manual records.');
+
+for(const relative of ['../app.js','../web-test/app.js']){
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');new vm.Script(js);
+ const start=js.indexOf('function weightCoaching('),end=js.indexOf('function renderWeightCoaching()',start);
+ const coach=new Function(js.slice(start,end)+';return weightCoaching')();
+ const days={'2030-01-05':{weight:185,fuel:[{type:'fuel'}],snacks:[{quantity:2,grams:3}],water:[{oz:32}],steps:4000,stepSource:'Health Connect'},'2030-01-06':{weight:186}};
+ const get=(date,d)=>Number.isFinite(d.weight)?{value:d.weight}:null;
+ const c=coach('2030-01-06',days,{}, {water:64,steps:8000},get);
+ assert.match(c.short,/up 1.0 lb/);assert.match(c.detail,/32 oz water/);assert.match(c.detail,/possible contributors, not proven causes/);
+ assert.match(coach('2030-01-07',days,{}, {},get).short,/awaiting/);
+ const down=coach('2030-01-06',{...days,'2030-01-06':{weight:184}}, {},{},get);assert.match(down.short,/down 1.0 lb/);
+}
+console.log('PASS: weight-change coaching uses prior logs, handles missing readings and avoids causal certainty.');

@@ -65,7 +65,7 @@ for(const relative of ['../app.js','../web-test/app.js']){
  const get=(date,d)=>Number.isFinite(d.weight)?{value:d.weight}:null;
  const c=coach('2030-01-06',days,{}, {water:64,steps:8000},get);
  assert.match(c.short,/up 1.0 lb/);assert.match(c.detail,/glycogen/);assert.ok(!c.detail.includes('Today:'));assert.ok(!/may have contributed|possible|plausible/i.test(c.detail));assert.match(c.detail,/Yesterday you had extra carbohydrate or calorie intake from snacks/);assert.ok(!/water goal|step counts/.test(c.detail));assert.ok(!c.detail.includes('2030-01-05:'));assert.ok(c.detail.length<650);
- assert.match(coach('2030-01-07',days,{}, {},get).short,/awaiting/);
+ assert.match(coach('2030-01-07',days,{}, {},get).short,/up 1.0 lb/);assert.match(coach('2030-01-07',days,{}, {},get).detail,/Latest weigh-in/);
  const down=coach('2030-01-06',{...days,'2030-01-06':{weight:184}}, {},{},get);assert.match(down.short,/down 1.0 lb/);
 }
 console.log('PASS: weight-change coaching connects recorded behavior to established physiology without diagnosing the cause.');
@@ -218,3 +218,21 @@ for(const prefix of ['../','../web-test/']){
  assert.ok(js.includes('panel.append(breakdown)'));
 }
 console.log('PASS: directly visible food history above water, shared aligned date controls.');
+
+for(const relative of ['../app.js','../web-test/app.js']){
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');
+ const a=js.indexOf('function coachingNutrition('),b=js.indexOf('function renderWeightCoaching()',a);
+ const coach=new Function(js.slice(js.indexOf('function planExtraAssessment('),js.indexOf('function extraMessages('))+'\n'+js.slice(a,b)+';return weightCoaching')();
+ const read=(date,d)=>Number.isFinite(d.weight)?{value:d.weight}:null;
+ const weekly={'2030-01-01':{weight:190},'2030-01-08':{weight:188},'2030-01-15':{weight:187},'2030-01-18':{}};
+ const result=coach('2030-01-18',weekly,{}, {},read);
+ assert.match(result.short,/down 1.0 lb/);
+ assert.match(result.detail,/Latest weigh-in/);
+ assert.match(result.detail,/previous week/);
+ assert.match(result.detail,/7 days apart/);
+ assert.match(result.detail,/trending down/);
+ assert.ok(!/awaiting|each day|today’s reading|missed/i.test(result.short+' '+result.detail));
+ assert.equal(coach('2030-01-18',{}, {}, {},read).short,'');
+ assert.match(coach('2030-01-18',{'2030-01-08':{weight:188}}, {}, {},read).detail,/preferred frequency/);
+}
+console.log('PASS: weekly and irregular weight readings remain useful on days without a new weigh-in.');

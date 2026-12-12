@@ -663,18 +663,24 @@ function coachingExercise(entry,values,steps,goal,water,waterGoal,history=[]){
  return {details:details.join(' ')};
 }
 function weightCoaching(day,days,logs,goals,readWeight,readComposition){
- const current=readWeight(day,days[day]||{});
- if(!current||!Number.isFinite(current.value))return {short:'Weight: awaiting today’s reading.',detail:'Weigh under consistent conditions to track your trend.'};
- const prior=Object.keys(days).filter(d=>d<day).sort().reverse().map(d=>({date:d,reading:readWeight(d,days[d])})).find(x=>Number.isFinite(x.reading?.value));
- if(!prior)return {short:'Weight: first reading logged.',detail:'Weigh at the same time each day to establish your trend.'};
+ const readings=Object.keys(days).filter(d=>d<=day).sort().reverse().map(d=>({date:d,reading:readWeight(d,days[d])})).filter(x=>Number.isFinite(x.reading?.value)&&x.reading.value>0);
+ if(!readings.length)return {short:'',detail:'Weight trends appear when you have recorded measurements. Weigh on your preferred schedule under similar conditions.'};
+ const latest=readings[0],prior=readings[1],current=latest.reading;
+ const isToday=latest.date===day;
+ // Anchor comparisons to the most recent measurement, not the current calendar day.
+ day=latest.date;
+ const displayDate=d=>new Date(d+'T12:00:00Z').toLocaleDateString(undefined,{month:'short',day:'numeric',timeZone:'UTC'});
+ if(!prior)return {short:'Weight: '+current.value.toFixed(1)+' lb'+(isToday?'':' · '+displayDate(day))+'.',detail:'First reading: '+current.value.toFixed(1)+' lb on '+displayDate(day)+'. Compare future readings taken under similar conditions, at your preferred frequency.'};
  const change=Math.round((current.value-prior.reading.value)*10)/10;
  const describe=v=>v>0?'up '+Math.abs(v).toFixed(1)+' lb':v<0?'down '+Math.abs(v).toFixed(1)+' lb':'unchanged';
  const offset=n=>new Date(Date.parse(day+'T12:00:00Z')-n*86400000).toISOString().slice(0,10);
- const interval=prior.date===offset(1)?'yesterday':'last weigh-in';
+ const gapDays=Math.round((Date.parse(day+'T12:00:00Z')-Date.parse(prior.date+'T12:00:00Z'))/86400000);
+ const interval=gapDays===1?'the previous day':gapDays===7?'the previous week':'the previous weigh-in';
  const mean=(start,end,get)=>{const values=Object.keys(days).filter(d=>d>=start&&d<=end).map(d=>get(d,days[d])).filter(Number.isFinite);return values.length>=3?values.reduce((a,b)=>a+b,0)/values.length:null;};
  const w=(d,x)=>readWeight(d,x)?.value;
  const a=mean(offset(6),day,w),b=mean(offset(13),offset(7),w);
  const weekly=a!==null&&b!==null?Math.round((a-b)*10)/10:null;
+ const sparseTrend=weekly===null&&gapDays>=5&&readings.length>=3?(()=>{const earlier=readings.find(x=>Date.parse(day+'T12:00:00Z')-Date.parse(x.date+'T12:00:00Z')>=14*86400000);return earlier?Math.round((current.value-earlier.reading.value)*10)/10:null})():null;
  const observations=[];
  const recent=Object.keys(days).filter(d=>d>=offset(3)&&d<day).sort();
  const yesterdayBehavior=coachingExtraBehavior(days[offset(1)]||{}),earlierBehavior=recent.filter(d=>d!==offset(1)).map(d=>coachingExtraBehavior(days[d])).find(Boolean);
@@ -684,14 +690,16 @@ function weightCoaching(day,days,logs,goals,readWeight,readComposition){
   const entry=logs[date];
   if([0,1,2,3,4].every(i=>entry?.checks?.[i]||entry?.checks2?.[i]))workouts++;
  }
- if(change>0&&prior.date===offset(1)&&carbs>=10){
+ if(isToday&&change>0&&prior.date===offset(1)&&carbs>=10){
   observations.push((yesterdayBehavior?'Yesterday you had '+yesterdayBehavior+'. ':earlierBehavior?'In the last few days you had '+earlierBehavior+'. ':'Your recent extras added carbohydrates to your plan. ')+'Extra carbohydrates replenish glycogen, which increases water storage. '+(weekly===null?'Focus on your longer-term weight trend.':''));
- }else if(change>0&&prior.date===offset(1)&&workouts){
+ }else if(isToday&&change>0&&prior.date===offset(1)&&workouts){
   observations.push('You trained recently. Exercise recovery involves temporary fluid shifts; keep weighing consistently.');
- }else if(prior.date===offset(1)&&change!==0){
+ }else if(isToday&&prior.date===offset(1)&&change!==0){
   observations.push('Daily scale weight responds to fluid balance and digestion. Use your longer-term trend to judge progress.');
  }
  if(weekly!==null)observations.push(weekly<0?'Your weekly weight trend is still moving down.':weekly>0?'Your weekly weight trend is moving up.':'Your weekly weight trend is steady.');
+ else if(sparseTrend!==null)observations.push('Across your recorded weigh-ins, weight is '+(sparseTrend<0?'trending down.':sparseTrend>0?'trending up.':'steady.'));
+ if(gapDays>1)observations.push('Measurements are '+gapDays+' days apart. Compare your longer-term trend rather than individual fluctuations.');
  if(typeof readComposition==='function'){
   const fat=(d,x)=>readComposition(d,x)?.bodyFatPct?.value;
   const f1=mean(offset(6),day,fat),f0=mean(offset(13),offset(7),fat);
@@ -705,7 +713,7 @@ function weightCoaching(day,days,logs,goals,readWeight,readComposition){
    observations.push('Average scale fat-free weight is also down. Preserve lean tissue through complete protein servings and planned resistance exercise.');
   }
  }
- return {short:'Weight: '+describe(change)+'.',detail:((change>0?'Your weight is up':change<0?'Your weight is down':'Your weight is unchanged')+' since '+interval+'. '+observations.join(' ')).trim()};
+ return {short:'Weight: '+describe(change)+(isToday?'':' · '+displayDate(day))+'.',detail:((isToday?'':'Latest weigh-in: '+displayDate(day)+'. ')+(change>0?'Your weight is up':change<0?'Your weight is down':'Your weight is unchanged')+' since '+interval+'. '+observations.join(' ')).trim()};
 }
 function renderWeightCoaching(){
  const c=weightCoaching(today(),routine.days,state.logs,{water:Number.isFinite(routine.waterGoal)?routine.waterGoal:64,steps:Number.isFinite(routine.goal)?routine.goal:8000},(date,d)=>compositionDay(date,d).weightLb,compositionDay);

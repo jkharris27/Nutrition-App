@@ -15,7 +15,7 @@ export default {async fetch(req,env){
  if(!match)return wrap(json({error:'authorization'},401));
  const id=hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('vault:'+match[1])));
  const target=env.VAULT.get(env.VAULT.idFromName(id));
- return wrap(await target.fetch(new Request('https://vault.internal/v1',{method:req.method,headers:{'Content-Type':'application/json'},body:req.method==='PUT'?req.body:null})));
+ return wrap(await target.fetch(new Request('https://vault.internal/v1',{method:req.method,headers:{'Content-Type':'application/json'},body:req.method==='PUT'?req.body:null,duplex:'half'})));
 }};
 export class Vault {
  constructor(state){this.state=state}

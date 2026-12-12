@@ -417,6 +417,18 @@ class MainActivity : ComponentActivity() {
                     try {
                         val request = JSONObject(message.data.orEmpty())
                         when (request.optString("action")) {
+                            "testVaultRequest" -> testVaultRequest(request)
+                            "testVaultDiscover" -> {
+                                val id = request.optString("id")
+                                val code = TestSyncIdentityProvider.discover(this)
+                                send(JSONObject().put("type", "testVaultResponse").put("id", id).put("code", code ?: ""))
+                            }
+                            "testVaultRemember" -> TestSyncIdentityProvider.remember(this, request.optString("code"))
+                            "testVaultForget" -> TestSyncIdentityProvider.forget(this)
+                            "testVaultOpenWeb" -> {
+                                val code = TestSyncIdentityProvider.ownCode(this)
+                                if (code != null) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://jkharris27.github.io/Nutrition-App/#ff-sync=" + code)).addCategory(Intent.CATEGORY_BROWSABLE))
+                            }
                             "connect" -> refresh(true)
                             "refresh" -> refresh(false)
                             "checkUpdate" -> checkInterfaceUpdate(false)
@@ -476,6 +488,57 @@ class MainActivity : ComponentActivity() {
         })
         web.loadData("<html><body style='background:#10191c;color:white;font-family:sans-serif;padding:24px'>Opening ThriveStride…</body></html>", "text/html", "UTF-8")
         checkInterfaceUpdate(true)
+    }
+
+
+    // The WebView remains network-blocked. Only this fixed encrypted vault API is proxied.
+    private fun testVaultRequest(request: JSONObject) {
+        val id = request.optString("id")
+        val method = request.optString("method")
+        val auth = request.optString("auth")
+        val body = request.optString("body")
+        if (!Regex("^[a-f0-9]{64}$").matches(auth) || method !in setOf("GET", "PUT") || body.length > 2_000_000) {
+            send(JSONObject().put("type", "testVaultResponse").put("id", id).put("status", 400).put("body", "{}"))
+            return
+        }
+        lifecycleScope.launch {
+            val response = withContext(Dispatchers.IO) {
+                var conn: HttpURLConnection? = null
+                try {
+                    val c = URL("https://fuel-forward-record-sync.harrisj1122.workers.dev/v1/vault").openConnection() as HttpURLConnection
+                    conn = c
+                    c.instanceFollowRedirects = false
+                    c.connectTimeout = 15000
+                    c.readTimeout = 15000
+                    c.requestMethod = method
+                    c.setRequestProperty("Origin", origin)
+                    c.setRequestProperty("Authorization", "Bearer " + auth)
+                    c.setRequestProperty("Cache-Control", "no-store")
+                    if (method == "PUT") {
+                        c.doOutput = true
+                        c.setRequestProperty("Content-Type", "application/json")
+                        c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                    }
+                    val status = c.responseCode
+                    val stream = if (status in 200..299) c.inputStream else c.errorStream
+                    val result = stream?.use { input ->
+                        val out = ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            if (out.size() + n > 2_100_000) throw IllegalStateException("Response too large")
+                            out.write(buf, 0, n)
+                        }
+                        out.toString("UTF-8")
+                    } ?: "{}"
+                    JSONObject().put("status", status).put("body", result)
+                } catch (_: Exception) {
+                    JSONObject().put("status", 503).put("body", "{}")
+                } finally { conn?.disconnect() }
+            }
+            send(response.put("type", "testVaultResponse").put("id", id))
+        }
     }
 
     private fun checkInterfaceUpdate(startup: Boolean) {

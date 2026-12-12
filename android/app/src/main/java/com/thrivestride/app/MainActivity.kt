@@ -63,7 +63,12 @@ import java.time.ZoneId
 class MainActivity : ComponentActivity() {
     private val origin = "https://appassets.androidplatform.net"
     private val mealVisionUrl = "https://fuel-forward-meal-vision.harrisj1122.workers.dev/analyze"
-    private val appLink = "https://jkharris27.github.io/Nutrition-App/install.html"
+    private val isTestBuild: Boolean
+        get() = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    private val appLink: String
+        get() = if (isTestBuild) "https://jkharris27.github.io/Nutrition-App/test-install.html" else "https://jkharris27.github.io/Nutrition-App/install.html"
+    private val shareAppName: String
+        get() = if (isTestBuild) "Fuel Forward Test" else "Fuel Forward"
     private val stepsPermission = HealthPermission.getReadPermission(StepsRecord::class)
     private val weightPermission = HealthPermission.getReadPermission(WeightRecord::class)
     private val fatPermission = HealthPermission.getReadPermission(BodyFatRecord::class)
@@ -345,7 +350,7 @@ class MainActivity : ComponentActivity() {
             override fun onPageFinished(view: WebView, url: String) {
                 super.onPageFinished(view, url)
                 // Keep the test badge on every local interface load, including downloaded updates.
-                val isTest = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                val isTest = isTestBuild
                 if (!isTest || url != "$origin/assets/index.html" || view.url != url) return
                 view.evaluateJavascript("""
                     (function() {
@@ -361,6 +366,31 @@ class MainActivity : ComponentActivity() {
                         title.style.whiteSpace = 'nowrap';
                         title.appendChild(badge);
                         header.style.borderBottomColor = '#ffcf70';
+                        const testUrl = 'https://jkharris27.github.io/Nutrition-App/test-install.html';
+                        const rows = '0,0,0,0,1fc5b3e7f0,1043f5d410,175090f5d0,17564a55d0,175aa7e5d0,105ae01410,1fd55557f0,1a358000,17c6c847c0,d1f4fa6d0,1f58310d60,a3357d9d0,1e70094b80,120cdf6230,c5bf58fe0,1612b6edc0,9c7087b90,1385dbe6f0,ad430d360,1814a79bc0,1c6c8f3ba0,148c17bcd0,1153e01560,130ef3d5c0,14f8ea1f30,1b9e5170,1fc029f560,1056d7f1e0,1757585fa0,1755d7a930,1754ed06c0,104964a1c0,1fd24f3220,0,0,0,0'.split(',');
+                        let path = '';
+                        rows.forEach((row,y)=>{
+                            const value = parseInt(row,16);
+                            for(let x=0;x<41;x++) if(Math.floor(value/Math.pow(2,40-x))%2) path += 'M'+x+' '+y+'h1v1h-1z';
+                        });
+                        const qr = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 41 41" shape-rendering="crispEdges"><rect width="41" height="41" fill="white"/><path fill="#111715" d="'+path+'"/></svg>';
+                        const qrUrl = 'data:image/svg+xml,' + encodeURIComponent(qr);
+                        document.querySelectorAll('#openShare img, #shareDialog .shareqr').forEach(img=>{img.src=qrUrl;img.alt='QR code for Fuel Forward Test';});
+                        const setText = (selector,value)=>{const element=document.querySelector(selector);if(element)element.textContent=value;};
+                        setText('#shareTitle','Share Fuel Forward Test');
+                        setText('#shareDialog > p.muted','Scan to install Fuel Forward Test');
+                        setText('#shareDialog .sharelink',testUrl.replace('https://',''));
+                        setText('#shareDialog .share-platform-note','Android test APK only. GitHub sign-in may be required.');
+                        const openShare=document.getElementById('openShare');
+                        if(openShare){openShare.title='Share Fuel Forward Test';openShare.setAttribute('aria-label','Share Fuel Forward Test');}
+                        // Never fall back to the production URL on a WebView without the native bridge.
+                        if(!window.ThriveHealth){
+                            const copy = async()=>{try{await navigator.clipboard.writeText(testUrl);setText('#shareStatus','Test link copied.');}catch(e){setText('#shareStatus',testUrl);}};
+                            const copyButton=document.getElementById('copyShare'),shareButton=document.getElementById('shareApp');
+                            if(copyButton)copyButton.onclick=copy;
+                            if(shareButton)shareButton.onclick=copy;
+                        }
+
                     })();
                 """.trimIndent(), null)
             }
@@ -419,12 +449,12 @@ class MainActivity : ComponentActivity() {
                             "export" -> export(request)
                             "copyLink" -> {
                                 (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                                    .setPrimaryClip(ClipData.newPlainText("Fuel Forward", appLink))
+                                    .setPrimaryClip(ClipData.newPlainText(shareAppName, appLink))
                                 Toast.makeText(this, "Link copied", Toast.LENGTH_SHORT).show()
                             }
                             "shareLink" -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"; putExtra(Intent.EXTRA_TEXT, appLink)
-                            }, "Share Fuel Forward"))
+                            }, "Share " + shareAppName))
                         }
                     } catch (_: Exception) { }
                 }

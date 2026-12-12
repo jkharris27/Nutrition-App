@@ -1100,6 +1100,49 @@ function renderWaterMeter(d,day=today(),now=Date.now()){
 function renderDailyTracking(d){renderComposition();renderWaterMeter(d)}
 function addWater(oz){if(!Number.isFinite(oz)||oz<1||oz>200)return;foodDay(today()).water.push({oz,time:Date.now(),zone:phoneZone()});routineSave();renderRoutine()}
 for(const oz of [8,12,20,40])$('water'+oz).onclick=()=>addWater(oz);
+function changeWaterEntry(list,item,amount){
+ const i=list.indexOf(item);if(i<0)return false;
+ if(amount===null){list.splice(i,1);return true}
+ if(!Number.isFinite(amount)||amount<0.1||amount>200)return false;
+ list[i]={...item,oz:amount};return true;
+}
+function openWaterHistory(){
+ const existing=$('waterHistoryDialog');if(existing?.open)return;
+ const dlg=document.createElement('dialog');dlg.id='waterHistoryDialog';dlg.setAttribute('aria-labelledby','waterHistoryTitle');
+ dlg.innerHTML='<div class="row" style="justify-content:space-between;align-items:center"><h2 id="waterHistoryTitle" style="margin:0">Water History</h2><button type="button" data-close aria-label="Close water history">Close</button></div><label style="display:block;margin-top:14px">Date<input type="date" data-date style="width:100%"></label><p data-total style="font-weight:650"></p><div data-entries></div><p data-status class="muted" role="status" aria-live="polite"></p>';
+ document.body.append(dlg);const date=dlg.querySelector('[data-date]'),entries=dlg.querySelector('[data-entries]'),status=dlg.querySelector('[data-status]');
+ date.max=today();date.value=today();
+ function draw(){
+  const day=date.value||today(),list=foodDay(day).water;
+  dlg.querySelector('[data-total]').textContent=num(list.reduce((sum,e)=>sum+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0))+' oz logged';
+  entries.replaceChildren();
+  if(!list.length){entries.textContent='No water logged for this date.';return}
+  for(const item of [...list].sort((a,b)=>b.time-a.time)){
+   const row=document.createElement('div');row.style.cssText='padding:10px 0;border-top:1px solid var(--line)';
+   const top=document.createElement('div');top.className='row';top.style.justifyContent='space-between';
+   const amount=document.createElement('strong');amount.textContent=num(item.oz)+' oz';
+   const time=document.createElement('small');try{time.textContent=originalLabel(item)}catch{time.textContent=new Date(item.time).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}
+   top.append(amount,time);
+   const controls=document.createElement('div');controls.className='row wrap';controls.style.marginTop='8px';
+   const edit=document.createElement('button');edit.type='button';edit.textContent='Edit';edit.className='smallButton';
+   const del=document.createElement('button');del.type='button';del.textContent='Delete';del.className='smallButton';
+   const form=document.createElement('form');form.hidden=true;form.style.marginTop='8px';
+   form.innerHTML='<label>Amount (oz)<input name="amount" type="number" min="0.1" max="200" step="0.1" inputmode="decimal" required style="width:100%"></label><div class="row wrap"><button class="primary" type="submit">Save</button><button type="button" data-cancel>Cancel</button></div>';
+   const input=form.elements.namedItem('amount');
+   edit.onclick=()=>{input.value=item.oz;form.hidden=false;controls.hidden=true;input.focus()};
+   form.querySelector('[data-cancel]').onclick=()=>{form.hidden=true;controls.hidden=false};
+   function commit(value,msg){const current=foodDay(day).water;if(!changeWaterEntry(current,item,value)){status.textContent='Entry changed or amount is invalid. Please reopen the entry.';draw();return}routineSave();renderRoutine();draw();status.textContent=msg}
+   form.onsubmit=e=>{e.preventDefault();if(form.reportValidity())commit(input.valueAsNumber,'Water entry updated.')};
+   del.onclick=()=>{if(confirm('Delete this '+num(item.oz)+' oz water entry?'))commit(null,'Water entry deleted.')};
+   controls.append(edit,del);row.append(top,controls,form);entries.append(row);
+  }
+ }
+ date.onchange=()=>{if(!date.value||date.value>today())date.value=today();status.textContent='';draw()};
+ dlg.querySelector('[data-close]').onclick=()=>dlg.close();dlg.onclose=()=>dlg.remove();
+ draw();dlg.showModal();
+}
+$('waterHistoryOpen').onclick=openWaterHistory;
+
 // Suggestions stay on this device until a shared review backend is configured.
 const suggestionKey='fuel-forward-suggestions-v1';
 function normalizeSuggestions(v){

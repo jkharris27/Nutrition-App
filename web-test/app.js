@@ -541,24 +541,38 @@ function coachingNutrition(d){
 }
 // Evidence-based interpretation: plan adherence, carbohydrate physiology, recovery and multi-day weight trends.
 // See docs/coaching-evidence.md. Never equate scale changes with fat changes or food logs with measured ketones.
-function metabolicCoaching(d,recent){
- const n=coachingNutrition(d),past=recent.map(coachingNutrition).filter(x=>x.hasFood),fmt=v=>String(Math.round(v*10)/10);
- const units={grams:'g total carbs',calories:'kcal',protein:'g protein'};
- const totals=Object.keys(units).filter(k=>n.hasFood&&!n.unknown[k]).map(k=>fmt(n.sum[k])+' '+units[k]);
- const extras=Object.keys(units).filter(k=>!n.extraUnknown[k]&&n.extra[k]>0).map(k=>fmt(n.extra[k])+' '+units[k]);
- const priorCarbs=past.reduce((sum,x)=>sum+x.extra.grams,0),priorComplete=past.filter(x=>x.complete&&x.plan==='5&1').length;
- const repeated=past.filter(x=>x.extra.grams>=10).length;
- const facts=[totals.length?'Logged nutrition: '+totals.join(', ')+'.':'',extras.length?'Extras: '+extras.join(', ')+'.':''];
- if(n.extra.grams>=10||repeated>=2||priorCarbs>=20){
-  if(priorCarbs>=20)facts.push('Recent recorded extras add '+fmt(priorCarbs)+' g of carbs.');
-  facts.push('Carbohydrate intake stimulates insulin and suppresses ketone production. Keep extras within your plan and return to regular fuelings; do not skip meals to compensate.');
- }else if(priorComplete>=2){
-  facts.push('You completed '+priorComplete+' recent 5 & 1 days. Maintain that structured routine to support fat metabolism.');
- }else if(n.counts.fuel+n.counts.lean>0){
-  facts.push('Keep meals evenly spaced and include the full planned Lean & Green protein serving to support muscle retention during weight loss.');
+function coachingExtraBehavior(d){
+ const x=planExtraAssessment({snacks:d.snacks||[],condiments:d.condiments||[]}),items=[];
+ if(x.snackUnits>1){
+  if(x.solidSnacks>1&&x.gumPieces>0)items.push('too many snacks and too much gum');
+  else if(x.gumPieces>3)items.push('too much gum');
+  else if(x.solidSnacks>0&&x.gumPieces>0)items.push('a combination of snacks and gum that exceeded your allowance');
+  else items.push('too many snacks');
  }
- if(n.unknown.grams&&n.hasFood&&!totals.length&&!extras.length&&priorComplete<2&&priorCarbs<20&&n.extra.grams<10)facts.push('Record nutrition values for unrecognized foods.');
- return {short:null,detail:facts.filter(Boolean).join(' '),high:n.extra.grams>=10||repeated>=2||priorCarbs>=20};
+ if(x.condimentUnits>3)items.push('too many condiments');
+ if(x.customLoad>0&&!items.length)items.push('carb-heavy snacks outside your plan');
+ return items.join(' and ');
+}
+function metabolicCoaching(d,recent){
+ const n=coachingNutrition(d),past=recent.map(coachingNutrition).filter(x=>x.hasFood);
+ const priorCarbs=past.reduce((sum,x)=>sum+x.extra.grams,0),priorComplete=past.filter(x=>x.complete&&x.plan==='5&1').length;
+ const behavior=coachingExtraBehavior(d),yesterday=coachingExtraBehavior(recent[0]||{}),earlier=recent.slice(1).map(coachingExtraBehavior).find(Boolean);
+ const facts=[];
+ const high=n.extra.grams>=10||priorCarbs>=20;
+ if(behavior)facts.push('Today you had '+behavior+'.');
+ else if(yesterday)facts.push('Yesterday you had '+yesterday+'.');
+ else if(earlier)facts.push('In the last few days you had '+earlier+'.');
+ if(high){
+  if(!facts.length)facts.push('Your recent extras added carbohydrates to your fueling plan.');
+  facts.push('Extra carbohydrates stimulate insulin and suppress ketone production. Get back to your usual fueling routine and keep extras within your plan; do not skip meals.');
+ }else if(facts.length){
+  facts.push('Keep snacks and condiments within your allowance today.');
+ }else if(priorComplete>=2){
+  facts.push('You have been consistent with your 5 & 1 meals. Keep that routine to support fat metabolism.');
+ }else if(n.counts.fuel+n.counts.lean>0){
+  facts.push('Keep meals evenly spaced and include your full Lean & Green protein serving to support muscle retention during weight loss.');
+ }
+ return {short:null,detail:facts.join(' '),high:high||!!behavior};
 }
 function coachingExercise(entry,values,steps,goal,water,waterGoal,history=[]){
  const checks=[...(entry?.checks||[]),...(entry?.checks2||[])].filter(Boolean).length;
@@ -569,7 +583,7 @@ function coachingExercise(entry,values,steps,goal,water,waterGoal,history=[]){
  if(entry?.rest)details.push('Use today to recover from training.');
  else if(double||recentDouble)details.push('Recent double sessions increase training load. Prioritize recovery; avoid adding extra sets to make up for missed workouts.');
  else if(checks||previous)details.push('Resistance exercise supports strength and lean mass during weight loss. Follow the planned progression rather than increasing repetitions abruptly.');
- if(previous>=2)details.push(previous+' recent workout days completed.');
+ if(previous>=2)details.push('You have been consistent with your workouts.');
  if(checks&&waterGoal>0&&water<waterGoal)details.push('Drink steadily toward your usual water goal.');
  return {details:details.join(' ')};
 }
@@ -588,6 +602,7 @@ function weightCoaching(day,days,logs,goals,readWeight,readComposition){
  const weekly=a!==null&&b!==null?Math.round((a-b)*10)/10:null;
  const observations=[],advice=[];
  const recent=Object.keys(days).filter(d=>d>=offset(3)&&d<day).sort();
+ const yesterdayBehavior=coachingExtraBehavior(days[offset(1)]||{}),earlierBehavior=recent.filter(d=>d!==offset(1)).map(d=>coachingExtraBehavior(days[d])).find(Boolean);
  let carbs=0,extraMeals=0,waterShort=0,stepShort=0,planned=0,workouts=0;
  for(const date of recent){
   const d=days[date],n=coachingNutrition(d),water=d.water||[],entry=logs[date],oz=water.reduce((s,x)=>s+(Number.isFinite(x.oz)?x.oz:0),0);
@@ -599,20 +614,20 @@ function weightCoaching(day,days,logs,goals,readWeight,readComposition){
   if([0,1,2,3,4].every(i=>entry?.checks?.[i]||entry?.checks2?.[i]))workouts++;
  }
  if(change>0&&prior.date===offset(1)&&carbs>=10){
-  observations.push('Recent extras include '+Math.round(carbs*10)/10+' g of recorded carbs. Carbohydrate replenishes glycogen, which stores water; focus on your weekly trend rather than reacting to one weigh-in.');
+  observations.push((yesterdayBehavior?'Yesterday you had '+yesterdayBehavior+'. ':earlierBehavior?'In the last few days you had '+earlierBehavior+'. ':'Your recent extras added carbohydrates to your plan. ')+'Extra carbohydrates replenish glycogen, which increases water storage. Focus on your longer-term weight trend.');
   advice.push('return to regular planned meals');
  }else if(change>0&&prior.date===offset(1)&&workouts){
   observations.push('You trained recently. Exercise recovery involves temporary fluid shifts; keep weighing consistently.');
  }else if(prior.date===offset(1)&&change!==0){
   observations.push('Daily scale weight responds to fluid balance and digestion. Use your longer-term trend to judge progress.');
  }
- if(weekly!==null)observations.push('Your 7-day average is '+describe(weekly)+' compared with the preceding week.');
+ if(weekly!==null)observations.push(weekly<0?'Your weekly weight trend is still moving down.':weekly>0?'Your weekly weight trend is moving up.':'Your weekly weight trend is steady.');
  if(typeof readComposition==='function'){
   const fat=(d,x)=>readComposition(d,x)?.bodyFatPct?.value;
   const f1=mean(offset(6),day,fat),f0=mean(offset(13),offset(7),fat);
   if(f1!==null&&f0!==null){
    const delta=Math.round((f1-f0)*10)/10;
-   if(delta!==0)observations.push('Average scale body-fat reading '+(delta>0?'rose ':'fell ')+Math.abs(delta).toFixed(1)+' percentage points.');
+   if(delta!==0)observations.push('Your average scale body-fat reading is trending '+(delta>0?'up.':'down.'));
   }
   const lean=(d,x)=>readComposition(d,x)?.fatFreeLb?.value;
   const l1=mean(offset(6),day,lean),l0=mean(offset(13),offset(7),lean);
@@ -621,11 +636,11 @@ function weightCoaching(day,days,logs,goals,readWeight,readComposition){
   }
  }
  if(extraMeals>0&&!advice.length)advice.push('return to your planned meal routine');
- if(waterShort>0){observations.push(Math.round(waterShort)+' oz below logged water goals over recent days.');advice.push('meet your water goal');}
- if(stepShort>=1000){observations.push(Math.round(stepShort).toLocaleString()+' steps below recent daily goals.');advice.push('work toward your usual step goal');}
- if(planned>=2&&change<=0)observations.push('You completed '+planned+' recent planned meal days. Keep building that consistency.');
+ if(waterShort>0){observations.push('You have been falling short of your water goal.');advice.push('meet your water goal');}
+ if(stepShort>=1000){observations.push('Your recent step counts have been below your goal.');advice.push('work toward your usual step goal');}
+ if(planned>=2&&change<=0)observations.push('You have been consistent with your planned meals. Keep building that habit.');
  if(!advice.length)advice.push('continue your usual meals, water and movement');
- return {short:'Weight: '+describe(change)+'.',detail:'Weight '+describe(change)+' since '+interval+'. '+observations.join(' ')+' Today: '+advice.join(', ')+'.'};
+ return {short:'Weight: '+describe(change)+'.',detail:(change>0?'Your weight is up':change<0?'Your weight is down':'Your weight is unchanged')+' since '+interval+'. '+observations.join(' ')+' Today: '+advice.join(', ')+'.'};
 }
 function renderWeightCoaching(){
  const c=weightCoaching(today(),routine.days,state.logs,{water:Number.isFinite(routine.waterGoal)?routine.waterGoal:64,steps:Number.isFinite(routine.goal)?routine.goal:8000},(date,d)=>compositionDay(date,d).weightLb,compositionDay);

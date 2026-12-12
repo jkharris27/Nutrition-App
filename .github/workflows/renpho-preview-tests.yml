@@ -1,0 +1,24 @@
+name: RENPHO preview tests
+on:
+  push:
+    paths:
+      - 'experiments/renpho/**'
+      - '.github/workflows/renpho-preview-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check fixture conversion and authorization
+        working-directory: experiments/renpho
+        run: |
+          python probe.py --self-test
+          python -m unittest preview_service_test
+      - name: Build deployment container
+        run: docker build -t fuel-forward-renpho-preview experiments/renpho

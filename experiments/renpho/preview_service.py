@@ -58,6 +58,8 @@ def application(environ, start_response):
     def reply(status, data):
         start_response(status, headers)
         return [json.dumps(data, separators=(",", ":")).encode()]
+    if environ.get("PATH_INFO") == "/healthz" and environ.get("REQUEST_METHOD") == "GET":
+        return reply("200 OK", {"status": "ok"})
     if origin not in ORIGINS or environ.get("PATH_INFO") != "/preview":
         return reply("404 Not Found", {"error": "Not available"})
     method = environ.get("REQUEST_METHOD")

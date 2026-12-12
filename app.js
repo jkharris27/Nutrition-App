@@ -549,9 +549,9 @@ function metabolicCoaching(d,recent){
  const past=recent.map(coachingNutrition),high=n.plan==='5&1'&&(n.sum.grams>100||p>100);
  const recentHigh=past.some(x=>x.plan==='5&1'&&x.sum.grams>100&&!x.unknown.grams);
  const consistent=past.length>=2&&past.every(x=>x.complete&&x.plan==='5&1'&&!x.unknown.grams&&x.sum.grams<=100);
- const phrase=n.unknown.grams?'carb data incomplete':n.plan==='4&2'?'4&2; ketosis uncertain':high?'ketosis less likely':recentHigh?'recent carb excess may delay ketosis':consistent?'mild ketosis possible':'ketosis uncertain';
+ const phrase=n.unknown.grams?'carb data incomplete':n.plan==='4&2'?'4&2; ketosis uncertain':high?'ketosis less likely':recentHigh?'ketosis less certain':consistent?'mild ketosis possible':'ketosis uncertain';
  const fmt=(key,unit)=>(n.estimated[key]?'~':'')+Math.round(n.sum[key])+unit+(n.unknown[key]?' (partial)':'');
- const detail=n.hasFood?'Logged: '+fmt('grams',' g total carbs')+', '+fmt('calories',' kcal')+', '+fmt('protein',' g protein')+'. Extras: '+g+' g carbs, '+k+' kcal. '+(n.plan==='5&1'?'Projected planned day: ~'+p+' g carbs'+(n.unknown.grams?' plus unknown food':'')+'. ':'')+phrase[0].toUpperCase()+phrase.slice(1)+'. '+(high?'Continue planned meals; avoid unplanned extras without skipping meals.':n.unknown.grams?'Scan unknown foods to improve estimates.':'Continue planned meals and hydration.')+' Ketosis is unconfirmed without ketone testing.':'Log food to estimate nutrition; ketosis cannot yet be inferred.';
+ const detail=n.hasFood?'Logged: '+fmt('grams',' g total carbs')+', '+fmt('calories',' kcal')+', '+fmt('protein',' g protein')+'. Extras: '+g+' g carbs, '+k+' kcal. '+(n.plan==='5&1'?'Projected planned day: ~'+p+' g carbs'+(n.unknown.grams?' plus unknown food':'')+'. ':'')+phrase[0].toUpperCase()+phrase.slice(1)+'. '+(high?'Continue planned meals; avoid unplanned extras without skipping meals.':n.unknown.grams?'Scan unknown foods to improve estimates.':'Continue planned meals at regular intervals.')+' Ketosis is unconfirmed without ketone testing.':'Log food to estimate nutrition; ketosis cannot yet be inferred.';
  return {short:n.hasFood?'Fueling: '+(g?g+'g extra carbs · ':'')+phrase+'.':null,detail,high};
 }
 function coachingExercise(entry,values,steps,goal,water,waterGoal){
@@ -632,7 +632,7 @@ function renderDashboardCoaching(m,visual,d,day){
  coachingLine('coachFuel',metabolic.short||compactFuelAdvice(m,visual,advice.meal),metabolic.high?'yellow':tone,metabolic.detail);
  coachingLine('coachWater',routine.waterGoal===0?'Water: goal disabled.':compactWaterAdvice(advice.water),routine.waterGoal===0||!advice.water?'neutral':/significantly behind/i.test(advice.water)?'red':/behind/i.test(advice.water)?'yellow':'green',advice.water);
  renderFuelWaterDetails(m,visual,d,day,advice);
- setCoachingDetail('coachFuelDetail',metabolic.detail+' '+(advice.meal||''),metabolic.high?'yellow':tone);
+ setCoachingDetail('coachFuelDetail',metabolic.detail,metabolic.high?'yellow':tone);
  lastActivityCoaching=advice.steps;refreshWorkoutCoaching();
 }
 

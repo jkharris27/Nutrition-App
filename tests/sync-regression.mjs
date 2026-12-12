@@ -78,3 +78,8 @@ for(const relative of ['../app.js','../web-test/app.js']){
  const d={fuel:Array.from({length:5},()=>({type:'fuel'})).concat({type:'lean'}),snacks:[{grams:20,calories:200,protein:5,quantity:2}]};const n=h.coachingNutrition(d);assert.equal(n.sum.grams,130);assert.equal(n.extra.calories,400);assert.ok(h.metabolicCoaching(d,[]).high);assert.match(h.metabolicCoaching({fuel:[{type:'fuel',name:'unknown'}]},[]).detail,/carb data incomplete/i);assert.equal(h.coachingExercise({checks:[true,true,true,true,true],checks2:[true,true,true,true,true]},[60,20,10,10,30],8000,8000,64,64).minutes,7);
 }
 console.log('PASS: portion-weighted nutrition, missing data, and exercise estimates.');
+
+for(const relative of ['../app.js','../web-test/app.js']){
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');const a=js.indexOf('function coachingNutrition('),b=js.indexOf('function weightCoaching(',a);const metabolic=new Function(js.slice(a,b)+';return metabolicCoaching')();const prior={fuel:Array.from({length:5},()=>({type:'fuel'})).concat({type:'lean'}),snacks:[{grams:40,quantity:1}]};const current={fuel:[{type:'fuel'}]};const c=metabolic(current,[prior]);assert.match(c.detail,/ketosis less certain/i);assert.ok(!/recent carb excess|yesterday|weight gain|weight loss/i.test(c.detail));assert.ok(!c.detail.includes('40 g'));assert.ok(!js.includes("metabolic.detail+' '+(advice.meal"));
+}
+console.log('PASS: fueling advice is limited to current intake and metabolic outlook.');

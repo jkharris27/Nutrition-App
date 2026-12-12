@@ -116,9 +116,43 @@ const base='https://health.googleapis.com/v4/users/me/dataTypes/';
 const civil=s=>{const [year,month,day]=s.split('-').map(Number);return {date:{year,month,day},time:{hours:0,minutes:0,seconds:0}}};
  async function pages(type,aggregate){let pageToken='',seen=new Set(),rows=[];do{if(seen.has(pageToken)||seen.size>=50)throw Error('Unexpected pagination');seen.add(pageToken);let url=base+type+'/dataPoints',options={headers:{Authorization:'Bearer '+access,Accept:'application/json'},credentials:'omit',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(20000)};
  if(aggregate){url+=':dailyRollUp';options.method='POST';options.headers['Content-Type']='application/json';options.body=JSON.stringify({range:{start:civil(start),end:civil(end)},windowSizeDays:1,...(pageToken?{pageToken}:{})})}
- else{const field=type.replaceAll('-','_')+'.sample_time.civil_time';url+='?'+new URLSearchParams({filter:field+' >= "'+start+'" AND '+field+' < "'+end+'"',dataSourceFamily:'users/me/dataSourceFamilies/all-sources',...(pageToken?{pageToken}:{})})}
+ else if(type==='steps'){
+   const today=new Date(Date.parse(end)-86400000).toISOString().slice(0,10)
+   const field='steps.interval.civil_start_time'
+   url+='?'+new URLSearchParams({
+     filter:field+' >= "'+today+'" AND '+field+' < "'+end+'"',
+     pageSize:'5000',dataSourceFamily:'users/me/dataSourceFamilies/all-sources',
+     ...(pageToken?{pageToken}:{})
+   })
+   if(seen.size>4)throw Error('Too many pages')
+  }
+  else{const field=type.replaceAll('-','_')+'.sample_time.civil_time';url+='?'+new URLSearchParams({filter:field+' >= "'+start+'" AND '+field+' < "'+end+'"',dataSourceFamily:'users/me/dataSourceFamilies/all-sources',...(pageToken?{pageToken}:{})})}
  const response=await fetch(url,options);if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json(),batch=data[aggregate?'rollupDataPoints':'dataPoints'];if(batch!==undefined&&!Array.isArray(batch))throw Error('Unexpected response');rows.push(...(batch||[]));pageToken=data.nextPageToken||'';}while(pageToken);return rows}
- const result=await Promise.allSettled([pages('steps',true),pages('weight',false),pages('body-fat',false)]);
- const rows=normalize(...result.map(r=>r.status==='fulfilled'?r.value:[]),start,end,now.getTime());
- return {rows,missing:result.flatMap((r,i)=>r.status==="rejected"?[["Steps","Weight","Body fat"][i]]:[])}
+ const result=await Promise.allSettled([pages('steps',true),pages('weight',false),pages('body-fat',false),pages('steps',false).then(summarizeSteps)]);
+ const rows=normalize(...result.slice(0,3).map(r=>r.status==='fulfilled'?r.value:[]),start,end,now.getTime());
+ return {rows,sources:result[3].value||null,missing:result.slice(0,3).flatMap((r,i)=>r.status==="rejected"?[["Steps","Weight","Body fat"][i]]:[])}
+}
+
+// Diagnostic only. A device manufacturer does not identify the recording app.
+export function summarizeSteps(points){
+ const groups=new Map(), seen=new Set()
+ let skipped=0
+ for(const p of points){
+  const raw=p?.steps?.count
+  if(!/^\d{1,6}$/.test(String(raw))||Number(raw)>200000){skipped++;continue}
+  if(p.name&&seen.has(p.name))continue
+  if(p.name)seen.add(p.name)
+  const source=p.dataSource||{}
+  const pkg=source.application?.packageName
+  const label=pkg==='com.sec.android.app.shealth'?'Samsung Health':
+   pkg==='com.google.android.apps.fitness'?'Google Fit':
+   typeof pkg==='string'&&/^[a-zA-Z0-9._-]{1,120}$/.test(pkg)?pkg:
+   'App unidentified · '+[source.platform,source.device?.formFactor].filter(Boolean).join(' / ').slice(0,80)
+  const key=label.endsWith(' · ')?'App unidentified':label
+  const group=groups.get(key)||{label:key,count:0,records:0}
+  group.count+=Number(raw)
+  group.records++
+  groups.set(key,group)
+ }
+ return {groups:[...groups.values()],skipped}
 }

@@ -34,7 +34,7 @@ test('Isolated OAuth, automatic renewal, partial results and revocation',async t
  assert.equal((await call('/sync',session+'bad',dates)).status,401)
  const sync=await call('/sync',session,dates)
  assert.equal(renewed,true)
- assert.deepEqual(await sync.json(),{rows:[{date:iso(0),steps:5123,weightLb:{value:200,time:now}}],missing:['Body fat']})
+ assert.deepEqual(await sync.json(),{sources:null,rows:[{date:iso(0),steps:5123,weightLb:{value:200,time:now}}],missing:['Body fat']})
  assert.equal((await call('/disconnect',cookie(sync,'session'))).status,200)
 })
 test('Form sends same-origin metadata while OAuth redirects remain private',async()=>{
@@ -72,4 +72,12 @@ test('Older Worker runtime sends the exchange and never follows a token redirect
  const res=await call('/callback?code=test&state='+state,flow)
  assert.deepEqual(modes,['manual'])
  assert.equal(res.headers.get('location'),'/#token')
+})
+import {summarizeSteps} from './worker.mjs'
+test('separates app records, ignores repeated IDs and never assumes a Samsung phone is Samsung Health',()=>{
+ const s={name:'a',steps:{count:'5593'},dataSource:{application:{packageName:'com.sec.android.app.shealth'}}}
+ const phone={steps:{count:'4359'},dataSource:{device:{manufacturer:'Samsung'}}}
+ assert.deepEqual(summarizeSteps([s,s,phone,{}]),{groups:[
+  {label:'Samsung Health',count:5593,records:1},
+  {label:'App unidentified',count:4359,records:1}],skipped:1})
 })

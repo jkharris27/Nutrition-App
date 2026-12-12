@@ -5,7 +5,7 @@ let busy=false
 function connected(on){
  $('connect').hidden=on
  $('refresh').hidden=$('disconnect').hidden=!on
- if(!on)$('rows').replaceChildren()
+ if(!on){$('rows').replaceChildren();$('breakdown').replaceChildren();$('sources').hidden=true}
 }
 async function refresh(){
  if(busy||document.hidden)return
@@ -22,7 +22,18 @@ async function refresh(){
   if(response.status===503)return status('Test server setup is incomplete.')
   if(!response.ok)throw Error()
   connected(true)
-  const {rows,missing}=await response.json()
+  const {rows,missing,sources}=await response.json()
+  const box=$('breakdown')
+  box.replaceChildren()
+  $('sources').hidden=false
+  const line=text=>{const el=document.createElement('p');el.textContent=text;box.append(el)}
+  if(!sources)line('Source lookup unavailable.')
+  else{
+   for(const group of sources.groups)line(group.label+' — '+group.count.toLocaleString()+' steps')
+   if(!sources.groups.length)line('No usable individual step records today.')
+   else if(!sources.groups.some(g=>g.label==='Samsung Health'))line('No records identified as Samsung Health.')
+   if(sources.skipped)line('Incomplete breakdown. Some records could not be read.')
+  }
   rows.reverse()
   $('rows').replaceChildren();for(const row of rows){const tr=document.createElement('tr');for(const v of [row.date,row.steps,row.weightLb?.value,row.bodyFatPct?.value]){const td=document.createElement('td');td.textContent=v==null?'—':String(v);tr.append(td)}$('rows').append(tr)}
   status('Checked at '+now.toLocaleTimeString()+'. '+(missing.length?'Unable to read '+missing.join(', '):rows.length+' days returned.'))

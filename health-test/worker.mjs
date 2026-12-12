@@ -8,19 +8,19 @@ const cookie=(name,value,seconds)=>'__Host-'+name+'='+value+'; Secure; HttpOnly;
 
 export default {async fetch(req,env){
  const {origin,pathname,searchParams:q}=new URL(req.url)
- const headers=new Headers({'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer',
+ const headers=new Headers({'Cache-Control':'private, no-store','Referrer-Policy':pathname==='/'?'same-origin':'no-referrer',
  'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com",
  'X-Content-Type-Options':'nosniff'})
  const reply=(data,status=200)=>Response.json(data,{status,headers})
  const redirect=url=>{headers.set('Location',url);return new Response(null,{status:303,headers})}
- if(origin!=='https://fuel-forward-health-test.harrisj1122.workers.dev')return reply({},403)
+ if(origin!=='https://fuel-forward-health-test.harrisj1122.workers.dev')return reply({error:'Sign-in request rejected. Reopen the test page and retry in the same browser.'},403)
  if(req.method==='GET'&&['/','/preview.js'].includes(pathname)){
    const asset=await env.ASSETS.fetch(req)
    headers.set('Content-Type',pathname==='/'?'text/html; charset=utf-8':'text/javascript')
    return new Response(asset.body,{status:asset.status,headers})
  }
  if(!env.CLIENT_ID||!env.CLIENT_SECRET||!env.SESSION_KEY||env.SESSION_KEY.length<32)return reply({},503)
- if(pathname!=='/callback'&&(req.method!=='POST'||req.headers.get('Origin')!==origin))return reply({},403)
+ if(pathname!=='/callback'&&(req.method!=='POST'||req.headers.get('Origin')!==origin))return reply({error:'Sign-in request rejected. Reopen the test page and retry in the same browser.'},403)
  const client_id=env.CLIENT_ID,redirect_uri=origin+'/callback'
  const set=(...args)=>headers.append('Set-Cookie',cookie(...args))
  const key=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',utf(env.SESSION_KEY)),'AES-GCM',false,['encrypt','decrypt'])
@@ -54,7 +54,7 @@ export default {async fetch(req,env){
    }
    if(pathname==='/callback'){
      const flow=await read('flow')
-     if(!flow||flow.state!==q.get('state')||req.method!=='GET')return reply({},403)
+     if(!flow||flow.state!==q.get('state')||req.method!=='GET')return reply({error:'Sign-in request rejected. Reopen the test page and retry in the same browser.'},403)
      set('flow','',0)
      if(!q.get('code'))return redirect('/#cancelled')
      const auth=await exchange({grant_type:'authorization_code',code:q.get('code'),code_verifier:flow.verifier,redirect_uri})

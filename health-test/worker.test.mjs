@@ -37,3 +37,9 @@ test('Isolated OAuth, automatic renewal, partial results and revocation',async t
  assert.deepEqual(await sync.json(),{rows:[{date:iso(0),steps:5123,weightLb:{value:200,time:now}}],missing:['Body fat']})
  assert.equal((await call('/disconnect',cookie(sync,'session'))).status,200)
 })
+test('Form sends same-origin metadata while OAuth redirects remain private',async()=>{
+ const page=await worker.fetch(new Request(origin+'/'),{...env,ASSETS:{fetch:()=>new Response('ok')}})
+ assert.equal(page.headers.get('Referrer-Policy'),'same-origin')
+ assert.equal((await call('/connect')).headers.get('Referrer-Policy'),'no-referrer')
+ assert.equal((await call('/connect','',undefined,'null')).status,403)
+})

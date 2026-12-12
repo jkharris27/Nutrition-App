@@ -342,6 +342,28 @@ class MainActivity : ComponentActivity() {
             allowUniversalAccessFromFileURLs = false
         }
         web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String) {
+                super.onPageFinished(view, url)
+                // Keep the test badge on every local interface load, including downloaded updates.
+                val isTest = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                if (!isTest || url != "$origin/assets/index.html" || view.url != url) return
+                view.evaluateJavascript("""
+                    (function() {
+                        const header = document.querySelector('main > header');
+                        const title = header && header.querySelector('h1');
+                        if (!title || document.getElementById('nativeTestBadge')) return;
+                        const badge = document.createElement('span');
+                        badge.id = 'nativeTestBadge';
+                        badge.textContent = 'TEST';
+                        badge.setAttribute('aria-label', 'Test build');
+                        badge.style.cssText = 'display:inline-block;vertical-align:middle;margin-left:6px;padding:3px 6px;border-radius:5px;background:#ffcf70;color:#302000;font-size:11px;font-weight:800;letter-spacing:0;line-height:1.2;';
+                        title.style.fontSize = 'clamp(19px, 5.5vw, 28px)';
+                        title.style.whiteSpace = 'nowrap';
+                        title.appendChild(badge);
+                        header.style.borderBottomColor = '#ffcf70';
+                    })();
+                """.trimIndent(), null)
+            }
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 return loader.shouldInterceptRequest(request.url)
                     ?: WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), java.io.ByteArrayInputStream(byteArrayOf()))

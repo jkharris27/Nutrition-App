@@ -251,3 +251,6 @@ main>#coaching.card{margin-bottom:4px}
 @media (max-height:700px) and (orientation:portrait){#compositionExtra .compositionMetric{min-height:50px}}
 main:has(#metricTrendPanel) #compositionExtra .compositionMetric{min-height:50px}
 #coachWeight{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Expanded coaching replaces the compact dashboard summary. */
+#coaching:has(#coachDetails:not([hidden])) #coachingLines{display:none}

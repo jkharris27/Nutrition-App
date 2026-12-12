@@ -88,3 +88,16 @@ for(const relative of ['../app.js','../web-test/app.js']){
  const js=readFileSync(new URL(relative,import.meta.url),'utf8');const a=js.indexOf('function renderDashboardCoaching('),z=js.indexOf('function renderNutritionMeter(',a),s=js.slice(a,z);assert.ok(s.includes("setCoachingDetail('coachMetabolicDetail',metabolic.detail"));assert.ok(!s.includes("setCoachingDetail('coachFuelDetail',metabolic"));assert.ok(s.includes("coachingLine('coachFuel',compactFuelAdvice"));
 }
 console.log('PASS: ketosis outlook is separate from fueling coaching.');
+
+for(const prefix of ['../','../web-test/']){
+ const html=readFileSync(new URL(prefix+'index.html',import.meta.url),'utf8');
+ const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
+ const css=readFileSync(new URL(prefix+'styles.css',import.meta.url),'utf8');
+ assert.ok(!html.includes('coachOverallDetail')&&!js.includes('coachOverallDetail'));
+ assert.ok(css.includes('#coaching:has(#coachDetails:not([hidden])) #coachingLines{display:none}'));
+ assert.match(js,/Ketosis is unconfirmed without ketone testing/);
+ assert.match(js,/A daily change is not necessarily fat change/);
+ assert.match(js,/Steps and repetitions cannot establish actual intensity or total exercise time/);
+ assert.ok(js.includes("workoutDetail.textContent+' '+info.details"));
+}
+console.log('PASS: compact and expanded coaching are separate; detailed guidance and disclaimers retained.');

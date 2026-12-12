@@ -479,7 +479,7 @@ function renderFuelWaterDetails(m,visual,d,day,advice,now=Date.now()){
  const water=(current.water||[]).reduce((n,e)=>n+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0);
  const position=nutritionDayPosition(today(),now,today()),pace=waterPaceState(water,goal,position);
  const expected=Math.round(goal*position/100);
- const waterText=goal<=0?num(water)+' oz logged. Water goal is disabled in Settings.':num(water)+' of '+num(goal)+' oz logged; about '+expected+' oz expected by now. '+(advice.water||'Log water as you drink it throughout the day.');
+ const waterText=goal<=0?num(water)+' oz logged. Water goal is disabled in Settings and is not scored.':num(water)+' of '+num(goal)+' oz logged; about '+expected+' oz expected by now. '+(advice.water||'Log water as you drink it throughout the day.');
  setCoachingDetail('coachWaterDetail',waterText,pace.state);
 }
 function renderActivityDetails(day,entry,scheduled,rows,stepsAdvice){
@@ -487,8 +487,8 @@ function renderActivityDetails(day,entry,scheduled,rows,stepsAdvice){
  const available=['Health Connect','Manual','Google Health'].includes(d.stepSource)&&Number.isFinite(d.steps);
  const stale=available&&['Health Connect','Google Health'].includes(d.stepSource)&&Number.isFinite(d.stepsReadAt)&&now-d.stepsReadAt>30*60000;
  const position=nutritionDayPosition(day,now,day),expected=Math.round(goal*position/100),count=available?Math.max(0,d.steps):0;
- const steps=available?count.toLocaleString()+' of '+goal.toLocaleString()+' steps logged; about '+expected.toLocaleString()+' expected by now. '+(stepsAdvice||'Keep moving at a comfortable pace.'): 'No step data is available yet. Check health sync or your tracking settings.';
- setCoachingDetail('coachStepsDetail',steps,stale?'yellow':available?stepPaceState(count,goal,position,true).state:'neutral');
+ const steps=available?count.toLocaleString()+' of '+goal.toLocaleString()+' steps logged; about '+expected.toLocaleString()+' expected by now. '+(stepsAdvice||'Keep moving at a comfortable pace.'): 'No step data is available yet and is not scored. Check health sync or your tracking settings.';
+ setCoachingDetail('coachStepsDetail',steps+(stale?' Stale step data is not scored.':''),stale?'yellow':available?stepPaceState(count,goal,position,true).state:'neutral');
  const challenge=challengePaceState(rows,baseCount()),done=rows.filter(r=>r.complete&&!r.rest).length;
  const status=!scheduled?'No workout scheduled today.':entry?.rest?'Today is a rest day.':workoutComplete(entry)?'Today’s workout is complete.':'Today’s workout has '+workoutChecks(entry).filter(Boolean).length+' of 5 exercises completed.';
  const follow=challenge.progress>=1?'Challenge complete.':challenge.missed?'Missed days extend the challenge; resume your planned progression at a comfortable pace.':'Keep following your scheduled workouts and rest when needed.';
@@ -515,13 +515,13 @@ function renderOverallMeter(rows,entry,scheduled,now=Date.now()){
  const challenge=challengePaceState(rows,baseCount());
  const workout=!scheduled||entry?.rest?'neutral':workoutComplete(entry)?'green':position>=100?'red':position>=80?'yellow':'green';
  const m=overallDayState(overallFuelState,waterState,steps,workout,challenge.state,position);
- const bar=$('overallBar'),label=m.state==='red'?'Significantly off target':m.state==='yellow'?'Some areas need attention':m.state==='green'?'On track':'Awaiting data';
+ const bar=$('overallBar');
  bar.style.background=adherenceMeterBackground(position/100,m.state);
  bar.setAttribute('aria-valuenow',String(Math.round(position)));
- bar.setAttribute('aria-valuetext',Math.round(position)+'% of planned day elapsed; '+label);
- const names=[['Fueling',overallFuelState],['Water',waterState],['Steps',steps],['Today’s workout',workout]].filter(([,s])=>s==='yellow'||s==='red').map(([name,s])=>name+(s==='red'?' significantly off target':' needs attention'));
- const detail=[label+'.',names.length?names.join('; ')+'.':'No current daily warnings.',challenge.state!=='green'?'The monthly exercise challenge is behind schedule.':'',!available||stale?'Step data is unavailable or stale and is not scored.':'',waterGoal===0?'Water goal is disabled and is not scored.':''].filter(Boolean).join(' ');
- setCoachingDetail('coachOverallDetail',detail,m.state);
+ const warnings=[['Fueling',overallFuelState],['Water',waterState],['Steps',steps],['Today’s workout',workout]].filter(([,status])=>status==='yellow'||status==='red').map(([name,status])=>name+(status==='red'?' significantly off target':' behind pace'));
+ const detail=[warnings.length?warnings.join('; '):m.known?'Daily targets on pace':'Awaiting daily data',m.challengeWarning?'Exercise challenge behind schedule':'',!available||stale?'Step data unavailable or stale; not scored':'',waterGoal===0?'Water goal disabled; not scored':''].filter(Boolean).join('. ');
+ bar.setAttribute('aria-valuetext',Math.round(position)+'% of planned day elapsed; '+detail);
+ bar.title=detail;
 }
 // Weight change is an observation, never an attribution of fat gain or loss.
 // Rough meal defaults are assumptions, not label measurements. 5&1 study: https://pmc.ncbi.nlm.nih.gov/articles/PMC6381299/
@@ -618,8 +618,9 @@ function refreshWorkoutCoaching(){
  coachingLine('coachActivity',compactActivityAdvice(lastActivityCoaching,workout),/behind|out of date/i.test(lastActivityCoaching)?'yellow':/goal reached|on pace/i.test(lastActivityCoaching)||workoutComplete(entry)?'green':'neutral',activity);
  renderActivityDetails(day,entry,scheduled,rows,lastActivityCoaching);
  const current=foodDay(day),oz=(current.water||[]).reduce((n,x)=>n+(Number.isFinite(x.oz)?x.oz:0),0),info=coachingExercise(entry,scheduled?targets(index):null,current.stepSource&&Number.isFinite(current.steps)?current.steps:null,routine.goal,oz,routine.waterGoal??64);
- if(info.short)coachingLine('coachActivity',info.short,info.minutes>45?'yellow':'neutral',info.details);
- setCoachingDetail('coachWorkoutDetail',info.details,info.minutes>45?'yellow':'neutral');
+ if(info.minutes>45)coachingLine('coachActivity','Exercise: review workout duration.', 'yellow',info.details);
+ const workoutDetail=$('coachWorkoutDetail');
+ setCoachingDetail('coachWorkoutDetail',workoutDetail.textContent+' '+info.details,info.minutes>45?'yellow':workoutDetail.dataset.tone);
  renderOverallMeter(rows,entry,scheduled);
  renderWeightCoaching();
  $('coachEmpty').hidden=['coachFuel','coachWater','coachActivity','coachWeight'].some(id=>!$(id).hidden);

@@ -94,6 +94,8 @@ jobs:
             "$SIGNER" verify --verbose "$KEY_DIR/signed.apk"
             mv "$KEY_DIR/signed.apk" "$APK"
           done
+          VERSION=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' android/app/build.gradle.kts)
+          cp android/app/build/outputs/apk/debug/app-debug.apk "android/app/build/outputs/apk/debug/Fuel-Forward-TEST-$VERSION.apk"
           cp android/app/build/outputs/apk/release/app-release-unsigned.apk android/app/build/outputs/apk/release/Fuel-Forward.apk
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           "$AAPT" dump badging android/app/build/outputs/apk/release/Fuel-Forward.apk | grep "^package: name='com.thrivestride.app' "
@@ -101,7 +103,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ThriveStride-Android-test
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/debug/Fuel-Forward-TEST-*.apk
           if-no-files-found: error
       - name: Publish signed Android APK to GitHub Releases
         if: github.ref == 'refs/heads/main'
@@ -117,9 +119,10 @@ jobs:
           VERSION=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' android/app/build.gradle.kts)
           TAG="v$VERSION"
           cp android/app/build/outputs/apk/release/Fuel-Forward.apk Fuel-Forward.apk
+          cp Fuel-Forward.apk "Fuel-Forward-$VERSION.apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Fuel-Forward.apk --clobber
+            gh release upload "$TAG" Fuel-Forward.apk "Fuel-Forward-$VERSION.apk" --clobber
             gh release edit "$TAG" --latest
           else
-            gh release create "$TAG" Fuel-Forward.apk --target "$GITHUB_SHA" --title "Fuel Forward $VERSION" --notes "Signed Android installer. Each installation stores its own personal records locally." --latest
+            gh release create "$TAG" Fuel-Forward.apk "Fuel-Forward-$VERSION.apk" --target "$GITHUB_SHA" --title "Fuel Forward $VERSION" --notes "Signed Android installer. Optional encrypted shared-records beta; local records preserved." --latest
           fi

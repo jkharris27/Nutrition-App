@@ -43,3 +43,7 @@ test('Form sends same-origin metadata while OAuth redirects remain private',asyn
  assert.equal((await call('/connect')).headers.get('Referrer-Policy'),'no-referrer')
  assert.equal((await call('/connect','',undefined,'null')).status,403)
 })
+test('Preview HTML does not override Worker referrer policy',async()=>{
+ const {readFile}=await import('node:fs/promises')
+ assert.doesNotMatch(await readFile(new URL('public/index.html',import.meta.url),'utf8'),/<meta[^>]+referrer/i)
+})

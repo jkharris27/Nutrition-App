@@ -71,7 +71,7 @@ function mergeRecords(base,local,remote){
    const row=await res.json();if(!Number.isSafeInteger(row.revision)||row.revision<0)throw Error('Invalid revision');
    const remote=row.payload?await open(row.payload,k.aes,row.revision):null;
    if(remote&&!valid(remote))throw Error('Invalid remote records');
-   if(!remote&&base)throw Error('Shared history missing; sync stopped');
+   if(!remote&&(base||!config.create))throw Error('No shared history found for this code; check the code or create a new vault on your original device');
    if(base&&row.revision<base.revision)throw Error('Shared revision older than saved baseline');
    let merged=before,paths=[];
    if(remote){const result=mergeRecords(base?.value,before,remote);merged=result.value;paths=result.conflicts}
@@ -95,13 +95,13 @@ function mergeRecords(base,local,remote){
    }
    if(!equal(before,snapshot())){status('Records changed while saving; will reconcile next sync.');return}
    if(!equal(before,merged))apply(merged,before);
-   write(baseKey,{revision,value:merged});status('Synced '+new Date().toLocaleTimeString());
+   write(baseKey,{revision,value:merged});if(config.create){config={code:config.code,create:false};write(configKey,config)}status('Synced '+new Date().toLocaleTimeString());
   }catch(e){status('Sync paused: '+String(e.message||'unavailable')+'. Local records retained.')}
   finally{busy=false;controls()}
  }
- function connect(code){if(!/^[a-f0-9]{64}$/.test(code)){status('Enter the complete private pairing code.');return}if(config)return;try{localStorage.removeItem(baseKey);write(configKey,{code});config={code};$('vaultPairCode').value=code;controls();sync()}catch{status('Unable to save sync configuration; existing records unchanged.')}}
+ function connect(code,create=false){if(!/^[a-f0-9]{64}$/.test(code)){status('Enter the complete private pairing code.');return}if(config)return;try{localStorage.removeItem(baseKey);write(configKey,{code,create});config={code,create};$('vaultPairCode').value=code;controls();sync()}catch{status('Unable to save sync configuration; existing records unchanged.')}}
  $('vaultReveal').onclick=()=>{const i=$('vaultPairCode');i.type=i.type==='password'?'text':'password';i.focus();i.select()};
- $('vaultCreate').onclick=()=>{if(config)return;const code=hex(crypto.getRandomValues(new Uint8Array(32)));$('vaultPairCode').value=code;$('vaultPairCode').type='text';connect(code)};
+ $('vaultCreate').onclick=()=>{if(config)return;const code=hex(crypto.getRandomValues(new Uint8Array(32)));$('vaultPairCode').value=code;$('vaultPairCode').type='text';connect(code,true)};
  $('vaultJoin').onclick=()=>connect($('vaultPairCode').value.trim().toLowerCase());
  $('vaultSyncNow').onclick=()=>sync();
  $('vaultStop').onclick=()=>{if(busy)return;localStorage.removeItem(configKey);localStorage.removeItem(baseKey);config=null;conflict=null;$('vaultPairCode').value='';status('Disconnected. Local records remain on this installation.');controls()};

@@ -1616,6 +1616,20 @@ if(!window.ThriveHealth){
  const endpoint='https://fuel-forward-record-sync.harrisj1122.workers.dev/v1/vault';
  const configKey=routineKey+'-shared-vault-config-v1', baseKey=routineKey+'-shared-vault-base-v1', recoveryKey=routineKey+'-shared-vault-recovery-v1';
  const enc=new TextEncoder(), dec=new TextDecoder();
+ const native=!!window.ThriveHealth, sharedIdentityKey='fuel-forward-temporary-test-identity-v1', disabledKey=configKey+'-disabled';
+ const codeValid=code=>typeof code==='string'&&/^[a-f0-9]{64}$/.test(code);
+ const pending=new Map();
+ if(native){
+  const prior=window.ThriveHealth.onmessage;
+  window.ThriveHealth.onmessage=e=>{let msg;try{msg=JSON.parse(e.data)}catch{}if(msg?.type==='testVaultResponse'){const entry=pending.get(msg.id);if(entry){pending.delete(msg.id);clearTimeout(entry.timer);entry.resolve(msg)}return}if(typeof prior==='function')prior.call(window.ThriveHealth,e)};
+ }
+ function nativeCall(action,fields={}){
+  return new Promise((resolve,reject)=>{const id=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');const timer=setTimeout(()=>{pending.delete(id);reject(Error('Install the latest Android APK or retry'))},35000);pending.set(id,{resolve,timer});try{window.ThriveHealth.postMessage(JSON.stringify({action,id,...fields}))}catch(e){clearTimeout(timer);pending.delete(id);reject(e)}});
+ }
+ function nativeNotify(action,fields={}){try{window.ThriveHealth.postMessage(JSON.stringify({action,...fields}))}catch{}}
+ function rememberIdentity(code){if(native)nativeNotify('testVaultRemember',{code});else{const existing=localStorage.getItem(sharedIdentityKey);if(!existing||existing===code)localStorage.setItem(sharedIdentityKey,code)}}
+ function forgetIdentity(code){if(native)nativeNotify('testVaultForget');else if(localStorage.getItem(sharedIdentityKey)===code)localStorage.removeItem(sharedIdentityKey)}
+ const webLink=code=>'https://jkharris27.github.io/Nutrition-App/#ff-sync='+code;
  const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
  const b64=b=>{let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(s).replaceAll('+','-').replaceAll('/','_').replaceAll('=','')};
  const unb64=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
@@ -1656,17 +1670,17 @@ function mergeRecords(base,local,remote){
  return {value:walk(base,local,remote,'records'),conflicts};
 }
 
- const pane=document.createElement('details');pane.innerHTML='<summary>Sync personal records (beta)</summary><p class="muted">Use a separate private pairing code for each person. Enter the same code on your other installations. Keep a private copy of it for recovery. Never share it with another person. Sync includes your food, exercise, body measurements, steps, water and profile. Data is encrypted before upload. Use only your own code.</p><label>Private pairing code<input id="vaultPairCode" type="password" autocomplete="off" spellcheck="false" autocapitalize="none"></label><button type="button" id="vaultReveal" class="wide">Show or hide code</button><button type="button" id="vaultCreate" class="wide">Create my private sync code</button><button type="button" id="vaultJoin" class="wide">Connect this installation</button><button type="button" id="vaultSyncNow" class="wide">Sync now</button><button type="button" id="vaultStop" class="wide">Disconnect this installation</button><button type="button" id="vaultRecovery" class="wide" hidden>Download pre-sync recovery backup</button><p id="vaultStatus" class="muted" role="status"></p><button type="button" id="vaultConflictLocal" class="wide" hidden>Keep this installation’s conflicting fields</button><button type="button" id="vaultConflictRemote" class="wide" hidden>Keep shared conflicting fields</button>';
+ const pane=document.createElement('details');pane.innerHTML='<summary>Automatic test sync</summary><p class="muted">Enable once on the installation with your existing history. Other Fuel Forward installations on the same Android device or in the same browser can connect automatically. Keep your records separate from other people. Sync is encrypted and local backups are retained.</p><button type="button" id="vaultCreate" class="wide">Enable automatic test sync</button><button type="button" id="vaultOtherWeb" class="wide" hidden>Connect web on this device</button><details><summary>Connect a different device or browser</summary><p class="muted">Use your private connection link only on your own installations. Never share it with another person.</p><button type="button" id="vaultCopyLink" class="wide" hidden>Copy private connection link</button><label>Private connection link<input id="vaultPairCode" type="password" autocomplete="off" spellcheck="false" autocapitalize="none"></label><button type="button" id="vaultJoin" class="wide">Connect from link</button></details><button type="button" id="vaultSyncNow" class="wide">Sync now</button><button type="button" id="vaultStop" class="wide">Disconnect this installation</button><button type="button" id="vaultRecovery" class="wide" hidden>Download pre-sync recovery backup</button><p id="vaultStatus" class="muted" role="status"></p><button type="button" id="vaultConflictLocal" class="wide" hidden>Keep this installation’s conflicting fields</button><button type="button" id="vaultConflictRemote" class="wide" hidden>Keep shared conflicting fields</button>';
  const anchor=$('backup')?.closest('details');if(!anchor)return;anchor.before(pane);
- let config=read(configKey),busy=false,conflict=null;
+ let config=read(configKey),busy=false,conflict=null,discovering=false;
  const initialKey=recoveryKey+'-initial';
  const status=s=>$('vaultStatus').textContent=s;
- const controls=()=>{$('vaultSyncNow').disabled=!config||busy;$('vaultStop').disabled=!config||busy;$('vaultCreate').disabled=!!config||busy;$('vaultJoin').disabled=!!config||busy;$('vaultConflictLocal').hidden=$('vaultConflictRemote').hidden=!conflict;$('vaultRecovery').hidden=!read(initialKey)};
+ const controls=()=>{$('vaultOtherWeb').hidden=!native||!config||!!config.create;$('vaultCopyLink').hidden=!config||!!config.create;$('vaultSyncNow').disabled=!config||busy;$('vaultStop').disabled=!config||busy;$('vaultCreate').disabled=!!config||busy;$('vaultJoin').disabled=!!config||busy;$('vaultConflictLocal').hidden=$('vaultConflictRemote').hidden=!conflict;$('vaultRecovery').hidden=!read(initialKey)};
  const digest=s=>crypto.subtle.digest('SHA-256',enc.encode(s));
  async function keys(code){return {auth:hex(await digest('fuel-forward-auth-v1:'+code)),aes:await crypto.subtle.importKey('raw',await digest('fuel-forward-encrypt-v1:'+code),'AES-GCM',false,['encrypt','decrypt'])}}
  async function seal(data,aes,revision){const iv=crypto.getRandomValues(new Uint8Array(12));const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode('fuel-forward-records-v1:'+revision)},aes,enc.encode(JSON.stringify(data)));return b64(iv)+'.'+b64(new Uint8Array(cipher))}
  async function open(data,aes,revision){const [iv,cipher]=data.split('.');return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(iv),additionalData:enc.encode('fuel-forward-records-v1:'+revision)},aes,unb64(cipher))))}
- async function api(method,auth,body){return fetch(endpoint,{method,mode:'cors',credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+auth,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(20000)})}
+ async function api(method,auth,body){if(native){const r=await nativeCall('testVaultRequest',{method,auth,body:body?JSON.stringify(body):''});return new Response(r.body||'{}',{status:r.status})}return fetch(endpoint,{method,mode:'cors',credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+auth,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(20000)})}
  function apply(value,before){
   if(!valid(value))throw Error('Invalid records');
   // Always preserve the pre-sync snapshot before modifying either local record.
@@ -1689,7 +1703,16 @@ function mergeRecords(base,local,remote){
    if(!remote&&(base||!config.create))throw Error('No shared history found for this code; check the code or create a new vault on your original device');
    if(base&&row.revision<base.revision)throw Error('Shared revision older than saved baseline');
    let merged=before,paths=[];
-   if(remote){const result=mergeRecords(base?.value,before,remote);merged=result.value;paths=result.conflicts}
+   if(remote){
+    let local=before,peer=remote;
+    // An unstarted installation's generated challenge date is not an edit.
+    if(!base){
+     const fresh=w=>Object.keys(w.logs||{}).length===0&&w.start===today()&&w.remind==='20:00';
+     if(fresh(before.workout)&&!fresh(remote.workout))local={...before,workout:clone(remote.workout)};
+     else if(fresh(remote.workout)&&!fresh(before.workout))peer={...remote,workout:clone(before.workout)};
+    }
+    const result=mergeRecords(base?.value,local,peer);merged=result.value;paths=result.conflicts;
+   }
    if(paths.length){
     if(!choice||!conflict||conflict.revision!==row.revision||!equal(conflict.local,before)){
      conflict={revision:row.revision,local:before,paths};status('Overlapping changes: '+paths.slice(0,8).map(p=>p.replace(/^records\./,'')).join(', ')+(paths.length>8?' and more':'')+'. No records overwritten. Choose which conflicting fields to keep. Nonconflicting fields are retained.');return
@@ -1711,18 +1734,39 @@ function mergeRecords(base,local,remote){
    }
    if(!equal(before,snapshot())){status('Records changed while saving; will reconcile next sync.');return}
    if(!equal(before,merged))apply(merged,before);
-   write(baseKey,{revision,value:merged});if(config.create){config={code:config.code,create:false};write(configKey,config)}status('Synced '+new Date().toLocaleTimeString());
+   write(baseKey,{revision,value:merged});if(config.create){config={code:config.code,create:false};write(configKey,config)}rememberIdentity(config.code);status('Synced automatically '+new Date().toLocaleTimeString());
   }catch(e){status('Sync paused: '+String(e.message||'unavailable')+'. Local records retained.')}
   finally{busy=false;controls()}
  }
- function connect(code,create=false){if(!/^[a-f0-9]{64}$/.test(code)){status('Enter the complete private pairing code.');return}if(config)return;try{if(!confirm('Enable encrypted online synchronization for this installation using your own private code? Existing records are saved in a local recovery backup.'))return; if(!read(initialKey))write(initialKey,snapshot());localStorage.removeItem(baseKey);write(configKey,{code,create});config={code,create};$('vaultPairCode').value=code;controls();sync()}catch{status('Unable to save sync configuration; existing records unchanged.')}}
+ function connect(code,create=false,automatic=false){
+  if(!codeValid(code)){status('Open or paste your private connection link.');return}
+  if(config)return;
+  try{
+   if(!automatic&&!confirm('Enable encrypted temporary synchronization for your own records? Existing records are saved in a local recovery backup.'))return;
+   if(!read(initialKey))write(initialKey,snapshot());
+   localStorage.removeItem(baseKey);localStorage.removeItem(disabledKey);write(configKey,{code,create});config={code,create};$('vaultPairCode').value='';controls();sync();
+  }catch{status('Unable to save sync configuration; existing records unchanged.')}
+ }
+ async function discover(){
+  if(config||discovering||localStorage.getItem(disabledKey)||document.hidden)return;
+  discovering=true;
+  try{const code=native?(await nativeCall('testVaultDiscover')).code:localStorage.getItem(sharedIdentityKey);if(codeValid(code)&&!config&&!localStorage.getItem(disabledKey))connect(code,false,true)}catch{}finally{discovering=false}
+ }
+ function parseLink(text){const v=String(text||'').trim();if(codeValid(v))return v;try{const u=new URL(v);if(u.origin==='https://jkharris27.github.io'&&u.pathname.startsWith('/Nutrition-App/'))return new URLSearchParams(u.hash.slice(1)).get('ff-sync')}catch{}return null}
  $('vaultRecovery').onclick=()=>{const b=read(initialKey);if(b)download('fuel-forward-pre-sync-recovery.json','application/json',JSON.stringify({version:1,workout:b.workout,routine:b.routine},null,2))};
- $('vaultReveal').onclick=()=>{const i=$('vaultPairCode');i.type=i.type==='password'?'text':'password';i.focus();i.select()};
- $('vaultCreate').onclick=()=>{if(config)return;const code=hex(crypto.getRandomValues(new Uint8Array(32)));$('vaultPairCode').value=code;$('vaultPairCode').type='text';connect(code,true)};
- $('vaultJoin').onclick=()=>connect($('vaultPairCode').value.trim().toLowerCase());
+ $('vaultCreate').onclick=async()=>{if(config)return;await discover();if(config)return;connect(hex(crypto.getRandomValues(new Uint8Array(32))),true)};
+ $('vaultJoin').onclick=()=>connect(parseLink($('vaultPairCode').value));
+ $('vaultOtherWeb').onclick=()=>{if(config&&!config.create)nativeNotify('testVaultOpenWeb')};
+ $('vaultCopyLink').onclick=async()=>{if(!config||config.create)return;const link=webLink(config.code);if(native){nativeNotify('copySuggestions',{text:link});status('Private link copied. Keep it to yourself.')}else{try{await navigator.clipboard.writeText(link);status('Private link copied. Keep it to yourself.')}catch{$('vaultPairCode').value=link;$('vaultPairCode').type='text';$('vaultPairCode').select();status('Copy the selected private link. Keep it to yourself.')}}};
  $('vaultSyncNow').onclick=()=>sync();
- $('vaultStop').onclick=()=>{if(busy)return;localStorage.removeItem(configKey);localStorage.removeItem(baseKey);config=null;conflict=null;$('vaultPairCode').value='';status('Disconnected. Local records remain on this installation.');controls()};
+ $('vaultStop').onclick=()=>{if(busy)return;const previous=config?.code;localStorage.setItem(disabledKey,'1');localStorage.removeItem(configKey);localStorage.removeItem(baseKey);if(previous)forgetIdentity(previous);config=null;conflict=null;$('vaultPairCode').value='';status('Disconnected. Local records remain on this installation.');controls()};
  $('vaultConflictLocal').onclick=()=>sync('local');$('vaultConflictRemote').onclick=()=>sync('remote');
- if(config){$('vaultPairCode').value=config.code;status('Connected to private vault.');sync()}else status('Not connected; records are stored locally.');
- controls();setInterval(()=>sync(),15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+ // The fragment never goes to the web server. Remove it before storing or using the identity.
+ const incoming=!native?parseLink(location.href):null;
+ if(incoming){const clean=new URL(location.href);clean.hash='';history.replaceState(history.state,'',clean.href)}
+ if(config){status('Connected to private test records.');sync()}
+ else if(incoming){if(!codeValid(incoming))status('Invalid private connection link.');else connect(incoming)}
+ else{status('Not connected; enable on the installation with your existing history.');discover()}
+ controls();setInterval(()=>config?sync():discover(),15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(config)sync();else discover()}});
+
 })();

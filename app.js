@@ -526,27 +526,47 @@ function renderOverallMeter(rows,entry,scheduled,now=Date.now()){
 // Weight change is an observation, never an attribution of fat gain or loss.
 function weightCoaching(day,days,logs,goals,readWeight){
  const current=readWeight(day,days[day]||{});
- if(!current||!Number.isFinite(current.value))return {short:'Weight: awaiting today’s reading.',detail:'A new weight measurement is needed before comparing with earlier days.'};
+ if(!current||!Number.isFinite(current.value))return {short:'Weight: awaiting today’s reading.',detail:'Weigh in under similar conditions to compare with your last reading.'};
  const previous=Object.keys(days).filter(d=>d<day).sort().reverse().map(d=>({date:d,reading:readWeight(d,days[d])})).find(x=>Number.isFinite(x.reading?.value));
- if(!previous)return {short:'Weight: first reading logged.',detail:'Today’s reading is available; an earlier weight is needed to assess change.'};
+ if(!previous)return {short:'Weight: first reading logged.',detail:'Keep weighing consistently to establish your trend.'};
  const change=Math.round((current.value-previous.reading.value)*10)/10,amount=Math.abs(change).toFixed(1),trend=change>0?'up '+amount+' lb':change<0?'down '+amount+' lb':'unchanged';
- const priorDates=Object.keys(days).filter(d=>d>=previous.date&&d<day).sort(),recent=priorDates.slice(-3),notes=[],hints=[];
+ const recent=Object.keys(days).filter(d=>d>=previous.date&&d<day).sort().slice(-3);
+ let extras=false,hydration=false,active=false,recovery=false,planned=false,lowActivity=false,hasLogs=false;
  for(const date of recent){
   const d=days[date],f=Array.isArray(d.fuel)?d.fuel:[],snacks=Array.isArray(d.snacks)?d.snacks:[],condiments=Array.isArray(d.condiments)?d.condiments:[],water=Array.isArray(d.water)?d.water:[],entry=logs[date];
-  const fuels=f.filter(x=>x.type==='fuel').length,lean=f.filter(x=>x.type==='lean').length,extras=[...snacks,...condiments].reduce((n,x)=>n+(Number.isFinite(x.quantity)?x.quantity:1),0),carbs=[...snacks,...condiments].reduce((n,x)=>n+(Number.isFinite(x.grams)?x.grams:0)*(Number.isFinite(x.quantity)?x.quantity:1),0);
+  const count=type=>f.filter(x=>x.type===type).reduce((n,x)=>n+(Number.isFinite(x.quantity)?x.quantity:1),0),fuels=count('fuel'),lean=count('lean');
+  const extraCarbs=[...snacks,...condiments].reduce((n,x)=>n+(Number.isFinite(x.grams)?x.grams:0)*(Number.isFinite(x.quantity)?x.quantity:1),0);
   const oz=water.reduce((n,x)=>n+(Number.isFinite(x.oz)?x.oz:0),0),steps=['Manual','Health Connect','Google Health'].includes(d.stepSource)&&Number.isFinite(d.steps)?d.steps:null;
   const complete=[0,1,2,3,4].every(i=>entry?.checks?.[i]||entry?.checks2?.[i]);
-  const parts=[];
-  if(f.length||extras){parts.push(fuels+' fuelings, '+lean+' Lean & Green, '+extras+' extras'+(carbs?' ('+Math.round(carbs)+' g logged extra carbs)':''));if(extras&&change>0)hints.push('extras');if(change<0&&((fuels===5&&lean===1)||(fuels===4&&lean===2))&&!extras)hints.push('planned meals');}
-  if(water.length){parts.push(Math.round(oz)+' oz water'+(goals.water>0?' / '+goals.water+' oz goal':''));if(goals.water>0&&oz<goals.water)hints.push('hydration');}
-  if(steps!==null){parts.push(steps.toLocaleString()+' steps'+(goals.steps>0?' / '+goals.steps.toLocaleString()+' goal':''));if(change<0&&goals.steps>0&&steps>=goals.steps)hints.push('activity');}
-  if(entry){parts.push(entry.rest?'rest day':complete?'workout completed':'workout not marked complete');if(change>0&&complete)hints.push('workout recovery');if(change<0&&complete)hints.push('activity');}
-  if(parts.length)notes.push(date+': '+parts.join('; ')+'.');
+  extras ||= extraCarbs>0 || fuels+lean>6 || fuels>5 || lean>2;
+  planned ||= (fuels===5&&lean===1)||(fuels===4&&lean===2);
+  hydration ||= water.length>0&&goals.water>0&&oz<goals.water;
+  active ||= complete||(steps!==null&&goals.steps>0&&steps>=goals.steps);
+  recovery ||= complete;
+  lowActivity ||= steps!==null&&goals.steps>0&&steps<goals.steps&&!entry?.rest;
+  hasLogs ||= !!(f.length||snacks.length||condiments.length||water.length||steps!==null||entry);
  }
- const distinct=[...new Set(hints)],reason=distinct[0]?'possible '+distinct[0]:'daily fluctuation';
- const possible=distinct.map(h=>({extras:'Extra intake may affect energy balance or water retention; logged extras alone do not establish calorie or sodium totals.','planned meals':'Following planned meals may support longer-term fat loss, but one day cannot establish a calorie deficit.',hydration:'Differences in hydration can change scale weight in either direction.','workout recovery':'Exercise recovery can temporarily increase water retention.',activity:'Recorded activity may contribute to energy expenditure, but does not establish fat loss.'}[h]));
- const interval=previous.date===new Date(Date.parse(day+'T12:00:00Z')-86400000).toISOString().slice(0,10)?'yesterday':previous.date;
- return {short:'Weight: '+trend+' · '+reason+'.',detail:'Weight '+trend+' since '+interval+'. '+(notes.length?'Recent logged behavior: '+notes.join(' '):'No recent intake, water or activity logs are available.')+' '+possible.join(' ')+' Daily weight also varies with fluid, glycogen, food in the digestive tract and measurement conditions. These are possible contributors, not proven causes. Missing logs do not mean no intake or activity; look at the longer-term trend.'};
+ const factors=[],actions=[];
+ if(change>0){
+  if(extras){factors.push(['extra intake','Extra intake may have contributed']);actions.push('return to planned meals');}
+  if(recovery)factors.push(['workout recovery','Workout recovery may cause temporary water retention']);
+  if(hydration){factors.push(['fluid shifts','Fluid shifts may be involved']);actions.push('meet your water goal');}
+  if(lowActivity){if(!factors.length)factors.push(['lower activity','Lower activity may affect energy balance']);actions.push('aim for your usual step goal');}
+ }else if(change<0){
+  if(hydration){factors.push(['fluid shifts','Lower fluid intake may explain part of the drop']);actions.push('meet your water goal');}
+  if(planned||active)factors.push(['consistent habits','Meal consistency and activity may support progress']);
+  if(extras)actions.push('stick to planned meals');
+  if(lowActivity)actions.push('aim for your usual step goal');
+ }else{
+  if(hydration)actions.push('meet your water goal');
+  if(lowActivity)actions.push('aim for your usual step goal');
+  if(extras)actions.push('stick to planned meals');
+ }
+ const yesterday=new Date(Date.parse(day+'T12:00:00Z')-86400000).toISOString().slice(0,10),interval=previous.date===yesterday?'yesterday':'last weigh-in';
+ const reason=factors.length?factors.slice(0,2).map(f=>f[1]).join('. '):hasLogs?'Normal daily fluctuations are possible':'Not enough recent logs to identify a reason';
+ const advice=actions.length?[...new Set(actions)].slice(0,2).join(' and '):'stay consistent with meals, water and activity';
+ const label=factors.length?'possible '+factors[0][0]:'daily fluctuation';
+ return {short:'Weight: '+trend+' · '+label+'.',detail:'Weight '+trend+' since '+interval+'. '+reason+'. Today: '+advice+'.'};
 }
 function renderWeightCoaching(){
  const c=weightCoaching(today(),routine.days,state.logs,{water:Number.isFinite(routine.waterGoal)?routine.waterGoal:64,steps:Number.isFinite(routine.goal)?routine.goal:8000},(date,d)=>compositionDay(date,d).weightLb);

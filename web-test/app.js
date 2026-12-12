@@ -524,6 +524,44 @@ function renderOverallMeter(rows,entry,scheduled,now=Date.now()){
  setCoachingDetail('coachOverallDetail',detail,m.state);
 }
 // Weight change is an observation, never an attribution of fat gain or loss.
+// Rough meal defaults are assumptions, not label measurements. 5&1 study: https://pmc.ncbi.nlm.nih.gov/articles/PMC6381299/
+// Exercise guidance: https://www.trilivyhealth.com/us/en/coach/ColsdenHealth/medical-disclaimer
+function coachingNutrition(d){
+ const meals=d.fuel||[],extras=[...(d.snacks||[]),...(d.condiments||[])],sum={grams:0,calories:0,protein:0},extra={grams:0,calories:0,protein:0},unknown={grams:0,calories:0,protein:0},estimated={grams:0,calories:0,protein:0},counts={fuel:0,lean:0};
+ const defaults={fuel:{grams:15,calories:110,protein:11},lean:{grams:15,calories:350,protein:35}};
+ for(const [list,isMeal] of [[meals,true],[extras,false]])for(const x of list){
+  const q=Number.isFinite(x.quantity)&&x.quantity>0?x.quantity:1,base=isMeal&&!x.name?defaults[x.type]:null;
+  if(isMeal&&Object.hasOwn(counts,x.type))counts[x.type]+=q;
+  for(const k of Object.keys(sum)){
+   let v=Number.isFinite(x[k])&&x[k]>=0?x[k]:null;
+   if(v!==null){if(x.estimated)estimated[k]+=q;}
+   else if(Number.isFinite(x[k+'UpperBound'])&&x[k+'UpperBound']>=0){v=x[k+'UpperBound'];estimated[k]+=q;}
+   else if(base){v=base[k];estimated[k]+=q;}else{unknown[k]+=q;continue;}
+   sum[k]+=v*q;if(!isMeal)extra[k]+=v*q;
+  }
+ }
+ const plan=counts.lean>=2?'4&2':'5&1',complete=plan==='5&1'?counts.fuel===5&&counts.lean===1:counts.fuel===4&&counts.lean===2;
+ const projected=sum.grams+15*(Math.max(0,(plan==='5&1'?5:4)-counts.fuel)+Math.max(0,(plan==='5&1'?1:2)-counts.lean));
+ return {sum,extra,unknown,estimated,counts,plan,complete,projected,hasFood:meals.length+extras.length>0};
+}
+function metabolicCoaching(d,recent){
+ const n=coachingNutrition(d),g=Math.round(n.extra.grams),k=Math.round(n.extra.calories),p=Math.round(n.projected);
+ const past=recent.map(coachingNutrition),high=n.plan==='5&1'&&(n.sum.grams>100||p>100);
+ const recentHigh=past.some(x=>x.plan==='5&1'&&x.sum.grams>100&&!x.unknown.grams);
+ const consistent=past.length>=2&&past.every(x=>x.complete&&x.plan==='5&1'&&!x.unknown.grams&&x.sum.grams<=100);
+ const phrase=n.unknown.grams?'carb data incomplete':n.plan==='4&2'?'4&2; ketosis uncertain':high?'ketosis less likely':recentHigh?'recent carb excess may delay ketosis':consistent?'mild ketosis possible':'ketosis uncertain';
+ const fmt=(key,unit)=>(n.estimated[key]?'~':'')+Math.round(n.sum[key])+unit+(n.unknown[key]?' (partial)':'');
+ const detail=n.hasFood?'Logged: '+fmt('grams',' g total carbs')+', '+fmt('calories',' kcal')+', '+fmt('protein',' g protein')+'. Extras: '+g+' g carbs, '+k+' kcal. '+(n.plan==='5&1'?'Projected planned day: ~'+p+' g carbs'+(n.unknown.grams?' plus unknown food':'')+'. ':'')+phrase[0].toUpperCase()+phrase.slice(1)+'. '+(high?'Continue planned meals; avoid unplanned extras without skipping meals.':n.unknown.grams?'Scan unknown foods to improve estimates.':'Continue planned meals and hydration.')+' Ketosis is unconfirmed without ketone testing.':'Log food to estimate nutrition; ketosis cannot yet be inferred.';
+ return {short:n.hasFood?'Fueling: '+(g?g+'g extra carbs · ':'')+phrase+'.':null,detail,high};
+}
+function coachingExercise(entry,values,steps,goal,water,waterGoal){
+ const v=values||[0,0,0,0,0];let seconds=0,checks=0;
+ for(const session of [entry?.checks||[],entry?.checks2||[]])for(let i=0;i<5;i++)if(session[i]){checks++;seconds+=(v[i]||0)*([0,4].includes(i)?1:i===3?4:3);}
+ const minutes=Math.round(seconds/60),done=[0,1,2,3,4].every(i=>entry?.checks?.[i]||entry?.checks2?.[i]),double=checks===10;
+ const short=entry?.rest?'Exercise: rest day.':minutes>45?'Exercise: above 5&1 time guidance.':double?'Exercise: two sessions; recover.':done?'Exercise: workout done; beneficial.':checks?'Exercise: '+checks+' exercises logged.':null;
+ const details=(checks?'Challenge: ~'+minutes+' min active work (estimated). ':'')+(Number.isFinite(steps)?steps.toLocaleString()+' steps. ':'')+(done?'Completed movement and strength work supports fitness. ':'')+(double?'Extra sessions are optional; prioritize recovery. ':'')+(checks&&waterGoal>0&&water<waterGoal?'Drink steadily toward your usual water goal. ':'')+(minutes>45?'Review plan suitability before adding exercise. ':'On 5&1 keep exercise light to moderate, generally no more than 45 minutes/day. ')+'Steps and repetitions cannot establish actual intensity or total exercise time.';
+ return {short,details,minutes};
+}
 function weightCoaching(day,days,logs,goals,readWeight){
  const current=readWeight(day,days[day]||{});
  if(!current||!Number.isFinite(current.value))return {short:'Weight: awaiting today’s reading.',detail:'Weigh in under similar conditions to compare with your last reading.'};
@@ -535,10 +573,10 @@ function weightCoaching(day,days,logs,goals,readWeight){
  for(const date of recent){
   const d=days[date],f=Array.isArray(d.fuel)?d.fuel:[],snacks=Array.isArray(d.snacks)?d.snacks:[],condiments=Array.isArray(d.condiments)?d.condiments:[],water=Array.isArray(d.water)?d.water:[],entry=logs[date];
   const count=type=>f.filter(x=>x.type===type).reduce((n,x)=>n+(Number.isFinite(x.quantity)?x.quantity:1),0),fuels=count('fuel'),lean=count('lean');
-  const extraCarbs=[...snacks,...condiments].reduce((n,x)=>n+(Number.isFinite(x.grams)?x.grams:0)*(Number.isFinite(x.quantity)?x.quantity:1),0);
+  const nutrition=coachingNutrition(d),extraCarbs=nutrition.extra.grams;
   const oz=water.reduce((n,x)=>n+(Number.isFinite(x.oz)?x.oz:0),0),steps=['Manual','Health Connect','Google Health'].includes(d.stepSource)&&Number.isFinite(d.steps)?d.steps:null;
   const complete=[0,1,2,3,4].every(i=>entry?.checks?.[i]||entry?.checks2?.[i]);
-  extras ||= extraCarbs>0 || fuels+lean>6 || fuels>5 || lean>2;
+  extras ||= extraCarbs>=10 || nutrition.extra.calories>=150 || (nutrition.plan==='5&1'&&nutrition.sum.grams>100) || fuels+lean>6 || fuels>5 || lean>2;
   planned ||= (fuels===5&&lean===1)||(fuels===4&&lean===2);
   hydration ||= water.length>0&&goals.water>0&&oz<goals.water;
   active ||= complete||(steps!==null&&goals.steps>0&&steps>=goals.steps);
@@ -548,7 +586,7 @@ function weightCoaching(day,days,logs,goals,readWeight){
  }
  const factors=[],actions=[];
  if(change>0){
-  if(extras){factors.push(['extra intake','Extra intake may have contributed']);actions.push('return to planned meals');}
+  if(extras){const grams=Math.round(recent.reduce((n,date)=>n+coachingNutrition(days[date]).extra.grams,0)),kcal=Math.round(recent.reduce((n,date)=>n+coachingNutrition(days[date]).extra.calories,0));factors.push(['extra intake','Extra intake may have contributed'+(grams>=10?' (~'+grams+' g extra carbs)':kcal>=150?' (~'+kcal+' extra kcal)':'')]);actions.push('return to planned meals');}
   if(recovery)factors.push(['workout recovery','Workout recovery may cause temporary water retention']);
   if(hydration){factors.push(['fluid shifts','Fluid shifts may be involved']);actions.push('meet your water goal');}
   if(lowActivity){if(!factors.length)factors.push(['lower activity','Lower activity may affect energy balance']);actions.push('aim for your usual step goal');}
@@ -579,17 +617,22 @@ function refreshWorkoutCoaching(){
  const activity=[lastActivityCoaching,workout].filter(Boolean).join(' ');
  coachingLine('coachActivity',compactActivityAdvice(lastActivityCoaching,workout),/behind|out of date/i.test(lastActivityCoaching)?'yellow':/goal reached|on pace/i.test(lastActivityCoaching)||workoutComplete(entry)?'green':'neutral',activity);
  renderActivityDetails(day,entry,scheduled,rows,lastActivityCoaching);
+ const current=foodDay(day),oz=(current.water||[]).reduce((n,x)=>n+(Number.isFinite(x.oz)?x.oz:0),0),info=coachingExercise(entry,scheduled?targets(index):null,current.stepSource&&Number.isFinite(current.steps)?current.steps:null,routine.goal,oz,routine.waterGoal??64);
+ if(info.short)coachingLine('coachActivity',info.short,info.minutes>45?'yellow':'neutral',info.details);
+ setCoachingDetail('coachWorkoutDetail',info.details,info.minutes>45?'yellow':'neutral');
  renderOverallMeter(rows,entry,scheduled);
  renderWeightCoaching();
  $('coachEmpty').hidden=['coachFuel','coachWater','coachActivity','coachWeight'].some(id=>!$(id).hidden);
 }
 function renderDashboardCoaching(m,visual,d,day){
  const advice=nutritionCoachingSummary(m,visual,false,d,day,Date.now(),true);
+ const metabolic=metabolicCoaching(d,[3,2,1].map(n=>routine.days[iso(add(parse(day),-n))]||{}));
  const tone=visual.state||m.state;
  overallFuelState=tone;
- coachingLine('coachFuel',compactFuelAdvice(m,visual,advice.meal),tone,advice.meal);
+ coachingLine('coachFuel',metabolic.short||compactFuelAdvice(m,visual,advice.meal),metabolic.high?'yellow':tone,metabolic.detail);
  coachingLine('coachWater',routine.waterGoal===0?'Water: goal disabled.':compactWaterAdvice(advice.water),routine.waterGoal===0||!advice.water?'neutral':/significantly behind/i.test(advice.water)?'red':/behind/i.test(advice.water)?'yellow':'green',advice.water);
  renderFuelWaterDetails(m,visual,d,day,advice);
+ setCoachingDetail('coachFuelDetail',metabolic.detail+' '+(advice.meal||''),metabolic.high?'yellow':tone);
  lastActivityCoaching=advice.steps;refreshWorkoutCoaching();
 }
 

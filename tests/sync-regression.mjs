@@ -59,9 +59,9 @@ console.log('PASS: optional height and BMR, preserve native measurements, reject
 
 for(const relative of ['../app.js','../web-test/app.js']){
  const js=readFileSync(new URL(relative,import.meta.url),'utf8');new vm.Script(js);
- const start=js.indexOf('function weightCoaching('),end=js.indexOf('function renderWeightCoaching()',start);
+ const start=js.indexOf('function coachingNutrition('),end=js.indexOf('function renderWeightCoaching()',start);
  const coach=new Function(js.slice(start,end)+';return weightCoaching')();
- const days={'2030-01-05':{weight:185,fuel:[{type:'fuel'}],snacks:[{quantity:2,grams:3}],water:[{oz:32}],steps:4000,stepSource:'Health Connect'},'2030-01-06':{weight:186}};
+ const days={'2030-01-05':{weight:185,fuel:[{type:'fuel'}],snacks:[{quantity:2,grams:12}],water:[{oz:32}],steps:4000,stepSource:'Health Connect'},'2030-01-06':{weight:186}};
  const get=(date,d)=>Number.isFinite(d.weight)?{value:d.weight}:null;
  const c=coach('2030-01-06',days,{}, {water:64,steps:8000},get);
  assert.match(c.short,/up 1.0 lb/);assert.match(c.detail,/Extra intake may have contributed/);assert.match(c.detail,/Today: return to planned meals and meet your water goal/);assert.ok(!c.detail.includes('32 oz'));assert.ok(c.detail.length<240);
@@ -72,3 +72,9 @@ console.log('PASS: weight-change coaching uses prior logs, handles missing readi
 
 const nativeA=clone(fresh),nativeB=clone(fresh),da=nativeA.routine.days['2030-01-06'],db=nativeB.routine.days['2030-01-06'];Object.assign(da,{weightLb:160,weightTime:20,weightSource:'Health Connect',bodyFatPct:20,bodyFatTime:20,bodyFatSource:'Health Connect'});Object.assign(db,{weightLb:161,weightTime:10,weightSource:'Health Connect',bodyFatPct:21,bodyFatTime:10,bodyFatSource:'Health Connect'});da.composition.boneLb={value:7,time:20,source:'Health Connect'};db.composition.waterLb={value:90,time:10,source:'Health Connect'};const combined=reconcile(nativeA,nativeB,undefined);assert.deepEqual(combined.conflicts,[]);assert.equal(combined.value.routine.days['2030-01-06'].weightLb,160);assert.equal(combined.value.routine.days['2030-01-06'].bodyFatPct,20);assert.equal(combined.value.routine.days['2030-01-06'].composition.boneLb.value,7);assert.equal(combined.value.routine.days['2030-01-06'].composition.waterLb.value,90);
 console.log('PASS: native measurement reconciliation and sharing of additional composition records.');
+
+for(const relative of ['../app.js','../web-test/app.js']){
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');const a=js.indexOf('function coachingNutrition('),b=js.indexOf('function weightCoaching(',a);const h=new Function(js.slice(a,b)+';return {coachingNutrition,metabolicCoaching,coachingExercise}')();
+ const d={fuel:Array.from({length:5},()=>({type:'fuel'})).concat({type:'lean'}),snacks:[{grams:20,calories:200,protein:5,quantity:2}]};const n=h.coachingNutrition(d);assert.equal(n.sum.grams,130);assert.equal(n.extra.calories,400);assert.ok(h.metabolicCoaching(d,[]).high);assert.match(h.metabolicCoaching({fuel:[{type:'fuel',name:'unknown'}]},[]).detail,/carb data incomplete/i);assert.equal(h.coachingExercise({checks:[true,true,true,true,true],checks2:[true,true,true,true,true]},[60,20,10,10,30],8000,8000,64,64).minutes,7);
+}
+console.log('PASS: portion-weighted nutrition, missing data, and exercise estimates.');

@@ -44,3 +44,5 @@ Version 1.2.14 — Barcode-first food scanning (native UPC-A/EAN-13/EAN-8 and ma
 
 
 Version 1.2.15 — Remove the user-entered meal AI key and direct Gemini requests. Meal photo selection and local preview support manual nutrition entry; automated image analysis is not available without a configured analysis service. The web interface can update on native 1.2.14; a new native 1.2.15 APK is required for the local photo preview. Barcode, label, catalog and existing records remain unchanged. Photos are not sent to a server or saved in backups.
+
+Version 1.5.4 — Web clients accept validated height and basal metabolic rate records when the separately deployed Google Health service supplies them. Newer Google weight/body-fat records may supersede older native readings; identical-time native readings and manual records retain priority. Native Health Connect composition types and encrypted sync are unchanged. The service requires a separate update to fetch additional Google data types; no proprietary scale measurements are inferred. Existing storage and package identity are unchanged.

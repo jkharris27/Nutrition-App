@@ -1516,7 +1516,7 @@ if(!window.ThriveHealth){
 
  // Optional Google Health sync for the existing browser app. Native Android retains Health Connect.
  function mergeGoogleHealth(days,payload,now,today){
-  const changed={steps:0,weight:0,fat:0};
+  const changed={steps:0,weight:0,fat:0,additional:0};
   const dateOK=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&s<=today&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
   const get=date=>days[date]||(days[date]={fuel:[],steps:0});
   if(Array.isArray(payload.preferredSteps))for(const row of payload.preferredSteps){
@@ -1527,10 +1527,10 @@ if(!window.ThriveHealth){
   }
   if(Array.isArray(payload.rows))for(const row of payload.rows){
    if(!dateOK(row.date))continue;
-   for(const [key,min,max,counter] of [['weightLb',1,1500,'weight'],['bodyFatPct',0,100,'fat']]){
+   for(const [key,min,max,counter] of [['weightLb',1,1500,'weight'],['bodyFatPct',0,100,'fat'],['heightM',0.508,2.54,'additional'],['bmr',1,15000,'additional']]){
     const m=row[key];if(!m||!Number.isFinite(m.value)||m.value<min||m.value>max||!Number.isFinite(m.time)||m.time>now)continue;
-    const d=get(row.date),old=d.composition?.[key],legacySource=key==='weightLb'?d.weightSource:d.bodyFatSource,legacyTime=key==='weightLb'?d.weightTime:d.bodyFatTime;
-    if(old?.source==='Manual'||old?.source==='Health Connect'||legacySource==='Manual'||legacySource==='Health Connect'||(old&&m.time<old.time)||(Number.isFinite(legacyTime)&&m.time<legacyTime))continue;
+    const d=get(row.date),old=d.composition?.[key],legacySource=key==='weightLb'?d.weightSource:key==='bodyFatPct'?d.bodyFatSource:undefined,legacyTime=key==='weightLb'?d.weightTime:key==='bodyFatPct'?d.bodyFatTime:undefined;
+    if(old?.source==='Manual'||legacySource==='Manual'||(old&&m.time<old.time)||(Number.isFinite(legacyTime)&&m.time<legacyTime)||(old?.source==='Health Connect'&&m.time===old.time)||(legacySource==='Health Connect'&&m.time===legacyTime))continue;
     d.composition=d.composition||{};d.composition[key]={value:m.value,time:m.time,source:'Google Health'};changed[counter]++;
    }
   }
@@ -1559,7 +1559,7 @@ if(!window.ThriveHealth){
     if(!res.ok)throw Error('sync');
     const refreshed=res.headers.get('X-Fuel-Session');if(refreshed)setSession(refreshed);
     const payload=await res.json(),changed=mergeGoogleHealth(routine.days,payload,Date.now(),today());
-    if(changed.steps||changed.weight||changed.fat){routineSave();renderRoutine()}
+    if(changed.steps||changed.weight||changed.fat||changed.additional){routineSave();renderRoutine()}
     const d=routine.days[today()],source=d?.stepSource==='Google Health'?d.stepsDataOrigin:d?.stepSource||'not available';
     status('Synced '+new Date().toLocaleTimeString()+'. Steps: '+source+'. '+(payload.preferredSteps===null?'Step source unavailable; saved counts kept. ':'')+(payload.missing?.length?'Unavailable: '+payload.missing.join(', ')+'.':''));
    }catch{status('Google Health sync unavailable. Saved records are unchanged.')}

@@ -41,3 +41,18 @@ assert.equal(result.value.routine.days['2030-01-06'].steps,200);
 const manual=clone(fresh);manual.routine.days['2030-01-06'].composition.weightLb.source='Manual';
 assert.ok(reconcile(manual,history,undefined).conflicts.length>0);
 console.log('PASS: syntax, challenge and food recovery, newest automatic readings, concurrent updates, manual conflicts.');
+
+// Google Health client accepts validated optional height and BMR when the backend supplies them.
+for (const relative of ['../app.js','../web-test/app.js']) {
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');new vm.Script(js);
+ const a=js.indexOf(' function mergeGoogleHealth('),b=js.indexOf(' function startProductionGoogleHealth()',a);
+ const merge=new Function(js.slice(a,b)+';return mergeGoogleHealth')();
+ const date='2030-01-06',days={[date]:{weightLb:190,weightTime:10,weightSource:'Health Connect',composition:{boneLb:{value:7,time:10,source:'Health Connect'}}}};
+ const result=merge(days,{rows:[{date,weightLb:{value:186,time:20},heightM:{value:1.78,time:20},bmr:{value:1766,time:20},visceral:{value:9,time:20}}]},30,date);
+ assert.equal(result.additional,2);assert.equal(result.weight,1);assert.equal(days[date].composition.weightLb.value,186);assert.equal(days[date].composition.boneLb.value,7);assert.equal(days[date].composition.visceral,undefined);
+ merge(days,{rows:[{date,weightLb:{value:999,time:5},heightM:{value:100,time:25},bmr:{value:1,time:40}}]},30,date);
+ assert.equal(days[date].composition.weightLb.value,186);assert.equal(days[date].composition.heightM.value,1.78);assert.equal(days[date].composition.bmr.value,1766);
+ days[date].composition.bmr={value:1800,time:20,source:'Manual'};
+ merge(days,{rows:[{date,bmr:{value:1750,time:25}}]},30,date);assert.equal(days[date].composition.bmr.value,1800);
+}
+console.log('PASS: optional height and BMR, preserve native measurements, reject stale/invalid data and retain manual records.');

@@ -1,0 +1,111 @@
+const scope = ['activity_and_fitness','health_metrics_and_measurements']
+  .map(s=>'https://www.googleapis.com/auth/googlehealth.'+s+'.readonly').join(' ')
+const google='https://health.googleapis.com/v4/users/me/'
+const encode = bytes=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','')
+const random=n=>crypto.getRandomValues(new Uint8Array(n))
+const utf=s=>new TextEncoder().encode(s)
+const cookie=(name,value,seconds)=>'__Host-'+name+'='+value+'; Secure; HttpOnly; Path=/; SameSite=Lax; Max-Age='+seconds
+
+export default {async fetch(req,env){
+ const {origin,pathname,searchParams:q}=new URL(req.url)
+ const headers=new Headers({'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer',
+ 'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com",
+ 'X-Content-Type-Options':'nosniff'})
+ const reply=(data,status=200)=>Response.json(data,{status,headers})
+ const redirect=url=>{headers.set('Location',url);return new Response(null,{status:303,headers})}
+ if(origin!=='https://fuel-forward-health-test.harrisj1122.workers.dev')return reply({},403)
+ if(req.method==='GET'&&['/','/preview.js'].includes(pathname)){
+   const asset=await env.ASSETS.fetch(req)
+   headers.set('Content-Type',pathname==='/'?'text/html; charset=utf-8':'text/javascript')
+   return new Response(asset.body,{status:asset.status,headers})
+ }
+ if(!env.CLIENT_ID||!env.CLIENT_SECRET||!env.SESSION_KEY||env.SESSION_KEY.length<32)return reply({},503)
+ if(pathname!=='/callback'&&(req.method!=='POST'||req.headers.get('Origin')!==origin))return reply({},403)
+ const client_id=env.CLIENT_ID,redirect_uri=origin+'/callback'
+ const set=(...args)=>headers.append('Set-Cookie',cookie(...args))
+ const key=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',utf(env.SESSION_KEY)),'AES-GCM',false,['encrypt','decrypt'])
+ const algo=(iv,name)=>({name:'AES-GCM',iv,additionalData:utf(origin+name)})
+ async function save(name,data,ttl){
+   const iv=random(12),msg=utf(JSON.stringify({...data,until:Date.now()+ttl*1000}))
+   const bytes=new Uint8Array(await crypto.subtle.encrypt(algo(iv,name),key,msg))
+   set(name,encode([...iv,...bytes]),ttl)
+ }
+ async function read(name){
+   try{
+     const raw=req.headers.get('Cookie').split(/; */).find(x=>x.startsWith('__Host-'+name+'=')).split('=')[1]
+     const bytes=Uint8Array.from(atob(raw.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
+     const data=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt(algo(bytes.slice(0,12),name),key,bytes.slice(12))))
+     if(data.until>Date.now())return data
+   }catch{}
+ }
+ async function exchange(params){
+   const res=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({client_id,client_secret:env.CLIENT_SECRET,...params}),redirect:'error'})
+   const data=await res.json()
+   if(!res.ok||!data.access_token)throw Error(data.error==='invalid_grant'?'expired':'token')
+   return {access:data.access_token,refresh:data.refresh_token,expires:Date.now()+Number(data.expires_in)*1000}
+ }
+ try{
+   if(pathname==='/connect'){
+     const state=encode(random(24)),verifier=encode(random(48))
+     await save('flow',{state,verifier},600)
+     return redirect('https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({
+       client_id,redirect_uri,state,scope,response_type:'code',access_type:'offline',prompt:'consent',
+       code_challenge_method:'S256',code_challenge:encode(new Uint8Array(await crypto.subtle.digest('SHA-256',utf(verifier))))}))
+   }
+   if(pathname==='/callback'){
+     const flow=await read('flow')
+     if(!flow||flow.state!==q.get('state')||req.method!=='GET')return reply({},403)
+     set('flow','',0)
+     if(!q.get('code'))return redirect('/#cancelled')
+     const auth=await exchange({grant_type:'authorization_code',code:q.get('code'),code_verifier:flow.verifier,redirect_uri})
+     if(!auth.refresh)return redirect('/#failed')
+     const check=await fetch(google+'identity',{headers:{Authorization:'Bearer '+auth.access},redirect:'error'})
+     if(!check.ok)return redirect('/#identity')
+     await save('session',auth,604800)
+     return redirect('/')
+   }
+   const session=await read('session')
+   if(!session)return reply({},401)
+   if(pathname==='/disconnect'){
+     set('session','',0)
+     const res=await fetch('https://oauth2.googleapis.com/revoke',{method:'POST',body:new URLSearchParams({token:session.refresh}),redirect:'error'})
+     return reply({},res.ok?200:502)
+   }
+   if(pathname!=='/sync')return reply({},404)
+   const {start,end}=await req.json()
+   if(![start,end].every(s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s))||Date.parse(end)-Date.parse(start)!==30*86400000||Math.abs(Date.parse(end)-Date.now())>2*86400000)return reply({},400)
+   if(!(session.expires>Date.now()+60000)){
+     const fresh=await exchange({grant_type:'refresh_token',refresh_token:session.refresh})
+     Object.assign(session,{...fresh,refresh:fresh.refresh||session.refresh})
+     await save('session',session,Math.floor((session.until-Date.now())/1000))
+   }
+   return reply(await measurements(session.access,start,end))
+ }catch(e){
+   if(e.message==='expired'){set('session','',0);return reply({},401)}
+   return pathname==='/callback'?redirect('/#failed'):reply({},502)
+ }
+}}
+
+async function measurements(access,start,end){
+const now=new Date();
+function normalize(stepRows,weightRows,fatRows,start,end,now){
+ const byDay=new Map(),counts=new Map(),conflict=new Set();
+ const dateOf=d=>d&&`${d.year}-${String(d.month).padStart(2,'0')}-${String(d.day).padStart(2,'0')}`;
+ const valid=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&d>=start&&d<end&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+ const row=d=>{if(!byDay.has(d))byDay.set(d,{date:d});return byDay.get(d)};
+ for(const p of stepRows){const d=dateOf(p.civilStartTime?.date),raw=p.steps?.countSum;if(!valid(d)||raw==null||!/^\d+$/.test(String(raw)))continue;const n=Number(raw);if(!Number.isSafeInteger(n)||n>200000)continue;if(counts.has(d)&&counts.get(d)!==n)conflict.add(d);else counts.set(d,n)}
+ for(const [d,n] of counts)if(!conflict.has(d))row(d).steps=n;
+ for(const [list,field,key,unit,min,max] of [[weightRows,'weight','weightLb',453.59237,1,1500],[fatRows,'bodyFat','bodyFatPct',1,0,100]]){
+ for(const p of list){const m=p[field],d=dateOf(m?.sampleTime?.civilTime?.date),time=Date.parse(m?.sampleTime?.physicalTime),raw=field==='weight'?m?.weightGrams:m?.percentage;if(!valid(d)||!Number.isFinite(time)||time>now||typeof raw!=='number')continue;const value=raw/unit;if(!Number.isFinite(value)||value<min||value>max)continue;const r=row(d);if(!r[key]||time>r[key].time)r[key]={value:Math.round(value*10)/10,time};}}
+ return [...byDay.values()].sort((a,b)=>a.date.localeCompare(b.date))
+}
+const base='https://health.googleapis.com/v4/users/me/dataTypes/';
+const civil=s=>{const [year,month,day]=s.split('-').map(Number);return {date:{year,month,day},time:{hours:0,minutes:0,seconds:0}}};
+ async function pages(type,aggregate){let pageToken='',seen=new Set(),rows=[];do{if(seen.has(pageToken)||seen.size>=50)throw Error('Unexpected pagination');seen.add(pageToken);let url=base+type+'/dataPoints',options={headers:{Authorization:'Bearer '+access,Accept:'application/json'},credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)};
+ if(aggregate){url+=':dailyRollUp';options.method='POST';options.headers['Content-Type']='application/json';options.body=JSON.stringify({range:{start:civil(start),end:civil(end)},windowSizeDays:1,...(pageToken?{pageToken}:{})})}
+ else{const field=type.replaceAll('-','_')+'.sample_time.civil_time';url+='?'+new URLSearchParams({filter:field+' >= "'+start+'" AND '+field+' < "'+end+'"',dataSourceFamily:'users/me/dataSourceFamilies/all-sources',...(pageToken?{pageToken}:{})})}
+ const response=await fetch(url,options);if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json(),batch=data[aggregate?'rollupDataPoints':'dataPoints'];if(batch!==undefined&&!Array.isArray(batch))throw Error('Unexpected response');rows.push(...(batch||[]));pageToken=data.nextPageToken||'';}while(pageToken);return rows}
+ const result=await Promise.allSettled([pages('steps',true),pages('weight',false),pages('body-fat',false)]);
+ const rows=normalize(...result.map(r=>r.status==='fulfilled'?r.value:[]),start,end,now.getTime());
+ return {rows,missing:result.flatMap((r,i)=>r.status==="rejected"?[["Steps","Weight","Body fat"][i]]:[])}
+}

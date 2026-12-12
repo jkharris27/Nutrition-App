@@ -1,0 +1,22 @@
+name: Shared sync verification
+on:
+  push:
+    branches:
+      - experimental/shared-records-sync
+    paths:
+      - shared-sync/**
+      - .github/workflows/shared-sync-check.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test shared-sync/merge.test.mjs shared-sync/worker.test.mjs
+      - run: node shared-sync/live-smoke.mjs

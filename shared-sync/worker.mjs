@@ -1,0 +1,40 @@
+// The service stores ciphertext only. Possession of a high-entropy pairing key authorizes a vault.
+const ALLOWED=new Set(['https://jkharris27.github.io','https://appassets.androidplatform.net','https://fuel-forward-health-test.harrisj1122.workers.dev']);
+const MAX=2_000_000;
+const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
+const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
+export default {async fetch(req,env){
+ const o=req.headers.get('Origin'),u=new URL(req.url);
+ if(!ALLOWED.has(o))return json({error:'origin'},403);
+ const headers={'Access-Control-Allow-Origin':o,'Access-Control-Allow-Methods':'GET, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Vary':'Origin','Cache-Control':'no-store'};
+ const wrap=r=>{const h=new Headers(r.headers);for(const [k,v] of Object.entries(headers))h.set(k,v);return new Response(r.body,{status:r.status,headers:h})};
+ if(u.pathname!='/v1/vault')return wrap(json({error:'route'},404));
+ if(req.method==='OPTIONS')return wrap(new Response(null,{status:204}));
+ if(!['GET','PUT'].includes(req.method))return wrap(json({error:'method'},405));
+ const match=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.get('Authorization')||'');
+ if(!match)return wrap(json({error:'authorization'},401));
+ const id=hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('vault:'+match[1])));
+ const target=env.VAULT.get(env.VAULT.idFromName(id));
+ return wrap(await target.fetch(new Request('https://vault.internal/v1',{method:req.method,headers:{'Content-Type':'application/json'},body:req.method==='PUT'?req.body:null})));
+}};
+export class Vault {
+ constructor(state){this.state=state}
+ async fetch(req){
+  if(req.method==='GET')return json(await this.state.storage.get('record')||{revision:0,payload:null});
+  if(req.method!=='PUT')return json({error:'method'},405);
+  const reader=req.body?.getReader();if(!reader)return json({error:'body'},400);
+  let length=0,parts=[];
+  try {for(;;){const {done,value}=await reader.read();if(done)break;length+=value.byteLength;if(length>MAX){await reader.cancel();return json({error:'size'},413)}parts.push(value)}}catch{return json({error:'body'},400)}
+  const bytes=new Uint8Array(length);let offset=0;for(const p of parts){bytes.set(p,offset);offset+=p.length}
+  let body;try{body=JSON.parse(new TextDecoder().decode(bytes))}catch{return json({error:'json'},400)}
+  if(!body||!Number.isSafeInteger(body.expected)||body.expected<0||body.expected>=Number.MAX_SAFE_INTEGER||typeof body.payload!=='string'||body.payload.length<45||body.payload.length>MAX-100||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(body.payload))return json({error:'validation'},400);
+  const result=await this.state.storage.transaction(async tx=>{
+   const old=await tx.get('record')||{revision:0,payload:null};
+   if(old.revision!==body.expected)return {conflict:true,revision:old.revision};
+   // Retain the immediate previous encrypted revision for recovery.
+   if(old.payload)await tx.put('previous',old);
+   const next={revision:old.revision+1,payload:body.payload};await tx.put('record',next);return {revision:next.revision};
+  });
+  return json(result,result.conflict?409:200);
+ }
+}

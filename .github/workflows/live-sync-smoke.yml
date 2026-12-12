@@ -1,0 +1,56 @@
+name: Fuel Forward live service smoke test
+on:
+  push:
+    branches: [verify-live-sync]
+    paths: ['.github/workflows/live-sync-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify live public interface and isolated encrypted sync
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {randomBytes,createHash,webcrypto} from 'node:crypto';
+          const root='https://jkharris27.github.io/Nutrition-App/';
+          const endpoint='https://fuel-forward-record-sync.harrisj1122.workers.dev/v1/vault';
+          const timeout=()=>AbortSignal.timeout(15000);
+          const page=await fetch(root,{cache:'no-store',signal:timeout()});
+          assert.equal(page.status,200,'Live web page');
+          const html=await page.text();
+          assert.match(html,/Fuel Forward/);
+          const asset=html.match(/app\.js\?v=([0-9.]+)/);
+          assert.ok(asset,'Versioned web asset');
+          const js=await fetch(root+asset[0],{cache:'no-store',signal:timeout()});
+          assert.equal(js.status,200);
+          const source=await js.text();
+          assert.ok(source.includes('function reconcileVault('),'Updated synchronization interface is live');
+          console.log('PASS live web interface '+asset[1]);
+          const code=randomBytes(32).toString('hex');
+          const auth=createHash('sha256').update('fuel-forward-auth-v1:'+code).digest('hex');
+          const key=await webcrypto.subtle.importKey('raw',createHash('sha256').update('fuel-forward-encrypt-v1:'+code).digest(),'AES-GCM',false,['encrypt','decrypt']);
+          const iv=randomBytes(12);
+          const fixture={kind:'synthetic-smoke-test',workout:{start:'2030-01-01',logs:{}},routine:{days:{}}};
+          const encoded=new TextEncoder().encode(JSON.stringify(fixture));
+          const aad=new TextEncoder().encode('fuel-forward-records-v1:1');
+          const cipher=await webcrypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad},key,encoded);
+          const payload=iv.toString('base64url')+'.'+Buffer.from(cipher).toString('base64url');
+          async function req(method,origin,body){
+            const r=await fetch(endpoint,{method,headers:{Origin:origin,Authorization:'Bearer '+auth,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:timeout()});
+            assert.equal(r.headers.get('access-control-allow-origin'),origin,'CORS for '+origin);
+            return {status:r.status,data:await r.json()};
+          }
+          const web='https://jkharris27.github.io',native='https://appassets.androidplatform.net';
+          const initial=await req('GET',native);assert.equal(initial.status,200);assert.equal(initial.data.revision,0);assert.equal(initial.data.payload,null);
+          const save=await req('PUT',native,{expected:0,payload});assert.equal(save.status,200);assert.equal(save.data.revision,1);
+          const read=await req('GET',web);assert.equal(read.status,200);assert.equal(read.data.revision,1);assert.equal(read.data.payload,payload);
+          const [nonce,data]=read.data.payload.split('.');
+          const decoded=await webcrypto.subtle.decrypt({name:'AES-GCM',iv:Buffer.from(nonce,'base64url'),additionalData:aad},key,Buffer.from(data,'base64url'));
+          assert.deepEqual(JSON.parse(new TextDecoder().decode(decoded)),fixture);
+          const stale=await req('PUT',web,{expected:0,payload});assert.equal(stale.status,409);
+          console.log('PASS isolated encrypted save, read, decrypt, CORS and stale-write protection');
+          JS

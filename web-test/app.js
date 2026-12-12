@@ -543,7 +543,7 @@ function weightCoaching(day,days,logs,goals,readWeight){
   if(entry){parts.push(entry.rest?'rest day':complete?'workout completed':'workout not marked complete');if(change>0&&complete)hints.push('workout recovery');if(change<0&&complete)hints.push('activity');}
   if(parts.length)notes.push(date+': '+parts.join('; ')+'.');
  }
- const distinct=[...new Set(hints)],reason=distinct[0]||'daily fluctuation';
+ const distinct=[...new Set(hints)],reason=distinct[0]?'possible '+distinct[0]:'daily fluctuation';
  const possible=distinct.map(h=>({extras:'Extra intake may affect energy balance or water retention; logged extras alone do not establish calorie or sodium totals.','planned meals':'Following planned meals may support longer-term fat loss, but one day cannot establish a calorie deficit.',hydration:'Differences in hydration can change scale weight in either direction.','workout recovery':'Exercise recovery can temporarily increase water retention.',activity:'Recorded activity may contribute to energy expenditure, but does not establish fat loss.'}[h]));
  const interval=previous.date===new Date(Date.parse(day+'T12:00:00Z')-86400000).toISOString().slice(0,10)?'yesterday':previous.date;
  return {short:'Weight: '+trend+' · '+reason+'.',detail:'Weight '+trend+' since '+interval+'. '+(notes.length?'Recent logged behavior: '+notes.join(' '):'No recent intake, water or activity logs are available.')+' '+possible.join(' ')+' Daily weight also varies with fluid, glycogen, food in the digestive tract and measurement conditions. These are possible contributors, not proven causes. Missing logs do not mean no intake or activity; look at the longer-term trend.'};
@@ -1455,9 +1455,10 @@ function applyHealthResult(data){if(!data||typeof data!=='object')return;$('heal
  let date=typeof data.weightDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.weightDate)?data.weightDate:data.date;let wd=foodDay(date);
  if(wd.weightSource!=='Health Connect'||!wd.weightTime||data.weightTime>=wd.weightTime){wd.weightLb=Math.round(data.weightLb*10)/10;wd.weightTime=data.weightTime;wd.weightSource='Health Connect';}}
  const validDate=date=>typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&date<=today();
- if(Array.isArray(data.weights))for(const w of data.weights){if(!w||!validDate(w.date)||!Number.isFinite(w.time)||!Number.isFinite(w.weightLb)||w.weightLb<1||w.weightLb>1500)continue;const day=foodDay(w.date);if(day.weightSource!=='Health Connect'||!day.weightTime||w.time>=day.weightTime){day.weightLb=Math.round(w.weightLb*10)/10;day.weightTime=w.time;day.weightSource='Health Connect';}}
+ if(Number.isFinite(data.weightLb)&&data.weightLb>=1&&data.weightLb<=1500&&Number.isFinite(data.weightTime)&&validDate(data.weightDate||data.date))compositionPut(data.weightDate||data.date,'weightLb',Math.round(data.weightLb*10)/10,data.weightTime,'Health Connect');
+ if(Array.isArray(data.weights))for(const w of data.weights){if(!w||!validDate(w.date)||!Number.isFinite(w.time)||!Number.isFinite(w.weightLb)||w.weightLb<1||w.weightLb>1500)continue;const day=foodDay(w.date);if(day.weightSource!=='Health Connect'||!day.weightTime||w.time>=day.weightTime){day.weightLb=Math.round(w.weightLb*10)/10;day.weightTime=w.time;day.weightSource='Health Connect';}compositionPut(w.date,'weightLb',Math.round(w.weightLb*10)/10,w.time,'Health Connect');}
  if(Array.isArray(data.composition))for(const m of data.composition){if(m&&validDate(m.date)&&['heightM','fatFreeLb','waterLb','boneLb','bmr'].includes(m.key))compositionPut(m.date,m.key,m.value,m.time,'Health Connect');}
- if(Array.isArray(data.bodyFats))for(const f of data.bodyFats){if(!f||!validDate(f.date)||!Number.isFinite(f.time)||!Number.isFinite(f.percent)||f.percent<0||f.percent>100)continue;const day=foodDay(f.date);if(!day.bodyFatTime||f.time>=day.bodyFatTime){day.bodyFatPct=Math.round(f.percent*10)/10;day.bodyFatTime=f.time;day.bodyFatSource='Health Connect';}}
+ if(Array.isArray(data.bodyFats))for(const f of data.bodyFats){if(!f||!validDate(f.date)||!Number.isFinite(f.time)||!Number.isFinite(f.percent)||f.percent<0||f.percent>100)continue;const day=foodDay(f.date);if(!day.bodyFatTime||f.time>=day.bodyFatTime){day.bodyFatPct=Math.round(f.percent*10)/10;day.bodyFatTime=f.time;day.bodyFatSource='Health Connect';}compositionPut(f.date,'bodyFatPct',Math.round(f.percent*10)/10,f.time,'Health Connect');}
  routineSave();renderRoutine();
  }
 }
@@ -1743,6 +1744,9 @@ function mergeRecords(base,local,remote){
      if(ls&&empty(r))stepWinner=l;else if(rs&&empty(l))stepWinner=r;
      else if(ls&&rs&&Number.isFinite(l.stepsReadAt)&&Number.isFinite(r.stepsReadAt)&&l.stepsReadAt!==r.stepsReadAt)stepWinner=l.stepsReadAt>r.stepsReadAt?l:r;
      if(stepWinner){const fields=Object.fromEntries(stepFields.filter(k=>Object.hasOwn(stepWinner,k)).map(k=>[k,stepWinner[k]]));for(const d of [l,r]){for(const k of stepFields)delete d[k];Object.assign(d,fields)}}
+     for(const [valueKey,timeKey,sourceKey] of [['weightLb','weightTime','weightSource'],['bodyFatPct','bodyFatTime','bodyFatSource']]){
+      if(automaticSource(l[sourceKey])&&automaticSource(r[sourceKey])&&Number.isFinite(l[timeKey])&&Number.isFinite(r[timeKey])&&l[timeKey]!==r[timeKey]){const winner=l[timeKey]>r[timeKey]?l:r;const v=winner[valueKey],t=winner[timeKey],source=winner[sourceKey];for(const d of [l,r]){d[valueKey]=v;d[timeKey]=t;d[sourceKey]=source;}}
+     }
      for(const k of Object.keys(l.composition||{})){
       const x=l.composition[k],y=r.composition?.[k];
       if(!x||!y||!automaticSource(x.source)||!automaticSource(y.source)||!Number.isFinite(x.time)||!Number.isFinite(y.time))continue;

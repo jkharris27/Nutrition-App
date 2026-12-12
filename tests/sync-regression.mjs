@@ -69,3 +69,6 @@ for(const relative of ['../app.js','../web-test/app.js']){
  const down=coach('2030-01-06',{...days,'2030-01-06':{weight:184}}, {},{},get);assert.match(down.short,/down 1.0 lb/);
 }
 console.log('PASS: weight-change coaching uses prior logs, handles missing readings and avoids causal certainty.');
+
+const nativeA=clone(fresh),nativeB=clone(fresh),da=nativeA.routine.days['2030-01-06'],db=nativeB.routine.days['2030-01-06'];Object.assign(da,{weightLb:160,weightTime:20,weightSource:'Health Connect',bodyFatPct:20,bodyFatTime:20,bodyFatSource:'Health Connect'});Object.assign(db,{weightLb:161,weightTime:10,weightSource:'Health Connect',bodyFatPct:21,bodyFatTime:10,bodyFatSource:'Health Connect'});da.composition.boneLb={value:7,time:20,source:'Health Connect'};db.composition.waterLb={value:90,time:10,source:'Health Connect'};const combined=reconcile(nativeA,nativeB,undefined);assert.deepEqual(combined.conflicts,[]);assert.equal(combined.value.routine.days['2030-01-06'].weightLb,160);assert.equal(combined.value.routine.days['2030-01-06'].bodyFatPct,20);assert.equal(combined.value.routine.days['2030-01-06'].composition.boneLb.value,7);assert.equal(combined.value.routine.days['2030-01-06'].composition.waterLb.value,90);
+console.log('PASS: native measurement reconciliation and sharing of additional composition records.');

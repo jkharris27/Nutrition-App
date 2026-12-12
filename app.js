@@ -1710,6 +1710,25 @@ function mergeRecords(base,local,remote){
      if(fresh(before.workout)&&!fresh(remote.workout))local={...before,workout:clone(remote.workout)};
      else if(fresh(remote.workout)&&!fresh(before.workout))peer={...remote,workout:clone(before.workout)};
     }
+    // Health imports can arrive independently on two installations. Reconcile
+    // the same dated automatic readings as atomic groups rather than mixing timestamps.
+    local=clone(local);peer=clone(peer);
+    const automaticSource=s=>s==='Health Connect'||s==='Google Health';
+    const stepFields=['steps','stepSource','stepsReadAt','stepsDataOrigin'];
+    for(const date of Object.keys(local.routine.days)){
+     const l=local.routine.days[date],r=peer.routine.days[date];if(!r)continue;
+     const ls=automaticSource(l.stepSource),rs=automaticSource(r.stepSource);
+     const empty=d=>!d.stepSource&&(!d.steps||d.steps===0);
+     let stepWinner=null;
+     if(ls&&empty(r))stepWinner=l;else if(rs&&empty(l))stepWinner=r;
+     else if(ls&&rs&&Number.isFinite(l.stepsReadAt)&&Number.isFinite(r.stepsReadAt)&&l.stepsReadAt!==r.stepsReadAt)stepWinner=l.stepsReadAt>r.stepsReadAt?l:r;
+     if(stepWinner){const fields=Object.fromEntries(stepFields.filter(k=>Object.hasOwn(stepWinner,k)).map(k=>[k,stepWinner[k]]));for(const d of [l,r]){for(const k of stepFields)delete d[k];Object.assign(d,fields)}}
+     for(const k of Object.keys(l.composition||{})){
+      const x=l.composition[k],y=r.composition?.[k];
+      if(!x||!y||!automaticSource(x.source)||!automaticSource(y.source)||!Number.isFinite(x.time)||!Number.isFinite(y.time))continue;
+      if(x.time!==y.time){const winner=x.time>y.time?x:y;l.composition[k]=clone(winner);r.composition[k]=clone(winner)}
+     }
+    }
     const result=mergeRecords(base?.value,local,peer);merged=result.value;paths=result.conflicts;
    }
    if(paths.length){

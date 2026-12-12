@@ -64,7 +64,7 @@ for(const relative of ['../app.js','../web-test/app.js']){
  const days={'2030-01-05':{weight:185,fuel:[{type:'fuel'}],snacks:[{quantity:2,grams:12}],water:[{oz:32}],steps:4000,stepSource:'Health Connect'},'2030-01-06':{weight:186}};
  const get=(date,d)=>Number.isFinite(d.weight)?{value:d.weight}:null;
  const c=coach('2030-01-06',days,{}, {water:64,steps:8000},get);
- assert.match(c.short,/up 1.0 lb/);assert.match(c.detail,/Extra intake may have contributed/);assert.match(c.detail,/Today: return to planned meals and meet your water goal/);assert.ok(!c.detail.includes('32 oz'));assert.ok(c.detail.length<240);
+ assert.match(c.short,/up 1.0 lb/);assert.match(c.detail,/Extra intake may have contributed/);assert.match(c.detail,/Today: return to planned meals, meet your water goal/);assert.match(c.detail,/24 g extra carbs/);assert.match(c.detail,/32 oz below goal/);assert.ok(!c.detail.includes('2030-01-05:'));assert.ok(c.detail.length<650);
  assert.match(coach('2030-01-07',days,{}, {},get).short,/awaiting/);
  const down=coach('2030-01-06',{...days,'2030-01-06':{weight:184}}, {},{},get);assert.match(down.short,/down 1.0 lb/);
 }
@@ -83,3 +83,8 @@ for(const relative of ['../app.js','../web-test/app.js']){
  const js=readFileSync(new URL(relative,import.meta.url),'utf8');const a=js.indexOf('function coachingNutrition('),b=js.indexOf('function weightCoaching(',a);const metabolic=new Function(js.slice(a,b)+';return metabolicCoaching')();const prior={fuel:Array.from({length:5},()=>({type:'fuel'})).concat({type:'lean'}),snacks:[{grams:40,quantity:1}]};const current={fuel:[{type:'fuel'}]};const c=metabolic(current,[prior]);assert.match(c.detail,/ketosis less certain/i);assert.ok(!/recent carb excess|yesterday|weight gain|weight loss/i.test(c.detail));assert.ok(!c.detail.includes('40 g'));assert.ok(!js.includes("metabolic.detail+' '+(advice.meal"));
 }
 console.log('PASS: fueling advice is limited to current intake and metabolic outlook.');
+
+for(const relative of ['../app.js','../web-test/app.js']){
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');const a=js.indexOf('function renderDashboardCoaching('),z=js.indexOf('function renderNutritionMeter(',a),s=js.slice(a,z);assert.ok(s.includes("setCoachingDetail('coachMetabolicDetail',metabolic.detail"));assert.ok(!s.includes("setCoachingDetail('coachFuelDetail',metabolic"));assert.ok(s.includes("coachingLine('coachFuel',compactFuelAdvice"));
+}
+console.log('PASS: ketosis outlook is separate from fueling coaching.');

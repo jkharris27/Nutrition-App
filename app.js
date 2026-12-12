@@ -337,7 +337,7 @@ function stepPaceState(count,goal,dayPosition,available){
  return {dayPosition,state:behind?'yellow':'green',risk:behind?Math.max(0,Math.min(1,1-count/Math.max(1,expected))):0,over:false};
 }
 function renderStepMeter(d,day=today(),now=Date.now()){
- const available=['Health Connect','Manual'].includes(d.stepSource)&&Number.isFinite(d.steps),count=available?Math.max(0,d.steps):0,goal=routine.goal;
+ const available=['Health Connect','Manual','Google Health'].includes(d.stepSource)&&Number.isFinite(d.steps),count=available?Math.max(0,d.steps):0,goal=routine.goal;
  const position=nutritionDayPosition(day,now,day),m=stepPaceState(count,goal,position,available);
  const visual=nutritionBarVisual(m),bar=$('stepBar');
  $('stepTotal').textContent=available?count.toLocaleString():'—';
@@ -397,9 +397,9 @@ function nutritionCoachingSummary(m,visual,historical,d,day,now=Date.now(),parts
  if(historical||day!==today())return parts?{meal,steps:'',water:''}:meal;
  const position=nutritionDayPosition(day,now,day),fraction=Math.max(0,Math.min(1,position/100));let steps='',waterTip='';
  const goal=Number.isFinite(routine.goal)&&routine.goal>0?routine.goal:8000;
- const available=['Health Connect','Manual'].includes(d.stepSource)&&Number.isFinite(d.steps);
+ const available=['Health Connect','Manual','Google Health'].includes(d.stepSource)&&Number.isFinite(d.steps);
  if(available){
-   const count=Math.max(0,d.steps),stale=d.stepSource==='Health Connect'&&Number.isFinite(d.stepsReadAt)&&now-d.stepsReadAt>30*60000;
+   const count=Math.max(0,d.steps),stale=['Health Connect','Google Health'].includes(d.stepSource)&&Number.isFinite(d.stepsReadAt)&&now-d.stepsReadAt>30*60000;
    if(count>=goal)steps='Step goal reached.';
    else if(stale)steps='Step data may be out of date.';
    else if(stepPaceState(count,goal,position,true).state==='yellow')steps='Steps are behind pace; a short walk could help.';
@@ -466,8 +466,8 @@ function renderFuelWaterDetails(m,visual,d,day,advice,now=Date.now()){
 }
 function renderActivityDetails(day,entry,scheduled,rows,stepsAdvice){
  const d=foodDay(day),goal=Number.isFinite(routine.goal)&&routine.goal>0?routine.goal:8000,now=Date.now();
- const available=['Health Connect','Manual'].includes(d.stepSource)&&Number.isFinite(d.steps);
- const stale=available&&d.stepSource==='Health Connect'&&Number.isFinite(d.stepsReadAt)&&now-d.stepsReadAt>30*60000;
+ const available=['Health Connect','Manual','Google Health'].includes(d.stepSource)&&Number.isFinite(d.steps);
+ const stale=available&&['Health Connect','Google Health'].includes(d.stepSource)&&Number.isFinite(d.stepsReadAt)&&now-d.stepsReadAt>30*60000;
  const position=nutritionDayPosition(day,now,day),expected=Math.round(goal*position/100),count=available?Math.max(0,d.steps):0;
  const steps=available?count.toLocaleString()+' of '+goal.toLocaleString()+' steps logged; about '+expected.toLocaleString()+' expected by now. '+(stepsAdvice||'Keep moving at a comfortable pace.'): 'No step data is available yet. Check health sync or your tracking settings.';
  setCoachingDetail('coachStepsDetail',steps,stale?'yellow':available?stepPaceState(count,goal,position,true).state:'neutral');
@@ -491,8 +491,8 @@ function renderOverallMeter(rows,entry,scheduled,now=Date.now()){
  const waterGoal=Number.isFinite(routine.waterGoal)&&routine.waterGoal>=0?routine.waterGoal:64;
  const waterState=waterPaceState(water,waterGoal,position).state;
  const goal=Number.isFinite(routine.goal)&&routine.goal>0?routine.goal:8000;
- const available=['Health Connect','Manual'].includes(d.stepSource)&&Number.isFinite(d.steps);
- const stale=available&&d.stepSource==='Health Connect'&&Number.isFinite(d.stepsReadAt)&&now-d.stepsReadAt>30*60000;
+ const available=['Health Connect','Manual','Google Health'].includes(d.stepSource)&&Number.isFinite(d.steps);
+ const stale=available&&['Health Connect','Google Health'].includes(d.stepSource)&&Number.isFinite(d.stepsReadAt)&&now-d.stepsReadAt>30*60000;
  const steps=stepPaceState(available?Math.max(0,d.steps):0,goal,position,available&&!stale).state;
  const challenge=challengePaceState(rows,baseCount());
  const workout=!scheduled||entry?.rest?'neutral':workoutComplete(entry)?'green':position>=100?'red':position>=80?'yellow':'green';
@@ -1495,3 +1495,98 @@ if(!window.ThriveHealth){
  button.onclick=async()=>{if(!promptEvent){hint();return}const event=promptEvent;promptEvent=null;try{await event.prompt();const choice=await event.userChoice;if(choice.outcome!=='accepted')hint()}catch(e){hint()}refreshInstall()};
  refreshInstall();
 }
+
+ // Optional Google Health sync for the existing browser app. Native Android retains Health Connect.
+ function mergeGoogleHealth(days,payload,now,today){
+  const changed={steps:0,weight:0,fat:0};
+  const dateOK=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&s<=today&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+  const get=date=>days[date]||(days[date]={fuel:[],steps:0});
+  if(Array.isArray(payload.preferredSteps))for(const row of payload.preferredSteps){
+   if(!dateOK(row.date)||!Number.isInteger(row.steps)||row.steps<0||row.steps>200000||!['Samsung Health','Google combined'].includes(row.source))continue;
+   const d=get(row.date);
+   if(['Manual','Health Connect'].includes(d.stepSource))continue;
+   d.steps=row.steps;d.stepSource='Google Health';d.stepsDataOrigin=row.source;d.stepsReadAt=now;changed.steps++;
+  }
+  if(Array.isArray(payload.rows))for(const row of payload.rows){
+   if(!dateOK(row.date))continue;
+   for(const [key,min,max,counter] of [['weightLb',1,1500,'weight'],['bodyFatPct',0,100,'fat']]){
+    const m=row[key];if(!m||!Number.isFinite(m.value)||m.value<min||m.value>max||!Number.isFinite(m.time)||m.time>now)continue;
+    const d=get(row.date),old=d.composition?.[key],legacySource=key==='weightLb'?d.weightSource:d.bodyFatSource,legacyTime=key==='weightLb'?d.weightTime:d.bodyFatTime;
+    if(old?.source==='Manual'||old?.source==='Health Connect'||legacySource==='Manual'||legacySource==='Health Connect'||(old&&m.time<old.time)||(Number.isFinite(legacyTime)&&m.time<legacyTime))continue;
+    d.composition=d.composition||{};d.composition[key]={value:m.value,time:m.time,source:'Google Health'};changed[counter]++;
+   }
+  }
+  return changed;
+ }
+ 
+ function startProductionGoogleHealth(){
+  const panel=$('googleHealthPanel');
+  if(window.ThriveHealth||location.origin!=='https://jkharris27.github.io'||!location.pathname.startsWith('/Nutrition-App/'))return;
+  panel.hidden=false;
+  const service='https://fuel-forward-health-test.harrisj1122.workers.dev',sessionKey='fuel-forward-google-health-session-v1',verifierKey='fuel-forward-google-health-verifier-v1';
+  let token='',busy=false,disabled=false;
+  const read=k=>{try{return localStorage.getItem(k)||''}catch{return ''}};
+  const write=(k,v)=>{try{if(v)localStorage.setItem(k,v);else localStorage.removeItem(k);return true}catch{return false}};
+  const status=s=>{$('googleStatus').textContent=s};
+  function controls(on){$('googleConnect').hidden=on;$('googleRefresh').hidden=$('googleDisconnect').hidden=!on}
+  const setSession=value=>{token=value;write(sessionKey,value);controls(!!value)};
+  const b64=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+  const fetchAPI=(path,body,auth)=>fetch(service+path,{method:'POST',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+auth}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(60000)});
+  async function sync(){
+   if(busy||disabled||!token||document.hidden)return;
+   busy=true;
+   try{
+    const res=await fetchAPI('/web/sync',{start:iso(add(parse(today()),-29)),end:iso(add(parse(today()),1))},token);
+    if(res.status===401){setSession('');status('Reconnect Google Health to renew your session. Saved readings are retained.');return}
+    if(!res.ok)throw Error('sync');
+    const refreshed=res.headers.get('X-Fuel-Session');if(refreshed)setSession(refreshed);
+    const payload=await res.json(),changed=mergeGoogleHealth(routine.days,payload,Date.now(),today());
+    if(changed.steps||changed.weight||changed.fat){routineSave();renderRoutine()}
+    const d=routine.days[today()],source=d?.stepSource==='Google Health'?d.stepsDataOrigin:d?.stepSource||'not available';
+    status('Synced '+new Date().toLocaleTimeString()+'. Steps: '+source+'. '+(payload.preferredSteps===null?'Step source unavailable; saved counts kept. ':'')+(payload.missing?.length?'Unavailable: '+payload.missing.join(', ')+'.':''));
+   }catch{status('Google Health sync unavailable. Saved records are unchanged.')}
+   finally{busy=false}
+  }
+  $('googleConnect').onclick=async()=>{
+   if(busy)return;
+   busy=true;disabled=false;
+   try{
+    const verifier=b64(crypto.getRandomValues(new Uint8Array(48)));
+    if(!write(verifierKey,verifier))throw Error('storage');
+    const challenge=b64(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
+    const form=document.createElement('form');form.method='POST';form.action=service+'/web/connect';
+    const field=document.createElement('input');field.type='hidden';field.name='challenge';field.value=challenge;form.append(field);document.body.append(form);form.submit();
+   }catch{busy=false;status('Unable to start sign-in. Open Fuel Forward in your regular browser with storage enabled.')}
+  };
+  $('googleRefresh').onclick=sync;
+  $('googleDisconnect').onclick=async()=>{
+   if(busy)return;
+   busy=true;disabled=true;const previous=token;setSession('');write(verifierKey,'');
+   try{const res=await fetchAPI('/web/disconnect',{},previous);status(res.ok?'Disconnected. Saved readings are retained.':'Disconnected locally. Review Google account permissions to confirm removal.')}
+   catch{status('Disconnected locally. Review Google account permissions to confirm removal.')}finally{busy=false}
+  };
+  async function initialize(){
+   const hash=location.hash.slice(1),grant=hash.startsWith('googleHealthGrant=')?hash.slice('googleHealthGrant='.length):'';
+   const pending=read(verifierKey);
+   token=read(sessionKey);controls(!!token);
+   if(grant){
+    history.replaceState(null,'',location.pathname+location.search);write(verifierKey,'');busy=true;
+    try{
+     if(!pending)throw Error('browser');
+     const res=await fetchAPI('/web/redeem',{grant,verifier:pending});
+     if(!res.ok)throw Error('redeem');
+     const data=await res.json();if(typeof data.session!=='string'||!data.session)throw Error('session');
+     setSession(data.session);status('Google Health connected. Syncing…');
+    }catch{status('Could not complete sign-in. Connect again in the same browser. Existing records are unchanged.');return}
+    finally{busy=false}
+   }else if(pending&&hash){
+    write(verifierKey,'');history.replaceState(null,'',location.pathname+location.search);
+    status('Google sign-in was not completed. Try connecting again.');return;
+   }
+   if(token)sync();else status('Connect Google Health to sync automatically. Access currently requires an approved Google test account.');
+  }
+  document.addEventListener('visibilitychange',()=>{if(token&&!document.hidden)sync()});
+  setInterval(()=>{if(token)sync()},300000);
+  initialize();
+ }
+ startProductionGoogleHealth();

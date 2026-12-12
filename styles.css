@@ -240,3 +240,5 @@ main:has(#metricTrendPanel) .metric-range{margin-top:16px;margin-bottom:4px}
 #coaching .dashboard-heading .section-expand{gap:4px}
 #coaching .dashboard-heading .inline-meter{flex:1 1 40%;max-width:45%;min-width:0}
 main>#coaching.card{margin-bottom:4px}
+
+#googleHealthPanel[hidden]{display:none!important}#googleHealthPanel{border:1px solid var(--line);padding:10px;border-radius:8px;margin:8px 0}#googleHealthPanel h3{font-size:15px;margin:0 0 4px}#googleHealthPanel p{font-size:13px;line-height:1.4;margin:5px 0}

@@ -90,3 +90,18 @@ test('prefers Samsung per day, deduplicates, uses combined only on successful so
  assert.deepEqual(selectDailySteps(r,[a,a,b],'2026-12-10','2026-12-12'),[{date:'2026-12-10',steps:5593,source:'Samsung Health'},{date:'2026-12-11',steps:4100,source:'Google combined'}]);
  assert.equal(selectDailySteps(r,[{}],'2026-12-10','2026-12-12'),null);
 })
+
+test('Experimental dashboard assets are served before OAuth and on the test origin only',async()=>{
+ const assets={fetch:async req=>new Response(new URL(req.url).pathname)}
+ for(const [path,type] of [['/app/','text/html'],['/app/app.js','text/javascript'],['/app/styles.css','text/css'],['/app/icon-192.png','image/png']]){
+  const res=await worker.fetch(new Request(origin+path),{ASSETS:assets})
+  assert.equal(res.status,200)
+  assert.match(res.headers.get('Content-Type'),new RegExp('^'+type))
+  assert.equal(res.headers.get('Cache-Control'),'private, no-store')
+  assert.equal(await res.text(),path)
+ }
+ const redirect=await worker.fetch(new Request(origin+'/app'),{ASSETS:assets})
+ assert.equal(redirect.status,303)
+ assert.equal(redirect.headers.get('Location'),'/app/')
+ assert.equal((await worker.fetch(new Request('https://other.example/app/'),{ASSETS:assets})).status,403)
+})

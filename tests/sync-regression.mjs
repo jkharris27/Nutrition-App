@@ -204,3 +204,17 @@ for(const prefix of ['../','../web-test/']){
  for(const id of ['profileSex','profileYear','profileMonth','profileDay','profileFeet','profileInches','compositionHeightSave','healthConnect','healthRefresh','backup','restoreInput','settingsBackupGroup','renphoSettings','manualHealth','referenceSave','scaleImport','settingsVersion'])assert.equal((section.match(new RegExp('id="'+id+'"','g'))||[]).length,1);
 }
 console.log('PASS: compact settings, preserved controls and separated daily and advanced options.');
+
+for(const prefix of ['../','../web-test/']){
+ const html=readFileSync(new URL(prefix+'index.html',import.meta.url),'utf8');
+ const css=readFileSync(new URL(prefix+'styles.css',import.meta.url),'utf8');
+ const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
+ assert.match(html,/<div id="nutritionExtra" hidden><div id="foodHistoryDetails"><div id="historyControls" class="history-controls">/);
+ assert.ok(!html.includes('<summary>Food history</summary>'));
+ assert.ok(html.indexOf('id="fuelList"')<html.indexOf('id="waterHistoryOpen"'));
+ assert.match(html,/<div id="waterHistoryDetails" hidden><div class="history-controls">/);
+ assert.ok(css.includes('align-items:end;gap:8px;margin:12px 0 0'));
+ assert.ok(css.includes('#fueling .history-controls input[type=date]')&&css.includes('#fueling .history-controls button'));
+ assert.ok(js.includes('panel.append(breakdown)'));
+}
+console.log('PASS: directly visible food history above water, shared aligned date controls.');

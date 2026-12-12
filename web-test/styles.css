@@ -296,3 +296,13 @@ main:has(#metricTrendPanel) #compositionExtra .compositionMetric{min-height:50px
 #settings .settings-actions button[hidden]{display:none}
 #settings .reminder-options{gap:8px}
 #settings .settings-body details[hidden]{display:none}
+
+/* Shared food and water history date controls: equal-height aligned inputs and actions. */
+#fueling .history-controls{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:end;gap:8px;margin:12px 0 0}
+#fueling .history-controls label{display:block;min-width:0;font-size:13px;line-height:1.3}
+#fueling .history-controls input[type=date]{display:block;box-sizing:border-box;width:100%;min-width:0;min-height:44px;height:44px;margin:4px 0 0;padding:8px 6px;font-size:13px}
+#fueling .history-controls button{box-sizing:border-box;min-height:44px;height:44px;margin:0;padding:6px 8px;font-size:13px;line-height:1.2;white-space:nowrap}
+#fueling #nutritionExtra{margin:0 0 10px}
+#fueling #foodHistoryDetails{margin:0}
+#fueling #nutritionBreakdown{margin-top:12px}
+@media(max-width:350px){#fueling .history-controls{gap:5px}#fueling .history-controls button{padding:5px 5px;font-size:12px}#fueling .history-controls input[type=date]{font-size:12px;padding:5px 3px}}

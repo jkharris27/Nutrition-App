@@ -60,3 +60,16 @@ test('Google credential errors are specific and private',async t=>{
  assert.equal(res.headers.get('location'),'/#invalid_client')
  assert.doesNotMatch(res.headers.get('location'),/private/)
 })
+test('Older Worker runtime sends the exchange and never follows a token redirect',async t=>{
+ const auth=await call('/connect'),flow=cookie(auth,'flow')
+ const state=new URL(auth.headers.get('location')).searchParams.get('state')
+ const modes=[]
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{
+   modes.push(opts.redirect)
+   if(opts.redirect==='error')throw new TypeError('unsupported redirect mode')
+   return Response.redirect('https://example.invalid/',307)
+ })
+ const res=await call('/callback?code=test&state='+state,flow)
+ assert.deepEqual(modes,['manual'])
+ assert.equal(res.headers.get('location'),'/#token')
+})

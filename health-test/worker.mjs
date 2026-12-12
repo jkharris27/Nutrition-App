@@ -40,7 +40,8 @@ export default {async fetch(req,env){
    }catch{}
  }
  async function exchange(params){
-   const res=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id,client_secret:clean(env.CLIENT_SECRET),...params}).toString(),redirect:'error'})
+   const res=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id,client_secret:clean(env.CLIENT_SECRET),...params}).toString(),redirect:'manual'})
+   if(res.status>=300&&res.status<400)throw Error('token')
    const data=await res.json()
    if(!res.ok||!data.access_token){
      if(data.error==='invalid_grant')throw Error('expired')
@@ -66,7 +67,7 @@ export default {async fetch(req,env){
      const auth=await exchange({grant_type:'authorization_code',code:q.get('code'),code_verifier:flow.verifier,redirect_uri})
      if(!auth.refresh)return redirect('/#offline')
      stage='identity'
-     const check=await fetch(google+'identity',{headers:{Authorization:'Bearer '+auth.access},redirect:'error'})
+     const check=await fetch(google+'identity',{headers:{Authorization:'Bearer '+auth.access},redirect:'manual'})
      if(!check.ok)return redirect('/#identity')
      stage='session'
      await save('session',auth,604800)
@@ -76,7 +77,7 @@ export default {async fetch(req,env){
    if(!session)return reply({},401)
    if(pathname==='/disconnect'){
      set('session','',0)
-     const res=await fetch('https://oauth2.googleapis.com/revoke',{method:'POST',body:new URLSearchParams({token:session.refresh}),redirect:'error'})
+     const res=await fetch('https://oauth2.googleapis.com/revoke',{method:'POST',body:new URLSearchParams({token:session.refresh}),redirect:'manual'})
      return reply({},res.ok?200:502)
    }
    if(pathname!=='/sync')return reply({},404)
@@ -113,7 +114,7 @@ function normalize(stepRows,weightRows,fatRows,start,end,now){
 }
 const base='https://health.googleapis.com/v4/users/me/dataTypes/';
 const civil=s=>{const [year,month,day]=s.split('-').map(Number);return {date:{year,month,day},time:{hours:0,minutes:0,seconds:0}}};
- async function pages(type,aggregate){let pageToken='',seen=new Set(),rows=[];do{if(seen.has(pageToken)||seen.size>=50)throw Error('Unexpected pagination');seen.add(pageToken);let url=base+type+'/dataPoints',options={headers:{Authorization:'Bearer '+access,Accept:'application/json'},credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)};
+ async function pages(type,aggregate){let pageToken='',seen=new Set(),rows=[];do{if(seen.has(pageToken)||seen.size>=50)throw Error('Unexpected pagination');seen.add(pageToken);let url=base+type+'/dataPoints',options={headers:{Authorization:'Bearer '+access,Accept:'application/json'},credentials:'omit',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(20000)};
  if(aggregate){url+=':dailyRollUp';options.method='POST';options.headers['Content-Type']='application/json';options.body=JSON.stringify({range:{start:civil(start),end:civil(end)},windowSizeDays:1,...(pageToken?{pageToken}:{})})}
  else{const field=type.replaceAll('-','_')+'.sample_time.civil_time';url+='?'+new URLSearchParams({filter:field+' >= "'+start+'" AND '+field+' < "'+end+'"',dataSourceFamily:'users/me/dataSourceFamilies/all-sources',...(pageToken?{pageToken}:{})})}
  const response=await fetch(url,options);if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json(),batch=data[aggregate?'rollupDataPoints':'dataPoints'];if(batch!==undefined&&!Array.isArray(batch))throw Error('Unexpected response');rows.push(...(batch||[]));pageToken=data.nextPageToken||'';}while(pageToken);return rows}

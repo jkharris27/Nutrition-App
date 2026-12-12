@@ -95,9 +95,9 @@ for(const prefix of ['../','../web-test/']){
  const css=readFileSync(new URL(prefix+'styles.css',import.meta.url),'utf8');
  assert.ok(!html.includes('coachOverallDetail')&&!js.includes('coachOverallDetail'));
  assert.ok(css.includes('#coaching:has(#coachDetails:not([hidden])) #coachingLines{display:none}'));
- assert.match(js,/Ketosis is unconfirmed without ketone testing/);
- assert.match(js,/A daily change is not necessarily fat change/);
- assert.match(js,/Steps and repetitions cannot establish actual intensity or total exercise time/);
+ assert.ok(!js.includes('Ketosis is unconfirmed without ketone testing')); assert.match(js,/mild ketosis possible/);
+ assert.ok(!js.includes('A daily change is not necessarily fat change')); assert.match(js,/may have contributed/);
+ assert.ok(!js.includes('Steps and repetitions cannot establish actual intensity or total exercise time')); assert.match(js,/min active work \(estimated\)/);
  assert.ok(js.includes("workoutDetail.textContent+' '+info.details"));
 }
-console.log('PASS: compact and expanded coaching are separate; detailed guidance and disclaimers retained.');
+console.log('PASS: compact and expanded coaching are separate; detailed guidance without repetitive disclaimers.');

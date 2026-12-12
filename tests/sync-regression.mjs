@@ -172,3 +172,11 @@ for(const relative of ['../app.js','../web-test/app.js']){
  assert.equal(assess({snacks:[{name:'Unknown',quantity:100}],condiments:[]}).load,0);
 }
 console.log('PASS: snack timing adjusts reminders and rewards spacing; daily intake is invariant to logging frequency.');
+
+for(const prefix of ['../','../web-test/']){
+ const html=readFileSync(new URL(prefix+'index.html',import.meta.url),'utf8');
+ const header=html.match(/<h2 id="settingsTitle"[^>]*>[\s\S]*?<\/h2>/)?.[0]||'';
+ assert.match(header,/id="settingsVersion"[^>]*>Version \d+\.\d+\.\d+<\/span>/);
+ assert.equal((html.match(/Version \d+\.\d+\.\d+/g)||[]).length,1);
+}
+console.log('PASS: version displayed directly in Settings header, without a dropdown.');

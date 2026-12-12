@@ -1,0 +1,7 @@
+# Body metrics design standard
+
+Every newly added body composition metric must follow the existing FITINDEX/RENPHO-inspired Fuel Forward presentation on native and web: same metric tile size, typography, units, green/yellow/red reference colors, neutral gray for unavailable readings or unverified classification, selectable 30-day trend graph, and horizontal reference-range graphic with boundary labels and a circular current-value marker. Preserve the four primary dashboard tiles; put additional metrics in the expanded grid.
+
+Use the applicable reference ranges shown in the user's original scale examples, with age/sex/profile-specific ranges when required. Do not apply an example from one person or scale model indiscriminately to other users. Obtain and verify missing thresholds from the actual example or manufacturer documentation; do not invent boundaries. A calculated metric without a corresponding scale range should use a documented applicable reference if available, otherwise remain neutral. Use the same classification rule for the tile, history, trend detail and range graphic. A neutral reading still gets the standard graph; no fabricated range bars.
+
+When multiple daily sources are available use the per-source daily averaging policy, then apply the applicable common range to the displayed value; do not average source color categories. New metrics should work with history, sync, and coaching where appropriate.

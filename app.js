@@ -150,27 +150,36 @@ let extraKind='snack',extraSessionCounts=new Map();const limitFields={snack:'sna
 function extraStats(d){let all=[...d.snacks,...d.condiments],sum=a=>a.reduce((n,x)=>n+(x.quantity??1),0);return {snack:sum(d.snacks),condiment:sum(d.condiments),carb:all.reduce((n,x)=>n+(x.grams??0)*(x.quantity??1),0),unknown:all.filter(x=>x.grams==null).length}}
 const num=n=>String(Math.round(n*100)/100);
 function planExtraAssessment(d){
- const gum=/\b(gum|mints?)\b/i;
- const units=x=>x.quantity??1;
- const gumPieces=d.snacks.filter(x=>gum.test(x.name||x.food||'')).reduce((n,x)=>n+units(x),0);
- const solidSnacks=d.snacks.filter(x=>!gum.test(x.name||x.food||'')).reduce((n,x)=>n+units(x),0);
- const snackUnits=solidSnacks+gumPieces/3;
- const condimentUnits=d.condiments.reduce((n,x)=>n+units(x)*Math.max(1,x.grams??1),0);
- // Carbohydrate-heavy custom foods are not treated as ordinary permitted snacks.
- // Compare logged carbs to the known 3-piece gum option; this is a coaching
- // severity heuristic, not a fixed daily carb allowance or metabolic threshold.
- const customCarbUnits=d.snacks.filter(x=>!gum.test(x.name||x.food||'')&&!/\b(nuts?|almonds?|walnuts?|pistachios?|cheese|celery|pickles?|gelatin|jell-o)\b/i.test(x.name||x.food||'')).reduce((n,x)=>n+units(x)*Math.max(0,(x.grams??0)/3-1),0);
- const snackLoad=Math.max(0,(snackUnits-1)/4);
- const condimentLoad=Math.max(0,(condimentUnits-3)/9);
- const customLoad=customCarbUnits/4;
+ // Scoring heuristics for the app, not clinical thresholds or measured ketones.
+ // Quantities scale the nutrition of a labeled serving; they are not whole-snack counts.
+ const gum=/\b(gum|mints?)\b/i,foodName=x=>String(x.name||x.food||'');
+ const units=x=>Number.isFinite(x.quantity)&&x.quantity>0?x.quantity:1;
+ const known=v=>Number.isFinite(v)&&v>=0;
+ const sum=(xs,f)=>xs.reduce((n,x)=>n+f(x)*units(x),0);
+ const snacks=d.snacks||[],condiments=d.condiments||[],all=[...snacks,...condiments];
+ const gums=snacks.filter(x=>gum.test(foodName(x))),solid=snacks.filter(x=>!gum.test(foodName(x)));
+ const gumPieces=sum(gums,()=>1),solidSnacks=sum(solid,()=>1);
+ const carb=x=>known(x.grams)?x.grams:0;
+ const energy=x=>known(x.calories)?x.calories:Math.max(0,4*carb(x)+4*(known(x.protein)?x.protein:0)+9*(known(x.fat)?x.fat:0));
+ const snackCarbs=sum(snacks,carb),snackCalories=sum(snacks,energy),extraCarbs=sum(all,carb),extraCalories=sum(all,energy);
+ const unknownNutrition=sum(solid.filter(x=>!known(x.grams)&&!known(x.calories)&&!known(x.fat)&&!known(x.protein)),()=>1);
+ // Low-carb foods without energy data remain uncertain, especially dense foods
+ // such as cheese and nuts; this proxy is not recorded as nutrition.
+ const unknownDense=sum(solid.filter(x=>!known(x.calories)&&!known(x.fat)&&!known(x.protein)&&/\b(nuts?|almonds?|walnuts?|pistachios?|cheese|peanut butter)\b/i.test(foodName(x))&&known(x.grams)),()=>1);
+ const snackUnits=Math.max(snackCarbs/3,snackCalories/100,gumPieces/3,unknownNutrition+unknownDense);
+ const condimentUnits=sum(condiments,x=>Math.max(1,carb(x)));
+ // Keep allowances visible, but severity scales with actual nutritional load.
+ // Unknown labels alone never make a day irrecoverable.
+ const snackLoad=Math.max(0,(snackCarbs-3)/36,(snackCalories-100)/350,Math.min(.40,Math.max(0,unknownNutrition+unknownDense-1)/8),Math.min(.60,Math.max(0,gumPieces-3)/30));
+ const condimentLoad=Math.max(0,(sum(condiments,carb)-3)/36,(sum(condiments,energy)-30)/350,Math.min(.40,Math.max(0,condimentUnits-3)/30));
+ const customLoad=Math.max(0,(extraCarbs-6)/36,(extraCalories-130)/350);
  const load=Math.max(snackLoad,condimentLoad,customLoad);
  const over=[],hit=[];
  if(snackUnits>1+1e-8)over.push('Optional snack allowance exceeded');
  else if(snackUnits>=1-1e-8)hit.push('Optional snack allowance reached');
  if(condimentUnits>3+1e-8)over.push('Condiment allowance exceeded');
  else if(condimentUnits>=3-1e-8)hit.push('Condiment allowance reached');
- if(customLoad>0)over.push('Carbohydrate-heavy extra food logged');
- return {gumPieces,solidSnacks,snackUnits,condimentUnits,snackLoad,condimentLoad,customLoad,load,over,hit};
+ return {gumPieces,solidSnacks,snackUnits,condimentUnits,snackLoad,condimentLoad,customLoad,load,over,hit,extraCarbs,extraCalories,unknownNutrition,unknownDense};
 }
 function extraMessages(d){const {over,hit}=planExtraAssessment(d);return {over,hit}}
 // Estimate future eating opportunities at the normal 2.5-hour interval, through the last preferred meal time.
@@ -223,7 +232,7 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  const excessFor=(f,g)=>Math.max(0,fuelPortions-f)+Math.max(0,leanPortions-g);
  const extraMeals=Math.max(portion,Math.min(excessFor(5,1),excessFor(4,2)));
  const extras=planExtraAssessment(d),{gumPieces,solidSnacks}=extras;
- const extremeSnacks=solidSnacks>=15;
+ const extremeSnacks=false; // A serving count alone cannot establish severe intake.
  const severe=extraMeals>=2||extremeSnacks||extras.load>=1;
  const over=extraMeals>1e-8||extras.over.length>0||extremeSnacks;
  const extraServings=t.snack+t.condiment;
@@ -259,7 +268,7 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  // A single extended meal gap is a recoverable warning, not a failed day.
  const severeTiming=cannotFinish||wasImpossible;
  const intakeSeverity=Math.max(extraMeals/2,extras.load,extremeSnacks?1:0);
- const timingSeverity=Math.min(1,cumulativeGapDeviation/180);
+ const timingSeverity=recovery.risk;
  // Combine only substantial actual deviations; do not double-count projected excess.
  const combinedSevere=over&&timingSeverity>=0.5&&intakeSeverity>=0.5&&intakeSeverity+timingSeverity>=1.25;
  let regularRecovery=0;
@@ -275,7 +284,7 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  const state=red?'red':recovered||c.lean===2||severity>=0.18||over||trending?'yellow':'green';
  const reasons=[];
  if(gumPieces>3)reasons.push(num(gumPieces)+' pieces of gum');
- if(extremeSnacks||solidSnacks>1)reasons.push(num(solidSnacks)+' snack servings logged');
+ if(extras.snackUnits>1)reasons.push('Snack portions or nutritional load above plan');
  if(extras.condimentLoad>0)reasons.push('Condiment allowance exceeded');
  if(combinedSevere&&!severe&&!severeTiming)reasons.push('Excess intake and irregular fueling together');
  if(c.fuel>5)reasons.push((c.fuel-5)+' extra fueling'+(c.fuel-5===1?'':'s'));
@@ -292,9 +301,9 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  if(wasImpossible&&!cannotFinish)reasons.push('Regular fueling schedule could no longer be completed');
  if(recovered&&!red)reasons.push('4 & 2 completed — a constructive alternative to abandoning the plan.');
  else if(recoveryPossible&&state==='yellow'&&(timingIssue||c.lean===2))reasons.push('You can still finish with 4 Fuelings and 2 Lean & Green meals rather than abandoning your plan.');
- if(firstLate>0&&ordered.length)reasons.push('Late first meal');
- if(gaps.some(g=>g>180)||openGap>0)reasons.push('More than 3 hours between meals');
- if(gaps.some(g=>g<120))reasons.push('Meals less than 2 hours apart');
+ if((historical||timingIssue)&&firstLate>0&&ordered.length)reasons.push('Late first meal');
+ if((historical||timingIssue)&&(gaps.some(g=>g>180)||openGap>0))reasons.push('More than 3 hours between meals');
+ if((historical||timingIssue)&&gaps.some(g=>g<120))reasons.push('Meals less than 2 hours apart');
  return {dayPosition:nutritionDayPosition(day,now,snapshot?day:activeFoodDate()),progress:Math.max(0,Math.min(100,base)),trending,over,value,state,risk,severity,label:state==='red'?'Daily target no longer achievable':recovered?'4 & 2 completed':state==='yellow'?'Off track':planned===6?'Planned meals complete':planned===0&&extraServings===0?'Not started':'On track',reasons};
 }
 function nutritionBarVisual(m){
@@ -557,13 +566,13 @@ function coachingNutrition(d){
 function coachingExtraBehavior(d){
  const x=planExtraAssessment({snacks:d.snacks||[],condiments:d.condiments||[]}),items=[];
  if(x.snackUnits>1){
-  if(x.solidSnacks>1&&x.gumPieces>0)items.push('too many snacks and too much gum');
+  if(x.solidSnacks>0&&x.gumPieces>3)items.push('extra snack portions and too much gum');
   else if(x.gumPieces>3)items.push('too much gum');
   else if(x.solidSnacks>0&&x.gumPieces>0)items.push('a combination of snacks and gum that exceeded your allowance');
-  else items.push('too many snacks');
+  else items.push('extra snack portions or carbohydrate intake');
  }
  if(x.condimentUnits>3)items.push('too many condiments');
- if(x.customLoad>0&&!items.length)items.push('carb-heavy snacks outside your plan');
+ if(x.customLoad>0&&!items.length)items.push('extra carbohydrate or calorie intake');
  return items.join(' and ');
 }
 function metabolicCoaching(d,recent){

@@ -1690,19 +1690,8 @@ function mergeRecords(base,local,remote){
   render();renderRoutine();fuelTick();
  }
  function resolveAtPath(value,source,paths){const out=clone(value);for(const path of paths){const parts=path.split('.').slice(1);if(parts.some(p=>['__proto__','prototype','constructor'].includes(p)))throw Error('Unsafe field');let dest=out,src=source;for(const p of parts.slice(0,-1)){dest=dest[p];src=src?.[p]}const last=parts.at(-1);if(src&&Object.hasOwn(src,last))dest[last]=clone(src[last]);else delete dest[last]}return out}
- async function sync(choice){
-  if(!config||busy||document.hidden)return;
-  busy=true;controls();
-  try{
-   const before=snapshot(),k=await keys(config.code),base=read(baseKey);
-   const res=await api('GET',k.auth);if(!res.ok)throw Error('Service unavailable');
-   const row=await res.json();if(!Number.isSafeInteger(row.revision)||row.revision<0)throw Error('Invalid revision');
-   const remote=row.payload?await open(row.payload,k.aes,row.revision):null;
-   if(remote&&!valid(remote))throw Error('Invalid remote records');
-   if(!remote&&(base||!config.create))throw Error('No shared history found for this code; check the code or create a new vault on your original device');
-   if(base&&row.revision<base.revision)throw Error('Shared revision older than saved baseline');
-   let merged=before,paths=[];
-   if(remote){
+ function reconcileVault(before,remote,baseline){
+ const base=baseline?{value:baseline}:null;
     let local=before,peer=remote;
     // An unstarted installation's generated challenge date is not an edit.
     if(!base){
@@ -1729,7 +1718,24 @@ function mergeRecords(base,local,remote){
       if(x.time!==y.time){const winner=x.time>y.time?x:y;l.composition[k]=clone(winner);r.composition[k]=clone(winner)}
      }
     }
-    const result=mergeRecords(base?.value,local,peer);merged=result.value;paths=result.conflicts;
+
+ return mergeRecords(baseline,local,peer);
+ }
+ async function sync(choice){
+  if(!config||busy||document.hidden)return;
+  busy=true;controls();
+  try{
+   const k=await keys(config.code),base=read(baseKey);
+   const res=await api('GET',k.auth);if(!res.ok)throw Error('Service unavailable');
+   const row=await res.json();if(!Number.isSafeInteger(row.revision)||row.revision<0)throw Error('Invalid revision');
+   const remote=row.payload?await open(row.payload,k.aes,row.revision):null;
+   if(remote&&!valid(remote))throw Error('Invalid remote records');
+   if(!remote&&(base||!config.create))throw Error('No shared history found for this code; check the code or create a new vault on your original device');
+   if(base&&row.revision<base.revision)throw Error('Shared revision older than saved baseline');
+   const before=snapshot();
+   let merged=before,paths=[];
+   if(remote){
+    const result=reconcileVault(before,remote,base?.value);merged=result.value;paths=result.conflicts;
    }
    if(paths.length){
     if(!choice||!conflict||conflict.revision!==row.revision||!equal(conflict.local,before)){
@@ -1750,8 +1756,18 @@ function mergeRecords(base,local,remote){
     if(!put.ok)throw Error('Save unavailable');revision=(await put.json()).revision;
     if(revision!==row.revision+1)throw Error('Invalid save revision');
    }
-   if(!equal(before,snapshot())){status('Records changed while saving; will reconcile next sync.');return}
-   if(!equal(before,merged))apply(merged,before);
+   const latest=snapshot();
+   let applied=merged;
+   if(!equal(before,latest)){
+    const late=reconcileVault(latest,merged,before);
+    if(late.conflicts.length){
+     write(recoveryKey,latest);
+     status('Saved shared records; overlapping local edits retained. Reconciling again.');
+     return;
+    }
+    applied=late.value;
+   }
+   if(!equal(latest,applied))apply(applied,latest);
    write(baseKey,{revision,value:merged});if(config.create){config={code:config.code,create:false};write(configKey,config)}rememberIdentity(config.code);status('Synced automatically '+new Date().toLocaleTimeString());
   }catch(e){status('Sync paused: '+String(e.message||'unavailable')+'. Local records retained.')}
   finally{busy=false;controls()}
@@ -1782,7 +1798,7 @@ function mergeRecords(base,local,remote){
  // The fragment never goes to the web server. Remove it before storing or using the identity.
  const incoming=!native?parseLink(location.href):null;
  if(incoming){const clean=new URL(location.href);clean.hash='';history.replaceState(history.state,'',clean.href)}
- if(config){status('Connected to private test records.');sync()}
+ if(config){if(!config.create)rememberIdentity(config.code);status('Connected to private test records.');sync()}
  else if(incoming){if(!codeValid(incoming))status('Invalid private connection link.');else connect(incoming)}
  else{status('Not connected; enable on the installation with your existing history.');discover()}
  controls();setInterval(()=>config?sync():discover(),15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(config)sync();else discover()}});

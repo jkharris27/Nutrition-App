@@ -1,4 +1,4 @@
-name: Android test APK
+name: Fuel Forward Android APKs
 on:
   workflow_dispatch:
   push:
@@ -14,6 +14,7 @@ on:
       - 'share-qr.svg'
       - 'sw.js'
       - 'install.html'
+      - 'test-install.html'
       - '.github/workflows/android-build.yml'
 permissions:
   contents: write
@@ -25,8 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -37,9 +38,10 @@ jobs:
           if [[ ! -f "$SDK/platforms/android-36/android.jar" || ! -d "$SDK/build-tools/35.0.0" ]]; then
             "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"
           fi
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.11.1'
+          cache-disabled: true
       - name: Align native Android version with interface
         shell: bash
         run: |
@@ -100,12 +102,12 @@ jobs:
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           "$AAPT" dump badging android/app/build/outputs/apk/release/Fuel-Forward.apk | grep "^package: name='com.thrivestride.app' "
           "$AAPT" dump badging android/app/build/outputs/apk/debug/app-debug.apk | grep "^package: name='com.thrivestride.app.test' "
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
-          name: ThriveStride-Android-test
+          name: Fuel-Forward-Android-TEST
           path: android/app/build/outputs/apk/debug/Fuel-Forward-TEST-*.apk
           if-no-files-found: error
-      - name: Publish signed Android APK to GitHub Releases
+      - name: Publish both signed Android APKs to GitHub Releases
         if: github.ref == 'refs/heads/main'
         shell: bash
         env:
@@ -120,9 +122,11 @@ jobs:
           TAG="v$VERSION"
           cp android/app/build/outputs/apk/release/Fuel-Forward.apk Fuel-Forward.apk
           cp Fuel-Forward.apk "Fuel-Forward-$VERSION.apk"
+          cp "android/app/build/outputs/apk/debug/Fuel-Forward-TEST-$VERSION.apk" Fuel-Forward-TEST.apk
+          cp Fuel-Forward-TEST.apk "Fuel-Forward-TEST-$VERSION.apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Fuel-Forward.apk "Fuel-Forward-$VERSION.apk" --clobber
+            gh release upload "$TAG" Fuel-Forward.apk "Fuel-Forward-$VERSION.apk" Fuel-Forward-TEST.apk "Fuel-Forward-TEST-$VERSION.apk" --clobber
             gh release edit "$TAG" --latest
           else
-            gh release create "$TAG" Fuel-Forward.apk "Fuel-Forward-$VERSION.apk" --target "$GITHUB_SHA" --title "Fuel Forward $VERSION" --notes "Signed Android installer. Optional encrypted shared-records beta; local records preserved." --latest
+            gh release create "$TAG" Fuel-Forward.apk "Fuel-Forward-$VERSION.apk" Fuel-Forward-TEST.apk "Fuel-Forward-TEST-$VERSION.apk" --target "$GITHUB_SHA" --title "Fuel Forward $VERSION" --notes "Signed production and TEST Android installers. Separate package IDs. Optional encrypted shared-records beta; local records preserved." --latest
           fi

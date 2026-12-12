@@ -909,7 +909,7 @@ function estimateRestingEnergy(weightLb,heightM,age,sex){
 }
 function renderProfile(){
  const synced=syncedHeight(today()),note=$('profileHeightStatus'),r=profileAgeRange(routine.profile?.birthDate,today());
- if(note){const p=heightParts(synced?.value);note.textContent=synced?'Synced height: '+p[0]+' ft '+p[1]+' in. Used automatically.':'No synced height available. Your saved height is used if provided.'}
+ if(note){const p=heightParts(synced?.value);note.textContent=synced?'Synced height: '+p[0]+' ft '+p[1]+' in.':''}
  const el=$('profileAge');if(el)el.textContent=!r?'':r.low===r.high?'Age: '+r.low+' years':'Age: '+r.low+'–'+r.high+' years (approx.)';
 }
 function compositionDay(date,d){
@@ -1701,7 +1701,7 @@ function renderDashboardHealthStatus(data){
  el.hidden=false;
  el.textContent=/unavailable|could not be read/i.test(status)?'Health Connect unavailable. Check Settings to reconnect.':'Connect Health Connect in Settings to sync current data.';
 }
-function applyHealthResult(data){if(!data||typeof data!=='object')return;$('healthStatus').textContent=String(data.status||'Health Connect').slice(0,300);$('healthRefresh').hidden=!data.connected;renderDashboardHealthStatus(data);
+function applyHealthResult(data){if(!data||typeof data!=='object')return;$('healthStatus').title=String(data.status||'Health Connect').slice(0,300);$('healthStatus').textContent=data.connected?'Health Connect connected.':String(data.status||'Health Connect').slice(0,150);$('healthRefresh').hidden=!data.connected;renderDashboardHealthStatus(data);
  if(typeof data.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.date)){
  let d=foodDay(data.date);
  if(Number.isInteger(data.steps)&&data.steps>=0&&data.steps<=200000){d.steps=data.steps;d.stepSource='Health Connect';d.stepsReadAt=Number.isFinite(data.stepsReadAt)?data.stepsReadAt:Date.now();d.stepsDataOrigin=typeof data.stepsDataOrigin==='string'?data.stepsDataOrigin:'Health Connect';}
@@ -1724,7 +1724,7 @@ function applyHealthResult(data){if(!data||typeof data!=='object')return;$('heal
  routineSave();renderRoutine();
  }
 }
-if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){$('updateStatus').textContent=String(msg.status||'Update check complete.');$('checkUpdate').disabled=false;}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){applySuggestionResult(msg)}else if(msg.type==='foodScanCapability'||msg.type==='foodScanResult'||msg.type==='foodBarcodeResult'||msg.type==='foodMealEstimate'){applyFoodScan(msg)}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect once to read steps and all available body composition measurements.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
+if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){$('updateStatus').textContent=String(msg.status||'Update check complete.');$('checkUpdate').disabled=false;}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){applySuggestionResult(msg)}else if(msg.type==='foodScanCapability'||msg.type==='foodScanResult'||msg.type==='foodBarcodeResult'||msg.type==='foodMealEstimate'){applyFoodScan(msg)}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect to sync steps and body metrics.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
 $('healthConnect').onclick=()=>requestHealth('connect');$('healthRefresh').onclick=()=>requestHealth('refresh');
 setupComposition();setupMetricPanels();setupManualHealth();wireSectionToggle($('coachExpand'),$('coachDetails'));if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('foodScanCapability');requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
 
@@ -1965,7 +1965,7 @@ function mergeRecords(base,local,remote){
 }
 
  const pane=document.createElement('details');pane.innerHTML='<summary>Automatic test sync</summary><p class="muted">Enable once on the installation with your existing history. Other Fuel Forward installations on the same Android device or in the same browser can connect automatically. Keep your records separate from other people. Sync is encrypted and local backups are retained.</p><button type="button" id="vaultCreate" class="wide">Enable automatic test sync</button><button type="button" id="vaultOtherWeb" class="wide" hidden>Connect web on this device</button><details><summary>Connect a different device or browser</summary><p class="muted">Use your private connection link only on your own installations. Never share it with another person.</p><button type="button" id="vaultCopyLink" class="wide" hidden>Copy private connection link</button><label>Private connection link<input id="vaultPairCode" type="password" autocomplete="off" spellcheck="false" autocapitalize="none"></label><button type="button" id="vaultJoin" class="wide">Connect from link</button></details><button type="button" id="vaultSyncNow" class="wide">Sync now</button><button type="button" id="vaultStop" class="wide">Disconnect this installation</button><button type="button" id="vaultRecovery" class="wide" hidden>Download pre-sync recovery backup</button><p id="vaultStatus" class="muted" role="status"></p><button type="button" id="vaultConflictLocal" class="wide" hidden>Keep this installation’s conflicting fields</button><button type="button" id="vaultConflictRemote" class="wide" hidden>Keep shared conflicting fields</button>';
- const anchor=$('backup')?.closest('details');if(!anchor)return;anchor.before(pane);
+ const anchor=$('settingsBackupGroup');if(!anchor)return;anchor.before(pane);
  let config=read(configKey),busy=false,conflict=null,discovering=false;
  const initialKey=recoveryKey+'-initial';
  const status=s=>$('vaultStatus').textContent=s;

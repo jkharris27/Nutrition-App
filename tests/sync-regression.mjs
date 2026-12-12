@@ -188,3 +188,19 @@ for(const prefix of ['../','../web-test/']){
  assert.match(html,/<h3 id="nutritionTrackingTitle"[^>]*>How nutrition tracking works<\/h3>/);
 }
 console.log('PASS: concise nutrition guidance always visible immediately below Check for updates.');
+
+for(const prefix of ['../','../web-test/']){
+ const html=readFileSync(new URL(prefix+'index.html',import.meta.url),'utf8');
+ const css=readFileSync(new URL(prefix+'styles.css',import.meta.url),'utf8');
+ const section=html.slice(html.indexOf('<dialog id="settings"'),html.indexOf('</dialog>',html.indexOf('<dialog id="settings"')));
+ assert.match(section,/class="row settings-header"/);
+ assert.match(section,/<summary>Daily goals<\/summary>/);
+ assert.match(section,/class="settings-goal"><label>Daily steps<input[^>]*id="stepGoal"[^>]*><\/label><button id="stepGoalSave"/);
+ assert.match(section,/class="settings-goal"><label>Daily water \(oz\)<input[^>]*id="waterGoal"[^>]*><\/label><button id="waterGoalSave"/);
+ assert.match(section,/<summary>Advanced health settings<\/summary>/);
+ assert.ok(!section.includes('Adapted from the supplied Step It Up'));
+ assert.ok(!section.includes('Height syncs when available;'));
+ assert.ok(css.includes('#settings details>summary::after'));
+ for(const id of ['profileSex','profileYear','profileMonth','profileDay','profileFeet','profileInches','compositionHeightSave','healthConnect','healthRefresh','backup','restoreInput','settingsBackupGroup','renphoSettings','manualHealth','referenceSave','scaleImport','settingsVersion'])assert.equal((section.match(new RegExp('id="'+id+'"','g'))||[]).length,1);
+}
+console.log('PASS: compact settings, preserved controls and separated daily and advanced options.');

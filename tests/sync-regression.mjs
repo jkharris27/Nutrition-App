@@ -64,25 +64,25 @@ for(const relative of ['../app.js','../web-test/app.js']){
  const days={'2030-01-05':{weight:185,fuel:[{type:'fuel'}],snacks:[{quantity:2,grams:12}],water:[{oz:32}],steps:4000,stepSource:'Health Connect'},'2030-01-06':{weight:186}};
  const get=(date,d)=>Number.isFinite(d.weight)?{value:d.weight}:null;
  const c=coach('2030-01-06',days,{}, {water:64,steps:8000},get);
- assert.match(c.short,/up 1.0 lb/);assert.match(c.detail,/Recent logs:/);assert.match(c.detail,/Today: keep extras within your plan, meet your water goal/);assert.ok(!/may have contributed|possible|plausible/i.test(c.detail));assert.match(c.detail,/24 g extra carbs/);assert.match(c.detail,/32 oz below logged water goal/);assert.ok(!c.detail.includes('2030-01-05:'));assert.ok(c.detail.length<650);
+ assert.match(c.short,/up 1.0 lb/);assert.match(c.detail,/glycogen/);assert.match(c.detail,/Today: return to regular planned meals, meet your water goal/);assert.ok(!/may have contributed|possible|plausible/i.test(c.detail));assert.match(c.detail,/24 g of recorded carbs/);assert.match(c.detail,/32 oz below logged water goal/);assert.ok(!c.detail.includes('2030-01-05:'));assert.ok(c.detail.length<650);
  assert.match(coach('2030-01-07',days,{}, {},get).short,/awaiting/);
  const down=coach('2030-01-06',{...days,'2030-01-06':{weight:184}}, {},{},get);assert.match(down.short,/down 1.0 lb/);
 }
-console.log('PASS: weight-change coaching reports observations without causal speculation.');
+console.log('PASS: weight-change coaching connects recorded behavior to established physiology without diagnosing the cause.');
 
 const nativeA=clone(fresh),nativeB=clone(fresh),da=nativeA.routine.days['2030-01-06'],db=nativeB.routine.days['2030-01-06'];Object.assign(da,{weightLb:160,weightTime:20,weightSource:'Health Connect',bodyFatPct:20,bodyFatTime:20,bodyFatSource:'Health Connect'});Object.assign(db,{weightLb:161,weightTime:10,weightSource:'Health Connect',bodyFatPct:21,bodyFatTime:10,bodyFatSource:'Health Connect'});da.composition.boneLb={value:7,time:20,source:'Health Connect'};db.composition.waterLb={value:90,time:10,source:'Health Connect'};const combined=reconcile(nativeA,nativeB,undefined);assert.deepEqual(combined.conflicts,[]);assert.equal(combined.value.routine.days['2030-01-06'].weightLb,160);assert.equal(combined.value.routine.days['2030-01-06'].bodyFatPct,20);assert.equal(combined.value.routine.days['2030-01-06'].composition.boneLb.value,7);assert.equal(combined.value.routine.days['2030-01-06'].composition.waterLb.value,90);
 console.log('PASS: native measurement reconciliation and sharing of additional composition records.');
 
 for(const relative of ['../app.js','../web-test/app.js']){
  const js=readFileSync(new URL(relative,import.meta.url),'utf8');const a=js.indexOf('function coachingNutrition('),b=js.indexOf('function weightCoaching(',a);const h=new Function(js.slice(a,b)+';return {coachingNutrition,metabolicCoaching,coachingExercise}')();
- const d={fuel:Array.from({length:5},()=>({type:'fuel'})).concat({type:'lean'}),snacks:[{grams:20,calories:200,protein:5,quantity:2}]};const n=h.coachingNutrition(d);assert.equal(n.sum.grams,40);assert.equal(n.extra.calories,400);assert.equal(n.unknown.grams,6);assert.match(h.metabolicCoaching(d,[]).detail,/40 g total carbs/);assert.match(h.metabolicCoaching({fuel:[{type:'fuel',name:'unknown'}]},[]).detail,/Log total carbs/i);assert.match(h.coachingExercise({checks:[true,true,true,true,true],checks2:[true,true,true,true,true]},[60,20,10,10,30],8000,8000,64,64).details,/Both workout sessions completed/);assert.ok(!h.metabolicCoaching({fuel:[{type:'fuel',grams:15,estimated:true}]},[]).detail.includes('15 g'));
+ const d={fuel:Array.from({length:5},()=>({type:'fuel'})).concat({type:'lean'}),snacks:[{grams:20,calories:200,protein:5,quantity:2}]};const n=h.coachingNutrition(d);assert.equal(n.sum.grams,40);assert.equal(n.extra.calories,400);assert.equal(n.unknown.grams,6);assert.match(h.metabolicCoaching(d,[]).detail,/40 g total carbs/);assert.match(h.metabolicCoaching({fuel:[{type:'fuel',name:'unknown'}]},[]).detail,/Record nutrition values/i);assert.match(h.coachingExercise({checks:[true,true,true,true,true],checks2:[true,true,true,true,true]},[60,20,10,10,30],8000,8000,64,64).details,/Recent double sessions increase training load/);assert.ok(!h.metabolicCoaching({fuel:[{type:'fuel',grams:15,estimated:true}]},[]).detail.includes('15 g'));
 }
 console.log('PASS: portion-weighted recorded nutrition, missing data, and completed exercise.');
 
 for(const relative of ['../app.js','../web-test/app.js']){
- const js=readFileSync(new URL(relative,import.meta.url),'utf8');const a=js.indexOf('function coachingNutrition('),b=js.indexOf('function weightCoaching(',a);const metabolic=new Function(js.slice(a,b)+';return metabolicCoaching')();const prior={fuel:Array.from({length:5},()=>({type:'fuel'})).concat({type:'lean'}),snacks:[{grams:40,quantity:1}]};const current={fuel:[{type:'fuel'}]};const c=metabolic(current,[prior]);assert.ok(!/ketosis|uncertain|possible/i.test(c.detail));assert.ok(!/recent carb excess|yesterday|weight gain|weight loss/i.test(c.detail));assert.ok(!c.detail.includes('40 g'));assert.ok(!js.includes("metabolic.detail+' '+(advice.meal"));
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');const a=js.indexOf('function coachingNutrition('),b=js.indexOf('function weightCoaching(',a);const metabolic=new Function(js.slice(a,b)+';return metabolicCoaching')();const prior={fuel:Array.from({length:5},()=>({type:'fuel'})).concat({type:'lean'}),snacks:[{grams:40,quantity:1}]};const current={fuel:[{type:'fuel'}]};const c=metabolic(current,[prior]);assert.match(c.detail,/40 g of carbs/);assert.match(c.detail,/suppresses ketone production/);assert.match(c.detail,/do not skip meals/);assert.ok(!/you are in ketosis|you are out of ketosis/i.test(c.detail));assert.ok(!js.includes("metabolic.detail+' '+(advice.meal"));
 }
-console.log('PASS: fueling advice is limited to current intake and metabolic outlook.');
+console.log('PASS: metabolic coaching uses prior-day nutrition history without reporting unmeasured ketosis.');
 
 for(const relative of ['../app.js','../web-test/app.js']){
  const js=readFileSync(new URL(relative,import.meta.url),'utf8');const a=js.indexOf('function renderDashboardCoaching('),z=js.indexOf('function renderNutritionMeter(',a),s=js.slice(a,z);assert.ok(s.includes("setCoachingDetail('coachMetabolicDetail',metabolic.detail"));assert.ok(!s.includes("setCoachingDetail('coachFuelDetail',metabolic"));assert.ok(s.includes("coachingLine('coachFuel',compactFuelAdvice"));
@@ -101,3 +101,13 @@ for(const prefix of ['../','../web-test/']){
  assert.ok(js.includes("workoutDetail.textContent+' '+info.details"));
 }
 console.log('PASS: compact and expanded coaching are separate; detailed guidance without repetitive disclaimers.');
+
+for(const relative of ['../app.js','../web-test/app.js']){
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');const a=js.indexOf('function coachingNutrition('),b=js.indexOf('function renderWeightCoaching()',a);const h=new Function(js.slice(a,b)+';return {weightCoaching,metabolicCoaching,coachingExercise}')();
+ const days={};for(let i=1;i<=14;i++){days['2030-01-'+String(i).padStart(2,'0')]={weight:i<=7?185:183,composition:{bodyFatPct:{value:i<=7?30:29},fatFreeLb:{value:i<=7?130:128}}};}
+ const result=h.weightCoaching('2030-01-14',days,{}, {water:64,steps:8000},(date,d)=>({value:d.weight}),(date,d)=>d.composition);
+ assert.match(result.detail,/7-day average is down 2.0 lb/);assert.match(result.detail,/fat-free weight is also down/);
+ const day={fuel:Array.from({length:5},()=>({type:'fuel'})).concat({type:'lean'})};assert.match(h.metabolicCoaching({},[day,day]).detail,/2 recent 5 & 1 days/);
+ const double={checks:[true,true,true,true,true],checks2:[true,true,true,true,true]};assert.match(h.coachingExercise({},[],null,8000,0,64,[double]).details,/Prioritize recovery/);
+}
+console.log('PASS: coaching uses weekly trends, prior fueling patterns, and recent recovery needs.');

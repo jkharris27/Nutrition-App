@@ -1,4 +1,4 @@
-name: Fuel Forward Android APKs
+name: Fuel Forward production APK
 on:
   workflow_dispatch:
   push:
@@ -14,7 +14,7 @@ on:
       - 'share-qr.svg'
       - 'sw.js'
       - 'install.html'
-      - 'test-install.html'
+      - 'tests/**'
       - '.github/workflows/android-build.yml'
 permissions:
   contents: write
@@ -27,6 +27,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
+      - name: Verify sync and interface regression tests
+        run: node tests/sync-regression.mjs
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -66,7 +68,7 @@ jobs:
               raise SystemExit("Android version fields not found uniquely")
           gradle.write_text(src)
           PY
-      - run: gradle -p android :app:assembleDebug :app:assembleRelease --no-daemon
+      - run: gradle -p android :app:assembleRelease --no-daemon
       - name: Sign with permanent Fuel Forward key
         shell: bash
         env:
@@ -89,7 +91,7 @@ jobs:
           (folder / "key-password").write_text(bundle["password"] + "\n")
           PY
           SIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          for APK in android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/release/app-release-unsigned.apk; do
+          for APK in android/app/build/outputs/apk/release/app-release-unsigned.apk; do
             "$SIGNER" sign --ks "$KEY_DIR/signing.p12" --ks-key-alias fuel-forward \
               --ks-pass "file:$KEY_DIR/password" --key-pass "file:$KEY_DIR/key-password" \
               --out "$KEY_DIR/signed.apk" "$APK"
@@ -97,17 +99,10 @@ jobs:
             mv "$KEY_DIR/signed.apk" "$APK"
           done
           VERSION=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' android/app/build.gradle.kts)
-          cp android/app/build/outputs/apk/debug/app-debug.apk "android/app/build/outputs/apk/debug/Fuel-Forward-TEST-$VERSION.apk"
           cp android/app/build/outputs/apk/release/app-release-unsigned.apk android/app/build/outputs/apk/release/Fuel-Forward.apk
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           "$AAPT" dump badging android/app/build/outputs/apk/release/Fuel-Forward.apk | grep "^package: name='com.thrivestride.app' "
-          "$AAPT" dump badging android/app/build/outputs/apk/debug/app-debug.apk | grep "^package: name='com.thrivestride.app.test' "
-      - uses: actions/upload-artifact@v6
-        with:
-          name: Fuel-Forward-Android-TEST
-          path: android/app/build/outputs/apk/debug/Fuel-Forward-TEST-*.apk
-          if-no-files-found: error
-      - name: Publish both signed Android APKs to GitHub Releases
+      - name: Publish signed production Android APK to GitHub Releases
         if: github.ref == 'refs/heads/main'
         shell: bash
         env:
@@ -122,11 +117,9 @@ jobs:
           TAG="v$VERSION"
           cp android/app/build/outputs/apk/release/Fuel-Forward.apk Fuel-Forward.apk
           cp Fuel-Forward.apk "Fuel-Forward-$VERSION.apk"
-          cp "android/app/build/outputs/apk/debug/Fuel-Forward-TEST-$VERSION.apk" Fuel-Forward-TEST.apk
-          cp Fuel-Forward-TEST.apk "Fuel-Forward-TEST-$VERSION.apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Fuel-Forward.apk "Fuel-Forward-$VERSION.apk" Fuel-Forward-TEST.apk "Fuel-Forward-TEST-$VERSION.apk" --clobber
+            gh release upload "$TAG" Fuel-Forward.apk "Fuel-Forward-$VERSION.apk" --clobber
             gh release edit "$TAG" --latest
           else
-            gh release create "$TAG" Fuel-Forward.apk "Fuel-Forward-$VERSION.apk" Fuel-Forward-TEST.apk "Fuel-Forward-TEST-$VERSION.apk" --target "$GITHUB_SHA" --title "Fuel Forward $VERSION" --notes "Signed production and TEST Android installers. Separate package IDs. Optional encrypted shared-records beta; local records preserved." --latest
+            gh release create "$TAG" Fuel-Forward.apk "Fuel-Forward-$VERSION.apk" --target "$GITHUB_SHA" --title "Fuel Forward $VERSION" --notes "Signed production Android installer. Existing local records preserved. Legacy TEST installers remain available in historical releases." --latest
           fi

@@ -1,24 +1,4 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#10191c"><title>Install Fuel Forward Test</title><link rel="icon" href="icon-192.png"><style>
 *{box-sizing:border-box}body{background:#10191c;color:#f1f6f4;font:16px system-ui,sans-serif;margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px}main{max-width:420px;text-align:center}img{width:72px;border-radius:16px}h1{font-size:30px}strong{color:#ffcf70}p,li{line-height:1.5}a.download{display:block;padding:15px;background:#ffcf70;color:#302000;font-weight:700;text-decoration:none;border-radius:12px}a{color:#ffcf70}small{color:#b3c1c3}details{text-align:left;border:1px solid #35464a;padding:12px;border-radius:12px;margin-top:18px}
-</style></head><body><main><img src="icon-192.png" alt=""><h1>Fuel Forward <strong>TEST</strong></h1><p>Experimental Android build. Not the regular production app.</p><a class="download" id="download" href="https://github.com/jkharris27/Nutrition-App/actions/runs/48932330259">Download Android test build</a><p id="buildStatus" role="status"><small>Open the successful build and download its APK artifact.</small></p><details><summary>Installation instructions</summary><ol><li>Sign into GitHub if prompted and download the Android test artifact.</li><li>Extract the ZIP and open the APK.</li><li>Back up existing Fuel Forward records before installing. Test and production use separate package IDs. Install over your existing TEST app. Do not uninstall either app.</li><li>Follow Android's installation prompts. Keep Play Protect enabled.</li></ol></details><p><small>Android TEST APK. For iPhone or Android web testing, open <a href="web-test/">WEB TEST</a>. Sharing this page does not share personal records.</small></p><p><a href="install.html">Regular Fuel Forward installation</a></p></main><script>
-(async function(){
- const base='https://api.github.com/repos/jkharris27/Nutrition-App/actions';
- const button=document.getElementById('download'),status=document.getElementById('buildStatus');
- try{
-  const r=await fetch(base+'/workflows/445121359/runs?status=success&branch=main&per_page=10',{cache:'no-store'});
-  if(!r.ok)throw Error('Build lookup unavailable');
-  const data=await r.json();
-  for(const run of data.workflow_runs||[]){
-   const a=await fetch(base+'/runs/'+run.id+'/artifacts?per_page=30',{cache:'no-store'});
-   if(!a.ok)continue;
-   const items=await a.json();
-   const apk=(items.artifacts||[]).find(x=>!x.expired&&/android.*test|test.*android/i.test(x.name));
-   if(!apk)continue;
-   button.href='https://github.com/jkharris27/Nutrition-App/actions/runs/'+run.id+'/artifacts/'+apk.id;
-   status.textContent='Latest available successful test build #'+run.run_number+'. GitHub sign-in may be required.';
-   return;
-  }
- }catch(e){}
-})();
-</script></body></html>
+</style></head><body><main><img src="icon-192.png" alt=""><h1>Fuel Forward <strong>TEST</strong></h1><p>Experimental Android build. Separate from your regular production app.</p><a class="download" href="https://github.com/jkharris27/Nutrition-App/releases/latest/download/Fuel-Forward-TEST.apk">Install native TEST app</a><p><small>Direct signed APK download. No GitHub sign-in or ZIP extraction.</small></p><details><summary>Installation instructions</summary><ol><li>Tap Install native TEST app.</li><li>Open the downloaded APK.</li><li>Install over your existing TEST app. Do not uninstall either app; production and TEST have separate package IDs.</li><li>Follow Android's installation prompts. If needed, allow installation from your browser or file manager only, then revoke that temporary permission. Keep Play Protect enabled.</li></ol></details><p><a href="web-test/">Open WEB TEST</a></p><p><small>For iPhone, use WEB TEST. Sharing this page does not share personal records.</small></p><p><a href="install.html">Regular Fuel Forward installation</a></p></main></body></html>

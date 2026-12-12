@@ -42,7 +42,22 @@ $('disconnect').onclick=async()=>{
 $('refresh').onclick=refresh
 if(location.hash){
  connected(false)
- status(location.hash==='#identity'?'Could not confirm your Google Health profile.':'Sign-in did not finish. Try again.')
+ const messages=new Map(Object.entries({
+  invalid_client:'Google rejected the client credentials. Check the secret for this web client in Cloudflare.',
+  unauthorized_client:'Google has not authorized this client for web sign-in.',
+  redirect_uri_mismatch:'The callback address does not match the Google web client.',
+  invalid_request:'Google rejected the sign-in request format.',
+  invalid_scope:'Google rejected a requested permission.',
+  expired:'The sign-in code expired or was already used. Start again.',
+  token:'Google did not issue an access token.',
+  denied:'Google did not grant access. Check the test account and permissions.',
+  cancelled:'Google returned without a sign-in code.',
+  offline:'Google did not grant access for automatic renewal.',
+  exchange:'The test server could not complete the Google token request.',
+  identity:'Could not verify your Google Health profile. Check that the same account is linked in Google Health.',
+  session:'The server could not save the encrypted sign-in session.'
+ }))
+ status(messages.get(location.hash.slice(1))||'Please start a new connection.')
  history.replaceState(null,'','/')
 }else refresh()
 function auto(){if($('connect').hidden)refresh()}

@@ -21,7 +21,8 @@ export default {async fetch(req,env){
  }
  if(!env.CLIENT_ID||!env.CLIENT_SECRET||!env.SESSION_KEY||env.SESSION_KEY.length<32)return reply({},503)
  if(pathname!=='/callback'&&(req.method!=='POST'||req.headers.get('Origin')!==origin))return reply({error:'Sign-in request rejected. Reopen the test page and retry in the same browser.'},403)
- const client_id=env.CLIENT_ID,redirect_uri=origin+'/callback'
+ const clean=value=>value.trim().replace(/,$/,'').trim().replace(/^"([^"]+)"$/,'$1').trim()
+ const client_id=clean(env.CLIENT_ID),redirect_uri=origin+'/callback'
  const set=(...args)=>headers.append('Set-Cookie',cookie(...args))
  const key=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',utf(env.SESSION_KEY)),'AES-GCM',false,['encrypt','decrypt'])
  const algo=(iv,name)=>({name:'AES-GCM',iv,additionalData:utf(origin+name)})
@@ -39,11 +40,15 @@ export default {async fetch(req,env){
    }catch{}
  }
  async function exchange(params){
-   const res=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({client_id,client_secret:env.CLIENT_SECRET,...params}),redirect:'error'})
+   const res=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id,client_secret:clean(env.CLIENT_SECRET),...params}).toString(),redirect:'error'})
    const data=await res.json()
-   if(!res.ok||!data.access_token)throw Error(data.error==='invalid_grant'?'expired':'token')
+   if(!res.ok||!data.access_token){
+     if(data.error==='invalid_grant')throw Error('expired')
+     throw Error(['invalid_client','unauthorized_client','redirect_uri_mismatch','invalid_request','invalid_scope'].includes(data.error)?data.error:'token')
+   }
    return {access:data.access_token,refresh:data.refresh_token,expires:Date.now()+Number(data.expires_in)*1000}
  }
+ let stage='callback'
  try{
    if(pathname==='/connect'){
      const state=encode(random(24)),verifier=encode(random(48))
@@ -56,11 +61,14 @@ export default {async fetch(req,env){
      const flow=await read('flow')
      if(!flow||flow.state!==q.get('state')||req.method!=='GET')return reply({error:'Sign-in request rejected. Reopen the test page and retry in the same browser.'},403)
      set('flow','',0)
-     if(!q.get('code'))return redirect('/#cancelled')
+     if(!q.get('code'))return redirect(q.get('error')==='access_denied'?'/#denied':'/#cancelled')
+     stage='exchange'
      const auth=await exchange({grant_type:'authorization_code',code:q.get('code'),code_verifier:flow.verifier,redirect_uri})
-     if(!auth.refresh)return redirect('/#failed')
+     if(!auth.refresh)return redirect('/#offline')
+     stage='identity'
      const check=await fetch(google+'identity',{headers:{Authorization:'Bearer '+auth.access},redirect:'error'})
      if(!check.ok)return redirect('/#identity')
+     stage='session'
      await save('session',auth,604800)
      return redirect('/')
    }
@@ -81,8 +89,12 @@ export default {async fetch(req,env){
    }
    return reply(await measurements(session.access,start,end))
  }catch(e){
+   if(pathname==='/callback'){
+     const safe=['invalid_client','unauthorized_client','redirect_uri_mismatch','invalid_request','invalid_scope','expired','token']
+     return redirect('/#'+(safe.includes(e.message)?e.message:stage))
+   }
    if(e.message==='expired'){set('session','',0);return reply({},401)}
-   return pathname==='/callback'?redirect('/#failed'):reply({},502)
+   return reply({},502)
  }
 }}
 

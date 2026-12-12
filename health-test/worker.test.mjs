@@ -14,7 +14,7 @@ test('Isolated OAuth, automatic renewal, partial results and revocation',async t
  const [year,month,d]=iso(0).split('-').map(Number),date={year,month,day:d}
  t.mock.method(globalThis,'fetch',async(url,opts)=>{
   if(url.endsWith('/token')){
-   renewed=opts.body.get('grant_type')==='refresh_token'
+   renewed=new URLSearchParams(opts.body).get('grant_type')==='refresh_token'
    return Response.json({access_token:'access-test',expires_in:renewed?3600:1,...(!renewed?{refresh_token:'refresh-test'}:{})})
   }
   if(url.endsWith('/identity'))return Response.json({name:'users/123/identity'})
@@ -46,4 +46,17 @@ test('Form sends same-origin metadata while OAuth redirects remain private',asyn
 test('Preview HTML does not override Worker referrer policy',async()=>{
  const {readFile}=await import('node:fs/promises')
  assert.doesNotMatch(await readFile(new URL('public/index.html',import.meta.url),'utf8'),/<meta[^>]+referrer/i)
+})
+test('Google credential errors are specific and private',async t=>{
+ const auth=await call('/connect'),flow=cookie(auth,'flow')
+ const state=new URL(auth.headers.get('location')).searchParams.get('state')
+ let sent
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{
+   sent=new URLSearchParams(opts.body).get('client_secret')
+   return Response.json({error:'invalid_client',error_description:'private details'},{status:401})
+ })
+ const res=await worker.fetch(new Request(origin+'/callback?code=test&state='+state,{headers:{cookie:flow}}),{...env,CLIENT_SECRET:' "example", '})
+ assert.equal(sent,'example')
+ assert.equal(res.headers.get('location'),'/#invalid_client')
+ assert.doesNotMatch(res.headers.get('location'),/private/)
 })

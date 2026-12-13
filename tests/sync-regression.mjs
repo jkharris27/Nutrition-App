@@ -339,3 +339,18 @@ for(const relative of ['../app.js','../web-test/app.js']){
  assert.equal(adaptiveExpected(days,day,'water',1020,schedule,64),adaptivePosition(schedule,1020));
 }
 console.log('PASS: adaptive pacing learns successful timing, preserves goals, and falls back with insufficient data.');
+
+// Label scanner OCR layouts: split units, percentages without spaces, duplicated lines, ambiguous columns.
+{
+  const scannerSrc = (await import("node:fs")).readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  const start = scannerSrc.indexOf("function normalizeNutritionRows(");
+  const end = scannerSrc.indexOf("function productNameCandidates(", start);
+  const parse = new Function(scannerSrc.slice(start, end) + "\nreturn parseNutritionLabel;")();
+  const input = "Serving size 1 bar (40g)\nCalories\n150\nTotal Fat 5g15%\nTotal Carbs 13g5%\nDietary Fiber 3 g (11%)\nTotal Sugars <1g\nProtein 10\ng";
+  const result = parse(input);
+  const expected = {"calories":150,"fat":5,"grams":13,"fiber":3,"sugar":"<1","protein":10};
+  for(const [key,value] of Object.entries(expected)) if(result[key]!==value) throw new Error("Label OCR regression: "+key);
+  if(!parse("Per serving\nPer container\nTotal Fat 5g 10g").ambiguous) throw new Error("Ambiguous label accepted");
+  if(parse("Total Carbohydrate 5g 15g\nAdded Sugars 1g").grams!==undefined) throw new Error("Conflicting carbohydrate amounts accepted");
+  console.log("PASS: nutrition label OCR layouts");
+}

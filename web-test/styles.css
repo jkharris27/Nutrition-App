@@ -306,3 +306,21 @@ main:has(#metricTrendPanel) #compositionExtra .compositionMetric{min-height:50px
 #fueling #foodHistoryDetails{margin:0}
 #fueling #nutritionBreakdown{margin-top:12px}
 @media(max-width:350px){#fueling .history-controls{gap:5px}#fueling .history-controls button{padding:5px 5px;font-size:12px}#fueling .history-controls input[type=date]{font-size:12px;padding:5px 3px}}
+
+/* Compact food scanner; retain native and web control IDs. */
+#scanFoodDialog{padding:14px}
+#scanFoodDialog h3,#scanFoodDialog h4{font-size:15px;margin:0 0 8px}
+#scanFoodDialog h4{margin-top:10px}
+#scanFoodDialog .scan-section{border:1px solid var(--line);border-radius:12px;padding:11px;margin:8px 0}
+#scanFoodDialog .scan-help{font-size:12px;line-height:1.35;margin:4px 0 8px}
+#scanFoodDialog .scan-section .row.wrap{gap:6px}
+#scanFoodDialog .scan-section .row.wrap button{flex:1;min-height:40px;font-size:13px}
+#scanFoodDialog #scanFallback{margin-top:8px}
+#scanFoodDialog .scan-nutrients{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+#scanFoodDialog .scan-nutrients label{min-width:0;font-size:13px}
+#scanFoodDialog .scan-nutrients input:placeholder-shown{border-color:#a58b57}
+#scanFoodDialog .scan-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+#scanFoodDialog #scanLog{grid-column:1/-1}
+#scanFoodDialog .scan-catalog{margin:6px 0}
+#scanFoodDialog .scan-catalog .snackOptions:empty{display:none}
+#scanFoodDialog #scanStatus{font-size:13px;line-height:1.35;margin:8px 0}

@@ -1521,7 +1521,7 @@ function parseNutritionLabel(raw){
  const lines=String(raw||'').split(/\r?\n/).map(x=>x.trim().replace(/\u00a0/g,' ')).filter(Boolean);
  const stop=lines.findIndex(x=>/^ingredients?\b/i.test(x));
  const {normalized:panel,repaired}=normalizeNutritionRows(stop<0?lines:lines.slice(0,stop)),result={states:{}};if(repaired)result.repaired=true;
- const headers=panel.filter((x,i)=>!/servings?\s+per\s+(?:container|package|bottle)/i.test(x)&&!(/^per\s+(?:container|package|bottle)$/i.test(x)&&/\bservings?\s*$/i.test(panel[i-1]||'')));
+ const headers=panel.filter((x,i)=>!/servings?\s+per\s+(?:container|package|bottle)/i.test(x)&&!(/^per\s+(?:container|package|bottle)$/i.test(x)&&/\b\d+(?:\.\d+)?\s+servings?\s*$/i.test(panel[i-1]||'')));
  if(headers.some(x=>/\bper (?:container|package|bottle|100\s*g|100\s*ml)\b/i.test(x))&&headers.some(x=>/\bper serving\b/i.test(x)))return {ambiguous:true,states:{}};
  const unique=a=>[...new Set(a)];
  const portion=/^(?:\d+(?:[ .\/]\d+)*|[½¼¾⅓⅔])\s*(?:bags?|packets?|packages?|pieces?|sticks?|cups?|tablespoons?|teaspoons?|tbsp|tsp|scoops?|bars?|cookies?|crackers?|slices?|containers?|bottles?|pouches?|oz|fl\s*oz|g|grams?|ml)\b/i;
@@ -1653,8 +1653,6 @@ function offProduct(p,code){
 function sameServing(a,b){const norm=s=>String(s||'').toLowerCase().replace(/[\s.,()]/g,'');return !!norm(a)&&norm(a)===norm(b)}
 function applyLabelValues(parsed){
  if(!parsed||!parsed.states)return;
- const relevant=parsed.serving||Object.values(parsed.states).some(x=>x!=='unknown');
- if(!relevant&&!parsed.ambiguous)return;
  // Never silently retain database numbers after a photographed nutrition panel.
  for(const k of scanFields)setScanField(k,parsed.ambiguous?'':parsed[k],parsed.ambiguous?'unreadable':parsed.states[k]||'unknown');
  $('scanServing').value=parsed.ambiguous?'':parsed.serving||'';
@@ -1662,17 +1660,24 @@ function applyLabelValues(parsed){
 }
 function missingScan(){return !$('scanName').value.trim()||!$('scanServing').value.trim()||scanFields.some(k=>k!=='sugarAlcohol'&&scanNeedsReview(k))}
 function lookupResult(food,code,kind){
+ const same=barcodeIdentity(scanMeta.barcode)===barcodeIdentity(code);
+ const prior=same&&scanMeta.source==='photographed nutrition label'?{serving:$('scanServing').value,fields:Object.fromEntries(scanFields.map(k=>[k,[$('scan_'+k).value,$('scan_'+k).dataset.nutrientStatus]]))}:null;
+ const manual=same?Object.fromEntries(scanFields.filter(k=>$('scan_'+k).dataset.nutrientStatus==='manual').map(k=>[k,$('scan_'+k).value])):{};
+ const priorName=same?$('scanName').value:'';
  if(food){fillScanFood({...food,barcode:code});if(kind){$('scanKind').value=kind;renderScanCatalog()}}
  else{scanMeta.barcode=code;$('scanBarcode').value=code}
- if(scanLabel.states)applyLabelValues(scanLabel);
+ if(prior){$('scanServing').value=prior.serving;for(const k of scanFields)setScanField(k,...prior.fields[k]);scanMeta.source='photographed nutrition label';scanMeta.estimated=false;}else if(scanLabel.states)applyLabelValues(scanLabel);
+ for(const [k,v] of Object.entries(manual))setScanField(k,v,'manual');
+ if(priorName)$('scanName').value=priorName;
  const incomplete=missingScan();$('scanFallback').open=true;
  $('scanBarcodeState').textContent=food?(kind?'Found in your catalog.':'Found in Open Food Facts.'): 'Product not found or lookup unavailable.';
- $('scanStatus').textContent=(food?'Review the product and per-serving amounts. ':'')+(incomplete?'Some details are missing. Use a label or front photo, or enter them manually.':'Confirm the category and log or save.');
+ $('scanStatus').textContent=(scanMeta.source==='photographed nutrition label'?'Photographed label takes priority. ':food?'Database or catalog values are preliminary until checked against the package. ':'')+(incomplete?'Some details are missing. Use a label or front photo, or enter them manually.':'Confirm the category and log or save.');
 }
 async function lookupFoodBarcode(raw,parsed={}){
  const code=normalizeBarcode(raw);if(!code){$('scanStatus').textContent='Enter a valid UPC or EAN including its check digit.';return}
  if(scanPending!==null)return;
- const existingId=barcodeIdentity(scanMeta.barcode);scanLabel=existingId&&existingId!==barcodeIdentity(code)?{}:parsed;
+ const existingId=barcodeIdentity(scanMeta.barcode);const changed=existingId&&existingId!==barcodeIdentity(code);
+ if(changed)scanLabel={};else if(!scanLabel.states&&parsed.states&&(parsed.serving||Object.values(parsed.states).some(x=>x==='reported')))scanLabel=parsed;
  if(existingId&&existingId!==barcodeIdentity(code)){fillScanFood({barcode:code});$('scanKind').value='';renderScanCatalog()}
  $('scanBarcode').value=code;scanMeta.barcode=code;
  const hit=catalogBarcode(code);if(hit){lookupResult(hit.food,code,hit.kind);return}
@@ -1815,7 +1820,7 @@ function applyFoodScan(msg){
  if(codes.length>1&&scanTarget==='barcode'){$('scanStatus').textContent='Multiple barcodes found. Enter the product’s UPC manually.';scanLabel=parsed;return}
  if(scanTarget==='barcode'){$('scanFallback').open=true;$('scanStatus').textContent='No single UPC recognized. Enter the printed digits or use a clear label photo.'}
  else $('scanStatus').textContent=parsed.ambiguous?'Multiple nutrition columns detected. Enter per-serving values manually.':raw.trim()?'Review extracted values and fill any gaps.':msg.status||'No label text found.';
- if(raw.trim()&&scanTarget==='nutrition'){scanLabel=parsed;applyLabelValues(parsed);const missing=scanFields.filter(k=>k!=='sugarAlcohol'&&scanNeedsReview(k)).map(k=>({grams:'total carbs',sugar:'total sugars',fat:'total fat'}[k]||k));$('scanLabelState').textContent=missing.length?'Review: '+missing.join(', '):'Label values read — verify';if(!parsed.ambiguous&&(missing.length||!parsed.serving))$('scanStatus').textContent='Review unreadable or undetected values and serving size.';}
+ if(scanTarget==='nutrition'&&!/cancel/i.test(msg.status||'')){scanLabel=parsed;applyLabelValues(parsed);const missing=scanFields.filter(k=>k!=='sugarAlcohol'&&scanNeedsReview(k)).map(k=>({grams:'total carbs',sugar:'total sugars',fat:'total fat'}[k]||k));$('scanLabelState').textContent=missing.length?'Review: '+missing.join(', '):'Label values read — verify';if(!parsed.ambiguous&&(missing.length||!parsed.serving))$('scanStatus').textContent='Review unreadable or undetected values and serving size.';}
 }
 async function readWebFoodPhoto(file,target){
  if(!file||scanPending!==null||!$('scanFoodDialog').open)return;

@@ -363,3 +363,19 @@ for(const relative of ['../app.js','../web-test/app.js']){
  assert.equal(parse('Protein ?g').states.protein,'unreadable');assert.equal(parse('Protein ?g').states.fiber,'unknown');assert.equal(parse('Nutrition Facts\nServing size 1 bar\nCalories 10\nTotal Carb. 3g\nProtein 0g\nTotal Fat 0g\nIngredients: water').states.fiber,'notListed');
 }
 console.log('PASS: syrup compact label, zero vs absent vs unreadable, and sugar alcohol');
+
+for(const relative of ['../app.js','../web-test/app.js']){
+ const src=readFileSync(new URL(relative,import.meta.url),'utf8');
+ const start=src.indexOf('function applyLabelValues('),end=src.indexOf('async function lookupFoodBarcode(',start);
+ const fields=['calories','grams','fiber','sugar','protein','fat','sugarAlcohol'];const els={};const $=id=>els[id]??=( {value:'',dataset:{},textContent:''} );
+ const meta={barcode:'074683005546',source:'Open Food Facts (review package)'};const set=(k,v,state)=>{const el=$('scan_'+k);el.value=v??'';el.dataset.nutrientStatus=state};
+ const fill=food=>{meta.source=food.source; $('scanServing').value=food.serving;for(const k of fields)set(k,food[k], 'database');};
+ const api=new Function('$','scanFields','setScanField','scanMeta','scanLabel','barcodeIdentity','fillScanFood','scanNeedsReview','renderScanCatalog',src.slice(start,end)+';return {applyLabelValues,lookupResult}')($,fields,set,meta,{},x=>x,fill,()=>false,()=>{});
+ $('scanServing').value='30 g';set('grams',1,'database');set('fiber',0,'database');
+ api.applyLabelValues({serving:'2 tbsp (30 mL)',grams:3,states:{grams:'reported',fiber:'notSignificant',protein:'unreadable'}});
+ assert.equal($('scan_grams').value,3);assert.equal($('scan_fiber').value,'');assert.equal($('scan_fiber').dataset.nutrientStatus,'notSignificant');assert.equal($('scan_protein').dataset.nutrientStatus,'unreadable');
+ set('grams',4,'manual');api.lookupResult({source:'Open Food Facts',serving:'30 g',grams:1,fiber:0},meta.barcode);
+ assert.equal($('scan_grams').value,4);assert.equal($('scan_grams').dataset.nutrientStatus,'manual');assert.equal($('scan_fiber').value,'');assert.equal($('scanServing').value,'2 tbsp (30 mL)');
+ api.applyLabelValues({states:{}});assert.equal($('scan_grams').value,'');assert.equal($('scan_grams').dataset.nutrientStatus,'unknown');
+}
+console.log('PASS: label and manual values survive barcode lookup; failed label does not retain database nutrients');

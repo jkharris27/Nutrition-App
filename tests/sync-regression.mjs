@@ -320,3 +320,22 @@ for(const relative of ['../app.js','../web-test/app.js']){
  assert.ok(s(.3,0,0,0,100).severity>s(.2,0,0,0,100).severity);
 }
 console.log('PASS: proportional daily coaching, screenshot scenario, late recovery, and minimal workout weighting.');
+
+for(const relative of ['../app.js','../web-test/app.js']){
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');
+ const a=js.indexOf('function adaptiveMedian('),b=js.indexOf('function dailySchedule(',a);
+ const iso=d=>d.toISOString().slice(0,10),parse=d=>new Date(d+'T00:00:00Z'),add=(d,n)=>new Date(d.getTime()+n*86400000);
+ const {adaptiveSchedule,adaptivePosition,adaptiveExpected}=new Function('iso','parse','add','zoneParts','phoneZone',js.slice(a,b)+';return {adaptiveSchedule,adaptivePosition,adaptiveExpected}')(iso,parse,add,t=>{const d=new Date(t);return {h:d.getUTCHours(),m:d.getUTCMinutes()}},()=> 'UTC');
+ const days={},samples={},day='2030-01-20',schedule={wake:300,bed:1320};
+ for(let i=1;i<=7;i++){const date=iso(add(parse(day),-i)),time=m=>parse(date).getTime()+m*60000;days[date]={water:[{time:time(540),oz:16},{time:time(900),oz:16},{time:time(1260),oz:32}],fuel:[],steps:8000};samples[date]={360:0,600:1000,900:2000,1260:8000}}
+ assert.equal(adaptivePosition(schedule,300),0);
+ assert.equal(adaptivePosition(schedule,1320),100);
+ assert.equal(adaptiveSchedule(days,day,schedule).wake,300);
+ assert.ok(adaptiveExpected(days,day,'water',1020,schedule,64)<adaptivePosition(schedule,1020));
+ assert.ok(adaptiveExpected(days,day,'steps',900,schedule,8000,samples)<adaptivePosition(schedule,900));
+ assert.equal(adaptiveExpected(days,day,'water',1320,schedule,64),100);
+ assert.equal(adaptiveExpected({},day,'water',1020,schedule,64),adaptivePosition(schedule,1020));
+ for(const d of Object.values(days))d.water[2].oz=1;
+ assert.equal(adaptiveExpected(days,day,'water',1020,schedule,64),adaptivePosition(schedule,1020));
+}
+console.log('PASS: adaptive pacing learns successful timing, preserves goals, and falls back with insufficient data.');

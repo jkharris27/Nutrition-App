@@ -102,6 +102,68 @@ else if(routine.extraFoods.snack[gumIndex].grams==null&&!routine.extraFoods.snac
 function routineSave(){try{localStorage.setItem(routineKey,JSON.stringify(routine))}catch(e){$('storageWarning').hidden=false}}
 const meals=[{name:'Meal 1',lo:360,hi:390},{name:'Meal 2',lo:540,hi:600},{name:'Meal 3',lo:720,hi:750},{name:'Meal 4',lo:870,hi:900},{name:'Meal 5',lo:1050,hi:1080},{name:'Meal 6',lo:1230,hi:1230}];
 const preferred=[390,540,720,870,1050,1230];
+// Adaptive pacing learns timing, never lowers targets or carries yesterday's penalty.
+function adaptiveMedian(values){const a=values.filter(Number.isFinite).sort((x,y)=>x-y);return a.length?(a[(a.length-1)>>1]+a[a.length>>1])/2:null}
+function adaptiveRecentDays(days,day){return Object.keys(days).filter(d=>d<day&&d>=iso(add(parse(day),-30))).sort().slice(-30)}
+function adaptiveMinute(item){if(!Number.isFinite(item?.time))return null;try{const p=zoneParts(item.time,item.zone||phoneZone());return p.h*60+p.m}catch(e){return null}}
+function adaptiveSchedule(days,day,manual){
+ const dates=adaptiveRecentDays(days,day),first=[],last=[],fuelStart=[];
+ for(const date of dates){
+  const d=days[date],f=(d.fuel||[]).map(adaptiveMinute).filter(Number.isFinite).sort((a,b)=>a-b);
+  const events=[...f,...(d.water||[]).map(adaptiveMinute).filter(Number.isFinite)].filter(m=>m>=180&&m<=1439).sort((a,b)=>a-b);
+  if(events.length>=4&&events.at(-1)-events[0]>=600){first.push(events[0]);last.push(events.at(-1))}
+  if(f.length>=5&&f[0]>=240&&f[0]<=720)fuelStart.push(f[0]);
+ }
+ const valid=Number.isFinite(manual?.wake)&&Number.isFinite(manual?.bed)&&manual.wake>=0&&manual.bed<=1439&&manual.bed-manual.wake>=480;
+ const round=n=>Math.round(n/15)*15;
+ let wake=valid?manual.wake:first.length>=5?Math.max(240,Math.min(600,round(adaptiveMedian(first)-45))):360;
+ let bed=valid?manual.bed:last.length>=5?Math.min(1439,Math.max(1200,round(adaptiveMedian(last)+45))):1320;
+ if(bed-wake<720&&!valid)bed=Math.min(1439,wake+720);
+ return {wake,bed,firstFuel:fuelStart.length>=5?Math.max(wake,Math.min(bed-720,round(adaptiveMedian(fuelStart)))):Math.max(wake,Math.min(bed-720,wake+60)),learned:!valid&&first.length>=5,manual:valid};
+}
+function adaptivePosition(schedule,minute){return Math.max(0,Math.min(100,100*(minute-schedule.wake)/Math.max(1,schedule.bed-schedule.wake)))}
+function adaptiveExpected(days,day,kind,minute,schedule,goal,stepSamples={}){
+ const linear=adaptivePosition(schedule,minute);
+ if(linear<=0||linear>=100||!(goal>0))return linear;
+ const fractions=[];
+ for(const date of adaptiveRecentDays(days,day)){
+  const d=days[date];
+  if(kind==='water'){
+   const events=(d.water||[]).filter(x=>Number.isFinite(x.oz)&&x.oz>0).map(x=>({m:adaptiveMinute(x),n:x.oz})).filter(x=>Number.isFinite(x.m));
+   const total=events.reduce((n,x)=>n+x.n,0);
+   if(events.length<3||total<goal*.9)continue;
+   fractions.push(events.filter(x=>x.m<=minute).reduce((n,x)=>n+x.n,0)/total);
+  }else{
+   const points=Object.entries(stepSamples[date]||{}).map(([m,n])=>({m:Number(m),n})).filter(x=>Number.isFinite(x.m)&&Number.isFinite(x.n)&&x.n>=0).sort((a,b)=>a.m-b.m);
+   const total=d.steps;
+   if(!Number.isFinite(total)||total<goal*.85||points.length<4||points.at(-1).m<schedule.bed-90||points.at(-1).n<total*.9||points[0].m>schedule.wake+240)continue;
+   let previous={m:schedule.wake,n:0},next=null;
+   for(const x of points){if(x.m<=minute)previous=x;else{next=x;break}}
+   if(!next)next={m:Math.max(schedule.bed,previous.m+1),n:total};
+   const ratio=Math.max(0,Math.min(1,(minute-previous.m)/Math.max(1,next.m-previous.m)));
+   fractions.push(Math.max(0,Math.min(1,(previous.n+(next.n-previous.n)*ratio)/total)));
+  }
+ }
+ if(fractions.length<5)return linear;
+ // Blend successful-day patterns with a baseline; the endpoint remains the full goal.
+ const learned=100*adaptiveMedian(fractions);
+ return Math.max(0,Math.min(100,linear*.30+learned*.70));
+}
+function dailySchedule(day){return adaptiveSchedule(routine.days,day,routine.wakingHours)}
+function dailyPosition(day,now=Date.now()){return adaptivePosition(dailySchedule(day),(now-dayTime(day,0))/60000)}
+function learnedPace(day,kind,now,goal){return adaptiveExpected(routine.days,day,kind,(now-dayTime(day,0))/60000,dailySchedule(day),goal,readAdaptiveSteps())}
+function readAdaptiveSteps(){try{return JSON.parse(localStorage.getItem('ff-step-pacing-v1')||'{}')||{}}catch(e){return {}}}
+function rememberAdaptiveSteps(day,count,time){
+ if(day!==today()||!Number.isFinite(count)||!Number.isFinite(time))return;
+ const minute=Math.floor((time-dayTime(day,0))/1800000)*30;
+ if(minute<0||minute>1439)return;
+ const history=readAdaptiveSteps(),points=history[day]||(history[day]={});
+ points[minute]=count;
+ for(const date of Object.keys(history))if(date<iso(add(parse(day),-30)))delete history[date];
+ try{localStorage.setItem('ff-step-pacing-v1',JSON.stringify(history))}catch(e){}
+}
+function preferredForDay(day){const start=dailySchedule(day).firstFuel;return Array.from({length:6},(_,i)=>start+i*150)}
+
 const phoneZone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
 function zoneParts(t,z){const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:z,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(t)).map(x=>[x.type,x.value]));return {date:p.year+'-'+p.month+'-'+p.day,h:+p.hour,m:+p.minute,s:+p.second}}
 function zoneStamp(date,h,m,z){const [y,mo,d]=date.split('-').map(Number),desired=Date.UTC(y,mo-1,d,h,m);let t=desired;for(let i=0;i<5;i++){let p=zoneParts(t,z),[a,b,c]=p.date.split('-').map(Number),delta=desired-Date.UTC(a,b-1,c,p.h,p.m,p.s);if(!delta)return t;t+=delta}throw Error('This local time does not exist in the selected time zone.')}
@@ -130,7 +192,7 @@ function eligibleLongDayFuelings(logs){
 }
 function mealName(logs,j){let x=logs[j];return x.type==='lean'?'Lean & Green':'Fueling '+logs.slice(0,j+1).filter(y=>y.type==='fuel').length}
 function dayTime(day,minutes){let d=parse(day);d.setHours(0,minutes,0,0);return d.getTime()}
-function baseNextFuel(day,logs){let c=mealCounts(logs),i=Math.min(5,Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2)));if(optionalLongDayFueling(logs))return logs.at(-1).time+150*60000;if(plannedMealsComplete(logs))return null;if(!logs.length)return dayTime(day,preferred[0]);let entry=logs.at(-1),last=entry.time,ideal=last+150*60000,lo=last+120*60000,hi=last+180*60000,m=meals[i],candidates=[],z=entryZone(entry),p=zoneParts(last,z),base=last-(p.m%30)*60000-p.s*1000-(last%1000);for(let t=base;t<=hi;t+=30*60000){if(t>=lo)candidates.push(t)}let inWindow=candidates.filter(t=>{let q=zoneParts(t,z);return q.date===p.date&&q.h*60+q.m>=m.lo&&q.h*60+q.m<=m.hi});let pool=inWindow.length?inWindow:candidates;return pool.sort((a,b)=>Math.abs(a-ideal)-Math.abs(b-ideal)||a-b)[0]||ideal}
+function baseNextFuel(day,logs){let c=mealCounts(logs),i=Math.min(5,Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2)));if(optionalLongDayFueling(logs))return logs.at(-1).time+150*60000;if(plannedMealsComplete(logs))return null;if(!logs.length)return dayTime(day,preferredForDay(day)[0]);let entry=logs.at(-1),last=entry.time,ideal=last+150*60000,lo=last+120*60000,hi=last+180*60000,m=meals[i],candidates=[],z=entryZone(entry),p=zoneParts(last,z),base=last-(p.m%30)*60000-p.s*1000-(last%1000);for(let t=base;t<=hi;t+=30*60000){if(t>=lo)candidates.push(t)}let pool=candidates;return pool.sort((a,b)=>Math.abs(a-ideal)-Math.abs(b-ideal)||a-b)[0]||ideal}
 function snackTimingWindows(snacks,after=-Infinity,through=Infinity){
  const known=v=>Number.isFinite(v)&&v>=0;
  const list=(snacks||[]).filter(x=>Number.isFinite(x.time)&&x.time>=after&&x.time<=through).slice().sort((a,b)=>a.time-b.time);
@@ -188,14 +250,14 @@ function homeWidgetSnapshot(d,local,target,now,goal,waterGoal,day){
  return {action:'homeWidgetSnapshot',day,target:target??0,optional,kind:optional?'fueling':plannedMealsComplete(d.fuel)?'complete':nextName(d.fuel),fuel:counts.fuel,lean:counts.lean,fuelGoal:counts.lean>=2?4:5,leanGoal:counts.lean>=2?2:1,steps:available?Math.max(0,Math.round(local.steps)):-1,stepGoal:goal,water:Math.round(water*10)/10,waterGoal,updated:now};
 }
 function widgetDashboardFields(s,day,local,now){
- const position=nutritionDayPosition(s.day,now,s.day),available=s.steps>=0;
- const steps=stepPaceState(available?s.steps:0,s.stepGoal,position,available);
- const water=waterPaceState(s.water,s.waterGoal,position);
+ const position=dailyPosition(s.day,now),available=s.steps>=0,stepExpected=learnedPace(s.day,'steps',now,s.stepGoal),waterExpected=learnedPace(s.day,'water',now,s.waterGoal);
+ const steps=stepPaceState(available?s.steps:0,s.stepGoal,stepExpected,available);
+ const water=waterPaceState(s.water,s.waterGoal,waterExpected);
  const rows=workoutRows(),challenge=challengePaceState(rows,baseCount());
  const index=diff(parse(s.day),parse(state.start)),entry=state.logs[s.day],scheduled=index>=0&&index<rows.length;
  const workout=!scheduled||entry?.rest?'neutral':workoutComplete(entry)?'green':position>=100?'red':position>=80?'yellow':'green';
  const stale=available&&['Health Connect','Google Health'].includes(local.stepSource)&&Number.isFinite(local.stepsReadAt)&&now-local.stepsReadAt>30*60000;
- const overall=overallDayState(overallFuelLoss,overallPaceLoss(s.water,s.waterGoal,position),overallPaceLoss(available&&!stale?s.steps:null,s.stepGoal,position),overallWorkoutLoss(entry,scheduled,position),position);
+ const overall=overallDayState(overallFuelLoss,overallPaceLoss(s.water,s.waterGoal,waterExpected),overallPaceLoss(available&&!stale?s.steps:null,s.stepGoal,stepExpected),overallWorkoutLoss(entry,scheduled,position),position);
  const weight=Object.keys(routine.days).filter(d=>d<=s.day).sort().map(d=>({date:d,value:compositionDay(d,routine.days[d]).weightLb?.value})).filter(x=>Number.isFinite(x.value)&&x.value>0);
  const latest=weight.at(-1),recent=weight.filter(x=>x.date>=iso(add(parse(s.day),-29)));
  const coach=id=>{const el=$(id);return el&&!el.hidden?el.textContent:''};
@@ -268,7 +330,7 @@ function extraMessages(d){const {over,hit}=planExtraAssessment(d);return {over,h
 function projectMealPace(logs,day,now){
  const recorded=logs.filter(x=>Number.isFinite(x.time)&&x.time<=now).sort((a,b)=>a.time-b.time);
  const consumed=recorded.reduce((sum,x)=>sum+(x.quantity??1),0);
- const end=dayTime(day,preferred.at(-1));
+ const end=dayTime(day,preferredForDay(day).at(-1));
  const nominal=150*60000;
  if(!recorded.length)return {consumed,future:0,total:consumed,excess:0,intervalMinutes:150};
  // Use the typical observed gap, bounded by the normal 2–3 hour range.
@@ -283,7 +345,7 @@ function projectMealPace(logs,day,now){
  const total=consumed+future;
  // Compare with the usual daily schedule as well as projected opportunities.
  // A faster morning pace should be visible before any actual allowance is exceeded.
- const expected=preferred.filter(m=>dayTime(day,m)<=now).length;
+ const expected=preferredForDay(day).filter(m=>dayTime(day,m)<=now).length;
  const ahead=recorded.length>=2&&now<=end&&future>0?Math.max(0,consumed-expected):0;
  const excess=typical>=150*60000&&gaps.every(g=>g>=120*60000)&&consumed===recorded.length?0:Math.max(0,total-6,ahead);
  // Do not label a lone, early standard portion as an established overage trend.
@@ -292,7 +354,7 @@ function projectMealPace(logs,day,now){
 }
 function nutritionDayPosition(day,now,activeDay=activeFoodDate()){
  if(day!==activeDay)return day<activeDay?100:0;
- const start=dayTime(day,preferred[0]),end=dayTime(day,preferred.at(-1));
+ const start=dayTime(day,preferredForDay(day)[0]),end=dayTime(day,preferredForDay(day).at(-1));
  return Math.max(0,Math.min(100,100*(now-start)/Math.max(1,end-start)));
 }
 function recoverableFuelTiming(gaps,firstLate,elapsedLate,missed,lastTime,now){
@@ -323,7 +385,7 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  const projectedExtra=forecast&&stages<6?Math.max(0,extras.snackUnits*6/stages-1,extras.condimentUnits*2/stages-1):0;
  const trends=projectedExtra>0&&extras.load>0;
  const pace=forecast&&!plannedMealsComplete(d.fuel)?projectMealPace(d.fuel,day,now):null;
- const ordered=d.fuel.filter(x=>Number.isFinite(x.time)).slice().sort((a,b)=>a.time-b.time),gaps=ordered.slice(1).map((x,i)=>(x.time-ordered[i].time)/60000);const lateGap=Math.max(0,...gaps.map(g=>g-180));const current=snapshot||day===activeFoodDate(), historical=!snapshot&&day<activeFoodDate(), due=snapshotDue===undefined?nextFuel(day,ordered,d.snacks):snapshotDue;const elapsedLate=due===null||optionalLongDayFueling(ordered)?0:current?Math.max(0,(now-due)/60000-30):historical&&ordered.length?Math.max(0,(dayTime(day,23*60+59)-due)/60000-30):0;const assessmentTime=historical?dayTime(day,preferred.at(-1)+30):now;const expected=preferred.filter(m=>dayTime(day,m)+30*60000<=assessmentTime).length;const missed=Math.max(0,expected-(Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2))));const recoveryFirstLate=Math.max(0,((ordered[0]?.time??now)-dayTime(day,preferred[0]))/60000-30);const snackTiming=snackTimingAssessment(ordered,d.snacks,logs=>baseNextFuel(day,logs));const adjustment=snackAdjustedTarget(baseNextFuel(day,ordered),ordered,d.snacks);const adjustedWaiting=adjustment.shifted&&due!==null&&now<=due+30*60000;const recovery=recoverableFuelTiming(snackTiming.effectiveGaps,recoveryFirstLate,elapsedLate,adjustedWaiting?0:missed,ordered.at(-1)?.time,assessmentTime);const snackTimingLoad=.55*(1-Math.exp(-snackTiming.debt/90));const timingRisk=Math.max(recovery.risk,Math.min(1,snackTiming.debt/180));const timingIssue=recovery.issue||snackTimingLoad>=.12;const trending=!over&&(trends||(pace?.excess??0)>1e-8||timingIssue);
+ const ordered=d.fuel.filter(x=>Number.isFinite(x.time)).slice().sort((a,b)=>a.time-b.time),gaps=ordered.slice(1).map((x,i)=>(x.time-ordered[i].time)/60000);const lateGap=Math.max(0,...gaps.map(g=>g-180));const current=snapshot||day===activeFoodDate(), historical=!snapshot&&day<activeFoodDate(), due=snapshotDue===undefined?nextFuel(day,ordered,d.snacks):snapshotDue;const elapsedLate=due===null||optionalLongDayFueling(ordered)?0:current?Math.max(0,(now-due)/60000-30):historical&&ordered.length?Math.max(0,(dayTime(day,23*60+59)-due)/60000-30):0;const assessmentTime=historical?dayTime(day,preferredForDay(day).at(-1)+30):now;const expected=preferredForDay(day).filter(m=>dayTime(day,m)+30*60000<=assessmentTime).length;const missed=Math.max(0,expected-(Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2))));const recoveryFirstLate=Math.max(0,((ordered[0]?.time??now)-dayTime(day,preferredForDay(day)[0]))/60000-30);const snackTiming=snackTimingAssessment(ordered,d.snacks,logs=>baseNextFuel(day,logs));const adjustment=snackAdjustedTarget(baseNextFuel(day,ordered),ordered,d.snacks);const adjustedWaiting=adjustment.shifted&&due!==null&&now<=due+30*60000;const recovery=recoverableFuelTiming(snackTiming.effectiveGaps,recoveryFirstLate,elapsedLate,adjustedWaiting?0:missed,ordered.at(-1)?.time,assessmentTime);const snackTimingLoad=.55*(1-Math.exp(-snackTiming.debt/90));const timingRisk=Math.max(recovery.risk,Math.min(1,snackTiming.debt/180));const timingIssue=recovery.issue||snackTimingLoad>=.12;const trending=!over&&(trends||(pace?.excess??0)>1e-8||timingIssue);
  const risk=Math.max(0,Math.min(1,Math.max((pace?.excess??0)/6,projectedExtra,timingRisk,timingIssue?0.2:0)));
  const allowed=Math.max(Math.min(1,extras.snackUnits),Math.min(1,extras.condimentUnits/3));
  const base=Math.min(100,(planned+allowed*0.5)/6*100);
@@ -335,16 +397,16 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  const deadline=dayTime(day,23*60+59);
  const lastTime=ordered.at(-1)?.time;
  const assessAt=historical?deadline:now;
- const firstLate=Math.max(0,((ordered[0]?.time??Math.min(assessAt,deadline))-dayTime(day,preferred[0]))/60000-30);
+ const firstLate=Math.max(0,((ordered[0]?.time??Math.min(assessAt,deadline))-dayTime(day,preferredForDay(day)[0]))/60000-30);
  const openGap=remaining&&lastTime!=null?Math.max(0,(assessAt-lastTime)/60000-180):0;
  const cumulativeGapDeviation=firstLate+openGap+gaps.reduce((sum,g)=>sum+Math.max(0,g-180,120-g),0);
- const earliest=Math.max(assessAt,lastTime==null?dayTime(day,preferred[0]):lastTime+120*60000);
+ const earliest=Math.max(assessAt,lastTime==null?dayTime(day,preferredForDay(day)[0]):lastTime+120*60000);
  const available=earliest<=deadline?1+Math.floor((deadline-earliest)/(120*60000)):0;
  const cannotFinish=remaining>available;
  // A late cluster of meals cannot erase a prior point when the regular schedule became impossible.
  const wasImpossible=ordered.some((entry,i)=>{
    const prior=mealCounts(ordered.slice(0,i)),left=Math.min(remainingFor(prior,5,1),remainingFor(prior,4,2));
-   const next=Math.max(entry.time,i?ordered[i-1].time+120*60000:dayTime(day,preferred[0]));
+   const next=Math.max(entry.time,i?ordered[i-1].time+120*60000:dayTime(day,preferredForDay(day)[0]));
    const slots=next<=deadline?1+Math.floor((deadline-next)/(120*60000)):0;
    return left>slots;
  });
@@ -416,7 +478,7 @@ function nutritionSeverityColor(value){
 function nutritionTimelineVisual(d,l,day,activeDay,m,now=Date.now()){
  const visual=nutritionBarVisual(m),marker=visual.marker,gray='#87969a';
  if(day>activeDay)return {...visual,background:gray,transitions:[],state:m.state};
- const start=dayTime(day,preferred[0]),end=dayTime(day,preferred.at(-1));
+ const start=dayTime(day,preferredForDay(day)[0]),end=dayTime(day,preferredForDay(day).at(-1));
  const through=Math.min(dayTime(day,23*60+59),day<activeDay?dayTime(day,23*60+59):now);
  if(through<start)return {...visual,transitions:[],state:m.state};
  const logged=[...d.fuel,...d.snacks,...d.condiments].filter(x=>Number.isFinite(x.time));
@@ -462,7 +524,7 @@ function stepPaceState(count,goal,dayPosition,available){
 }
 function renderStepMeter(d,day=today(),now=Date.now()){
  const available=['Health Connect','Manual','Google Health'].includes(d.stepSource)&&Number.isFinite(d.steps),count=available?Math.max(0,d.steps):0,goal=routine.goal;
- const position=nutritionDayPosition(day,now,day),m=stepPaceState(count,goal,position,available);
+ const position=dailyPosition(day,now),expected=learnedPace(day,'steps',now,goal),m={...stepPaceState(count,goal,expected,available),dayPosition:position};
  const visual=nutritionBarVisual(m),bar=$('stepBar');
  $('stepTotal').textContent=available?count.toLocaleString():'—';
  bar.style.background=available?visual.background:'#87969a';
@@ -477,7 +539,7 @@ function wireSectionToggle(button,panel,onCollapse){
 }
 function nutritionMealCoaching(m,visual,historical,d,day,now=Date.now()){
  const counts=mealCounts(d.fuel),remaining=Math.max(0,5-counts.fuel)+Math.max(0,1-counts.lean),last=d.fuel.at(-1)?.time;
- const earliest=Math.max(now,last==null?dayTime(day,preferred[0]):last+120*60000),deadline=dayTime(day,preferred.at(-1));
+ const earliest=Math.max(now,last==null?dayTime(day,preferredForDay(day)[0]):last+120*60000),deadline=dayTime(day,preferredForDay(day).at(-1));
  const fiveOnePossible=counts.fuel<=5&&counts.lean<=1&&(remaining===0||(earliest<=deadline&&1+Math.floor((deadline-earliest)/(120*60000))>=remaining));
  const next=nextFuel(day,d.fuel,d.snacks),optional=optionalLongDayFueling(d.fuel),nextHint=next===null||historical?'':optional?(next<=now?' If you expect to stay awake, consider another fueling.':' If staying up, consider another fueling at '+timeLabel(next)+'.'):next<=now?' Your next meal is due now.':' Aim for '+timeLabel(next)+'.';
  const state=visual.state||m.state;
@@ -522,19 +584,19 @@ function nutritionCoachingSummary(m,visual,historical,d,day,now=Date.now(),parts
  const meal=nutritionMealCoaching(m,visual,historical,d,day,now);
  // Steps and water are independent coaching signals, not nutrition color penalties.
  if(historical||day!==today())return parts?{meal,steps:'',water:''}:meal;
- const position=nutritionDayPosition(day,now,day),fraction=Math.max(0,Math.min(1,position/100));let steps='',waterTip='';
+ const position=dailyPosition(day,now),fraction=Math.max(0,Math.min(1,position/100));let steps='',waterTip='';
  const goal=Number.isFinite(routine.goal)&&routine.goal>0?routine.goal:8000;
  const available=['Health Connect','Manual','Google Health'].includes(d.stepSource)&&Number.isFinite(d.steps);
  if(available){
    const count=Math.max(0,d.steps),stale=['Health Connect','Google Health'].includes(d.stepSource)&&Number.isFinite(d.stepsReadAt)&&now-d.stepsReadAt>30*60000;
    if(stale)steps='Step data needs sync.';
    else if(count>=goal)steps='Step goal reached.';
-   else if(stepPaceState(count,goal,position,true).state==='yellow')steps='Steps are behind pace; Take a short walk.';
+   else if(stepPaceState(count,goal,learnedPace(day,'steps',now,goal),true).state==='yellow')steps='Steps are behind pace; Take a short walk.';
    else if(fraction>=.10)steps='Steps are on pace.';
  }
  const waterGoal=Number.isFinite(routine.waterGoal)&&routine.waterGoal>=0?routine.waterGoal:64;
  const water=(d.water||[]).reduce((n,e)=>n+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0);
- const waterPace=waterPaceState(water,waterGoal,position);
+ const waterPace=waterPaceState(water,waterGoal,learnedPace(day,'water',now,waterGoal));
  if(waterGoal>0){
   if(water>=waterGoal)waterTip='Water goal reached.';
   else if(waterPace.state==='red')waterTip='Water is significantly behind pace. Sip steadily; do not rush to catch up.';
@@ -588,7 +650,7 @@ function renderFuelWaterDetails(m,visual,d,day,advice,now=Date.now()){
  setCoachingDetail('coachFuelDetail',mealStatus+nextText+' '+(advice.meal||'Start with your planned fueling and continue at regular intervals.'),visual.state||m.state);
  const current=foodDay(today()),goal=Number.isFinite(routine.waterGoal)&&routine.waterGoal>=0?routine.waterGoal:64;
  const water=(current.water||[]).reduce((n,e)=>n+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0);
- const position=nutritionDayPosition(today(),now,today()),pace=waterPaceState(water,goal,position);
+ const position=learnedPace(today(),'water',now,goal),pace=waterPaceState(water,goal,position);
  const expected=Math.round(goal*position/100);
  const waterText=goal<=0?num(water)+' oz logged. Water goal is disabled in Settings and is not scored.':num(water)+' of '+num(goal)+' oz logged; about '+expected+' oz expected by now. '+(advice.water||'Log water as you drink it throughout the day.');
  setCoachingDetail('coachWaterDetail',waterText,pace.state);
@@ -597,7 +659,7 @@ function renderActivityDetails(day,entry,scheduled,rows,stepsAdvice){
  const d=foodDay(day),goal=Number.isFinite(routine.goal)&&routine.goal>0?routine.goal:8000,now=Date.now();
  const available=['Health Connect','Manual','Google Health'].includes(d.stepSource)&&Number.isFinite(d.steps);
  const stale=available&&['Health Connect','Google Health'].includes(d.stepSource)&&Number.isFinite(d.stepsReadAt)&&now-d.stepsReadAt>30*60000;
- const position=nutritionDayPosition(day,now,day),expected=Math.round(goal*position/100),count=available?Math.max(0,d.steps):0;
+ const position=learnedPace(day,'steps',now,goal),expected=Math.round(goal*position/100),count=available?Math.max(0,d.steps):0;
  const steps=stale?'Refresh health sync to update your step count.':available?count.toLocaleString()+' of '+goal.toLocaleString()+' steps logged; about '+expected.toLocaleString()+' expected by now. '+(stepsAdvice||'Keep moving at a comfortable pace.'): 'No step data is available yet and is not scored. Check health sync or your tracking settings.';
  setCoachingDetail('coachStepsDetail',steps,stale?'yellow':available?stepPaceState(count,goal,position,true).state:'neutral');
  const challenge=challengePaceState(rows,baseCount()),done=rows.filter(r=>r.complete&&!r.rest).length;
@@ -623,7 +685,7 @@ function overallPaceLoss(actual,goal,position){
  const elapsed=Math.max(0,Math.min(1,position/100));
  // Credit actual progress against elapsed-day expectations. No early-day penalty.
  if(elapsed<=.10)return 0;
- return Math.max(0,Math.min(1,elapsed-Math.max(0,actual)/goal));
+ return Math.max(0,Math.min(1,elapsed*.90-Math.max(0,actual)/goal));
 }
 function overallWorkoutLoss(entry,scheduled,position){
  if(!scheduled||entry?.rest)return null;
@@ -640,13 +702,13 @@ function overallScoreBackground(m){
 }
 let overallFuelState='neutral',overallFuelLoss=null;
 function renderOverallMeter(rows,entry,scheduled,now=Date.now()){
- const day=today(),d=foodDay(day),position=nutritionDayPosition(day,now,day);
+ const day=today(),d=foodDay(day),position=dailyPosition(day,now);
  const water=(d.water||[]).reduce((n,e)=>n+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0);
  const waterGoal=Number.isFinite(routine.waterGoal)&&routine.waterGoal>=0?routine.waterGoal:64;
  const goal=Number.isFinite(routine.goal)&&routine.goal>0?routine.goal:8000;
  const available=['Health Connect','Manual','Google Health'].includes(d.stepSource)&&Number.isFinite(d.steps);
  const stale=available&&['Health Connect','Google Health'].includes(d.stepSource)&&Number.isFinite(d.stepsReadAt)&&now-d.stepsReadAt>30*60000;
- const m=overallDayState(overallFuelLoss,overallPaceLoss(water,waterGoal,position),overallPaceLoss(available&&!stale?d.steps:null,goal,position),overallWorkoutLoss(entry,scheduled,position),position);
+ const m=overallDayState(overallFuelLoss,overallPaceLoss(water,waterGoal,learnedPace(day,'water',now,waterGoal)),overallPaceLoss(available&&!stale?d.steps:null,goal,learnedPace(day,'steps',now,goal)),overallWorkoutLoss(entry,scheduled,position),position);
  const bar=$('overallBar');
  bar.style.background=overallScoreBackground(m);
  bar.setAttribute('aria-valuenow',String(Math.round(position)));
@@ -861,9 +923,9 @@ function syncFuelAlarm(force=false){
  const day=activeFoodDate(),d=foodDay(day),next=nextFuel(day,d.fuel,d.snacks),now=Date.now();
  // Stop old alerts after the meal is recorded; after the final meal schedule tomorrow's first reminder.
  const tomorrow=iso(add(parse(today()),1));
- const target=next===null||next<now-40*60000?dayTime(tomorrow,preferred[0]):next;
+ const target=next===null||next<now-40*60000?dayTime(tomorrow,preferredForDay(tomorrow)[0]):next;
  const kind=target===next?(optionalLongDayFueling(d.fuel)?'optional':' '+nextName(d.fuel)).trim():'meal';
- const p={target,kind,fallbackTarget:kind==='optional'?dayTime(tomorrow,preferred[0]):0,sound:!!routine.fuelAlerts.sound,vibrate:!!routine.fuelAlerts.vibrate,volume:Math.min(100,Math.max(10,Number(routine.fuelAlerts.volume)||80))};
+ const p={target,kind,fallbackTarget:kind==='optional'?dayTime(tomorrow,preferredForDay(tomorrow)[0]):0,sound:!!routine.fuelAlerts.sound,vibrate:!!routine.fuelAlerts.vibrate,volume:Math.min(100,Math.max(10,Number(routine.fuelAlerts.volume)||80))};
  if(webAlarmTarget&&webAlarmTarget!==next){if($('fuelAlarmDialog').open)$('fuelAlarmDialog').close();webAlarmTarget=0}
  if(nativeFuelAlarms){const key=JSON.stringify(p);if(force||key!==lastFuelAlarmPayload){lastFuelAlarmPayload=key;alarmBridge('scheduleFuelAlarm',p)}}
 }
@@ -927,6 +989,16 @@ $('fuelNotify').onclick=async()=>{
 renderFuelAlertSettings();
 
 $('stepGoal').value=routine.goal;$('stepGoalSave').onclick=()=>{let v=$('stepGoal').valueAsNumber;if(Number.isInteger(v)&&v>0&&v<=200000){routine.goal=v;routineSave();renderRoutine()}};
+function refreshWakingSettings(){
+ const schedule=dailySchedule(today()),format=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+ $('wakeTime').value=format(schedule.wake);$('bedTime').value=format(schedule.bed);
+ $('wakingStatus').textContent=schedule.manual?'Custom waking hours.':schedule.learned?'Learned waking hours (estimated from activity).':'Automatic pacing uses a default schedule until enough records exist.';
+}
+if($('wakeTime')){
+ refreshWakingSettings();
+ $('wakingSave').onclick=()=>{const minute=x=>{const [h,m]=x.split(':').map(Number);return h*60+m},wake=minute($('wakeTime').value),bed=minute($('bedTime').value);if(!Number.isFinite(wake)||!Number.isFinite(bed)||bed-wake<480){$('wakingStatus').textContent='Choose a same-day waking window of at least 8 hours.';return}routine.wakingHours={wake,bed};routineSave();refreshWakingSettings();renderRoutine()};
+ $('wakingAuto').onclick=()=>{delete routine.wakingHours;routineSave();refreshWakingSettings();renderRoutine()};
+}
 if($('waterGoal')&&$('waterGoalSave')){$('waterGoal').value=Number.isFinite(routine.waterGoal)?routine.waterGoal:64;$('waterGoalSave').onclick=()=>{const v=$('waterGoal').valueAsNumber;if(Number.isFinite(v)&&v>=0&&v<=200){routine.waterGoal=v;routineSave();renderRoutine()}};}
 $('fuelCalendar').onclick=()=>{let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Fuel Forward//Fueling//EN','CALSCALE:GREGORIAN'];for(let i=0;i<meals.length;i++){let m=preferred[i],t=String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');lines.push('BEGIN:VEVENT','UID:step-it-up-fuel-'+today()+'-'+i+'@local','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,''),'DTSTART:'+stamp(parse(today()),t),'DURATION:PT10M','RRULE:FREQ=DAILY','SUMMARY:'+meals[i].name,'BEGIN:VALARM','TRIGGER:-PT15M','ACTION:DISPLAY','DESCRIPTION:Upcoming '+meals[i].name,'END:VALARM','END:VEVENT')}lines.push('END:VCALENDAR');download('step-it-up-fueling-reminders.ics','text/calendar',lines.join('\r\n')+'\r\n')};
 
@@ -1229,7 +1301,7 @@ function waterPaceState(water,goal,dayPosition){
  const fraction=Math.max(0,Math.min(1,dayPosition/100));
  if(!(goal>0))return {progress:0,state:'neutral',severity:0};
  const progress=Math.max(0,Math.min(1,water/goal)),ratio=progress/Math.max(.001,fraction);
- if(progress>=1||fraction<.15||ratio>=.85&&fraction<1)return {progress,state:'green',severity:0};
+ if(progress>=1||fraction<.15||ratio>=.90)return {progress,state:'green',severity:0};
  const red=fraction>=.75&&ratio<.60;
  const state=red?'red':'yellow';
  const severity=red?.48+.52*Math.max(0,Math.min(1,(.60-ratio)/.60)):Math.max(.06,Math.min(.46,.46*(.85-ratio)/.85+.12));
@@ -1244,7 +1316,7 @@ function waterMeterBackground(m){
 }
 function renderWaterMeter(d,day=today(),now=Date.now()){
  const water=(d.water||[]).reduce((n,e)=>n+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0),goal=Number.isFinite(routine.waterGoal)&&routine.waterGoal>=0?routine.waterGoal:64,bar=$('waterBar');
- const m=waterPaceState(water,goal,nutritionDayPosition(day,now,day));
+ const m=waterPaceState(water,goal,learnedPace(day,'water',now,goal));
  $('waterTotal').textContent=num(water)+' oz';
  bar.style.background=waterMeterBackground(m);
  bar.setAttribute('aria-valuemax',String(goal>0?goal:Math.max(1,water)));
@@ -1791,7 +1863,7 @@ function renderDashboardHealthStatus(data){
 function applyHealthResult(data){if(!data||typeof data!=='object')return;$('healthStatus').title=String(data.status||'Health Connect').slice(0,300);$('healthStatus').textContent=data.connected?'Health Connect connected.':String(data.status||'Health Connect').slice(0,150);$('healthRefresh').hidden=!data.connected;renderDashboardHealthStatus(data);
  if(typeof data.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.date)){
  let d=foodDay(data.date);
- if(Number.isInteger(data.steps)&&data.steps>=0&&data.steps<=200000){d.steps=data.steps;d.stepSource='Health Connect';d.stepsReadAt=Number.isFinite(data.stepsReadAt)?data.stepsReadAt:Date.now();d.stepsDataOrigin=typeof data.stepsDataOrigin==='string'?data.stepsDataOrigin:'Health Connect';}
+ if(Number.isInteger(data.steps)&&data.steps>=0&&data.steps<=200000){d.steps=data.steps;d.stepSource='Health Connect';d.stepsReadAt=Number.isFinite(data.stepsReadAt)?data.stepsReadAt:Date.now();d.stepsDataOrigin=typeof data.stepsDataOrigin==='string'?data.stepsDataOrigin:'Health Connect';rememberAdaptiveSteps(data.date,d.steps,d.stepsReadAt);}
  const validDate=date=>typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&date<=today();
  const weights=Array.isArray(data.weights)?data.weights:[];const fats=Array.isArray(data.bodyFats)?data.bodyFats:[];
  if(!weights.length&&Number.isFinite(data.weightLb))weights.push({date:data.weightDate||data.date,weightLb:data.weightLb,time:data.weightTime});
@@ -1940,6 +2012,7 @@ if(!window.ThriveHealth){
     if(!res.ok)throw Error('sync');
     const refreshed=res.headers.get('X-Fuel-Session');if(refreshed)setSession(refreshed);
     const payload=await res.json(),changed=mergeGoogleHealth(routine.days,payload,Date.now(),today());
+    const current=foodDay(today());if(current.stepSource==='Google Health'&&Number.isFinite(current.steps))rememberAdaptiveSteps(today(),current.steps,Date.now());
     if(changed.steps||changed.weight||changed.fat||changed.additional){routineSave();renderRoutine()}
     const d=routine.days[today()],source=d?.stepSource==='Google Health'?d.stepsDataOrigin:d?.stepSource||'not available';
     status('Synced '+new Date().toLocaleTimeString()+'. Steps: '+source+'. '+(payload.preferredSteps===null?'Step source unavailable; saved counts kept. ':'')+(payload.missing?.length?'Unavailable: '+payload.missing.join(', ')+'.':''));
@@ -2068,7 +2141,7 @@ function mergeRecords(base,local,remote){
   const oldState=state,oldRoutine=routine;
   try{state=clone(value.workout);routine=clone(value.routine);for(const field of deviceFields)if(Object.hasOwn(oldRoutine,field))routine[field]=oldRoutine[field];routine.notified=routine.notified||{};localStorage.setItem(key,JSON.stringify(state));localStorage.setItem(routineKey,JSON.stringify(routine))}
   catch(e){state=oldState;routine=oldRoutine;try{localStorage.setItem(key,JSON.stringify(state));localStorage.setItem(routineKey,JSON.stringify(routine))}catch{}throw e}
-  render();renderRoutine();fuelTick();
+  render();renderRoutine();fuelTick();if($('wakeTime'))refreshWakingSettings();
  }
  function resolveAtPath(value,source,paths){const out=clone(value);for(const path of paths){const parts=path.split('.').slice(1);if(parts.some(p=>['__proto__','prototype','constructor'].includes(p)))throw Error('Unsafe field');let dest=out,src=source;for(const p of parts.slice(0,-1)){dest=dest[p];src=src?.[p]}const last=parts.at(-1);if(src&&Object.hasOwn(src,last))dest[last]=clone(src[last]);else delete dest[last]}return out}
  function reconcileVault(before,remote,baseline){

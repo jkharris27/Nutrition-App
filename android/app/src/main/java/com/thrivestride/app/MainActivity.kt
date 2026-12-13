@@ -81,6 +81,47 @@ class MainActivity : ComponentActivity() {
     private var reply: JavaScriptReplyProxy? = null
     private var syncing = false
     private lateinit var web: WebView
+    private val widgetQueue = ArrayDeque<String>()
+    private var widgetReady = false
+    private var widgetBusy = false
+    private var widgetReturn = false
+
+    private fun acceptWidgetIntent(incoming: Intent?) {
+        val kind = FuelForwardWidget.takeAction(this, incoming) ?: return
+        widgetQueue.addLast(kind)
+        widgetReturn = true
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        widgetReturn = false
+        acceptWidgetIntent(intent)
+        dispatchWidgetAction()
+    }
+
+    private fun dispatchWidgetAction() {
+        if (!widgetReady || widgetBusy || widgetQueue.isEmpty() || isFinishing || isDestroyed) return
+        if (web.url != "$origin/assets/index.html") return
+        val kind = widgetQueue.removeFirst()
+        widgetBusy = true
+        web.evaluateJavascript("(function(){return typeof window.fuelForwardWidgetQuickLog === 'function' && window.fuelForwardWidgetQuickLog(" + JSONObject.quote(kind) + ");})()") { result ->
+            widgetBusy = false
+            if (!isFinishing && !isDestroyed) {
+                if (result != "true") {
+                    widgetReturn = false
+                    Toast.makeText(this, "Entry not added. Check Fuel Forward.", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, if (kind == "fuel") "Fueling added" else "8 oz water added", Toast.LENGTH_SHORT).show()
+                }
+                if (widgetQueue.isNotEmpty()) dispatchWidgetAction()
+                else if (widgetReturn) {
+                    widgetReturn = false
+                    moveTaskToBack(true)
+                }
+            }
+        }
+    }
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var exportText: String? = null
     private lateinit var updater: WebUpdater
@@ -305,6 +346,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) acceptWidgetIntent(intent)
         web = WebView(this)
         setContentView(web, ViewGroup.LayoutParams(-1, -1))
         ViewCompat.setOnApplyWindowInsetsListener(web) { view, insets ->
@@ -347,8 +389,14 @@ class MainActivity : ComponentActivity() {
             allowUniversalAccessFromFileURLs = false
         }
         web.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                widgetReady = false
+            }
             override fun onPageFinished(view: WebView, url: String) {
                 super.onPageFinished(view, url)
+                widgetReady = url == "$origin/assets/index.html" && view.url == url
+                if (widgetReady) dispatchWidgetAction()
                 // Keep the test badge on every local interface load, including downloaded updates.
                 val isTest = isTestBuild
                 if (!isTest || url != "$origin/assets/index.html" || view.url != url) return
@@ -488,7 +536,7 @@ class MainActivity : ComponentActivity() {
             }
         })
         web.loadData("<html><body style='background:#10191c;color:white;font-family:sans-serif;padding:24px'>Opening ThriveStride…</body></html>", "text/html", "UTF-8")
-        checkInterfaceUpdate(true)
+        if (widgetQueue.isNotEmpty()) web.loadUrl("$origin/assets/index.html") else checkInterfaceUpdate(true)
     }
 
 

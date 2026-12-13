@@ -14,20 +14,40 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.util.Date
 import java.text.NumberFormat
+import java.util.UUID
 
-/** Local, read-only snapshot. The web app remains the sole owner of food records. */
+/** Local snapshots and authenticated shortcuts into the existing food and water logs. */
 class FuelForwardWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        for (id in ids) manager.updateAppWidget(id, views(context))
+        update(context, manager, ids, false)
     }
-
     companion object {
+        private const val QUICK_ACTION = "com.thrivestride.app.WIDGET_QUICK_LOG"
         private fun prefs(c: Context) = c.getSharedPreferences("fuel-widget", Context.MODE_PRIVATE)
-        private fun provider(c: Context) = ComponentName(c, FuelForwardWidget::class.java)
+        @Synchronized private fun key(c: Context): String {
+            val p = prefs(c)
+            return p.getString("quickKey", null) ?: UUID.randomUUID().toString().also {
+                p.edit().putString("quickKey", it).commit()
+            }
+        }
+        fun takeAction(c: Context, incoming: Intent?): String? {
+            if (incoming?.action != QUICK_ACTION) return null
+            val expected = prefs(c).getString("quickKey", null) ?: return null
+            if (incoming.getStringExtra("widgetKey") != expected) return null
+            val kind = incoming.getStringExtra("widgetKind")
+            incoming.removeExtra("widgetKey")
+            incoming.removeExtra("widgetKind")
+            incoming.action = null
+            return kind?.takeIf { it == "fuel" || it == "water8" }
+        }
+        private fun shortcut(c: Context, kind: String, code: Int): PendingIntent {
+            val intent = Intent(c, MainActivity::class.java)
+                .setAction(QUICK_ACTION).putExtra("widgetKey", key(c)).putExtra("widgetKind", kind)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            return PendingIntent.getActivity(c, code, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        }
         fun save(c: Context, request: JSONObject) {
-            val day = request.optString("day")
-            if (day != LocalDate.now().toString()) return
-            // Keep only the explicitly supported summary fields; never copy food history or account data.
+            if (request.optString("day") != LocalDate.now().toString()) return
             val snapshot = JSONObject()
             for (key in listOf("day","target","optional","kind","fuel","lean","fuelGoal","leanGoal","steps","stepGoal","water","waterGoal","updated")) {
                 if (request.has(key)) snapshot.put(key, request.get(key))
@@ -37,53 +57,71 @@ class FuelForwardWidget : AppWidgetProvider() {
         }
         fun refresh(c: Context) {
             val manager = AppWidgetManager.getInstance(c)
-            val ids = manager.getAppWidgetIds(provider(c))
-            if (ids.isNotEmpty()) manager.updateAppWidget(ids, views(c))
+            update(c, manager, manager.getAppWidgetIds(ComponentName(c, FuelForwardWidget::class.java)), false)
+            update(c, manager, manager.getAppWidgetIds(ComponentName(c, FuelForwardTimerWidget::class.java)), true)
         }
-        private fun views(c: Context): RemoteViews {
-            val v = RemoteViews(c.packageName, R.layout.fuel_forward_widget)
+        fun update(c: Context, manager: AppWidgetManager, ids: IntArray, tiny: Boolean) {
+            if (ids.isNotEmpty()) manager.updateAppWidget(ids, views(c, tiny))
+        }
+        private fun views(c: Context, tiny: Boolean): RemoteViews {
+            val v = RemoteViews(c.packageName, if (tiny) R.layout.fuel_forward_timer else R.layout.fuel_forward_widget)
             val open = PendingIntent.getActivity(c, 712, Intent(c, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            v.setOnClickPendingIntent(R.id.ff_widget_root, open)
+            val fuel = shortcut(c, "fuel", 713)
+            if (tiny) {
+                v.setOnClickPendingIntent(R.id.ff_widget_root, fuel)
+                v.setOnClickPendingIntent(R.id.ff_widget_clock, fuel)
+                v.setOnClickPendingIntent(R.id.ff_widget_next, fuel)
+                v.setOnClickPendingIntent(R.id.ff_widget_status, fuel)
+            } else {
+                v.setOnClickPendingIntent(R.id.ff_widget_summary, open)
+                v.setOnClickPendingIntent(R.id.ff_widget_fuel, fuel)
+                v.setOnClickPendingIntent(R.id.ff_widget_water, shortcut(c, "water8", 714))
+            }
             val s = runCatching { JSONObject(prefs(c).getString("summary", "{}") ?: "{}") }.getOrDefault(JSONObject())
             val now = System.currentTimeMillis()
-            val freshDay = s.optString("day") == LocalDate.now().toString()
+            val fresh = s.optString("day") == LocalDate.now().toString()
+            val target = if (fresh) s.optLong("target", 0L) else 0L
+            val optional = fresh && s.optBoolean("optional")
+            val time = if (target > 0) DateFormat.getTimeFormat(c).format(Date(target)) else ""
             v.setViewVisibility(R.id.ff_widget_clock, View.GONE)
-            if (!freshDay) {
-                v.setTextViewText(R.id.ff_widget_updated, "")
-                v.setTextViewText(R.id.ff_widget_next, "Open app to refresh")
-                v.setTextViewText(R.id.ff_widget_meals, "Fuelings —  ·  Lean & Green —")
-                v.setTextViewText(R.id.ff_widget_metrics, "Steps —  ·  Water —")
-                return v
+            v.setViewVisibility(R.id.ff_widget_status, View.VISIBLE)
+            val status = when {
+                !fresh -> "Tap to fuel"
+                target <= 0L -> "Complete"
+                optional && now >= target -> "Optional"
+                now >= target -> "Due now"
+                else -> ""
             }
-            val target = s.optLong("target", 0L)
-            val optional = s.optBoolean("optional")
-            val kind = s.optString("kind", "fueling")
-            val label = when {
-                target <= 0L -> "Daily meals complete"
-                optional && now >= target -> "Still awake? Optional fueling"
-                optional -> "Optional at " + DateFormat.getTimeFormat(c).format(Date(target))
-                now >= target -> "Fueling due"
-                else -> (if (kind == "Lean & Green") "Lean & Green at " else "Next fueling at ") + DateFormat.getTimeFormat(c).format(Date(target))
-            }
-            v.setTextViewText(R.id.ff_widget_next, label)
+            v.setTextViewText(R.id.ff_widget_status, status)
+            v.setTextViewText(R.id.ff_widget_next, when {
+                !fresh -> "Fueling"
+                target <= 0L -> "Today"
+                tiny -> time
+                optional -> "Optional · " + time
+                else -> "Next · " + time
+            })
             if (target > now) {
+                v.setViewVisibility(R.id.ff_widget_status, View.GONE)
                 v.setViewVisibility(R.id.ff_widget_clock, View.VISIBLE)
                 v.setChronometerCountDown(R.id.ff_widget_clock, true)
                 v.setChronometer(R.id.ff_widget_clock, SystemClock.elapsedRealtime() + target - now, null, true)
             }
-            val updated = s.optLong("updated", 0L)
-            v.setTextViewText(R.id.ff_widget_updated, if (updated > 0) DateFormat.getTimeFormat(c).format(Date(updated)) else "")
-            val fuel = s.optInt("fuel", 0)
-            val lean = s.optInt("lean", 0)
-            v.setTextViewText(R.id.ff_widget_meals, "Fuelings " + fuel + "/" + s.optInt("fuelGoal", 5) + "  ·  L&G " + lean + "/" + s.optInt("leanGoal", 1))
-            val nf = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
-            val steps = s.optInt("steps", -1)
-            val stepsText = if (steps < 0) "—" else nf.format(steps)
-            val water = s.optDouble("water", 0.0)
-            v.setTextViewText(R.id.ff_widget_metrics, "Steps " + stepsText + "  ·  Water " + nf.format(water) + " oz")
+            if (!tiny) {
+                val nf = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
+                val counts = if (fresh) s.optInt("fuel").toString() + "/" + s.optInt("fuelGoal",5) else "—"
+                val water = if (fresh) nf.format(s.optDouble("water", 0.0)) + " oz" else "—"
+                v.setTextViewText(R.id.ff_widget_fuel, "+ Fuel  " + counts)
+                v.setTextViewText(R.id.ff_widget_water, "+8 oz  ·  " + water)
+            }
             return v
         }
+    }
+}
+
+class FuelForwardTimerWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        FuelForwardWidget.update(context, manager, ids, true)
     }
 }

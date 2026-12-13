@@ -1,23 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/ff_widget_root"
-    android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical" android:gravity="center_vertical"
-    android:padding="12dp" android:background="@drawable/fuel_forward_widget_bg">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:text="Fuel Forward" android:textColor="#A8E4A8" android:textStyle="bold" android:textSize="13sp" android:maxLines="1"/>
-        <TextView android:id="@+id/ff_widget_updated" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:textColor="#A8B9BC" android:textSize="10sp" android:maxLines="1" android:contentDescription="Last updated"/>
-    </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="4dp">
+    android:id="@+id/ff_widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center_vertical" android:padding="5dp"
+    android:background="@drawable/fuel_forward_widget_bg">
+    <LinearLayout android:id="@+id/ff_widget_summary" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="4dp">
         <TextView android:id="@+id/ff_widget_next" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:text="Open app to refresh" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="15sp" android:maxLines="2"/>
+            android:text="Next fueling" android:textColor="#FFFFFF" android:textSize="12sp" android:maxLines="1" android:ellipsize="end"/>
         <Chronometer android:id="@+id/ff_widget_clock" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginStart="6dp" android:textColor="#A8E4A8" android:textSize="16sp" android:visibility="gone" android:fontFamily="monospace"/>
+            android:textColor="#A8E4A8" android:textSize="15sp" android:textStyle="bold" android:visibility="gone" android:fontFamily="monospace"/>
+        <TextView android:id="@+id/ff_widget_status" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textColor="#A8E4A8" android:textSize="12sp" android:textStyle="bold"/>
     </LinearLayout>
-    <TextView android:id="@+id/ff_widget_meals" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="5dp" android:text="Fuelings —  ·  L&amp;G —" android:textColor="#E6EEEE" android:textSize="12sp" android:maxLines="1"/>
-    <TextView android:id="@+id/ff_widget_metrics" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="2dp" android:text="Steps —  ·  Water —" android:textColor="#E6EEEE" android:textSize="12sp" android:maxLines="1"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:id="@+id/ff_widget_fuel" android:layout_width="0dp" android:layout_height="34dp" android:layout_weight="1"
+            android:gravity="center" android:background="@drawable/fuel_widget_button" android:textColor="#A8E4A8" android:textSize="12sp" android:textStyle="bold" android:text="+ Fuel" android:maxLines="1"/>
+        <TextView android:id="@+id/ff_widget_water" android:layout_width="0dp" android:layout_height="34dp" android:layout_weight="1"
+            android:layout_marginStart="4dp" android:gravity="center" android:background="@drawable/fuel_widget_button" android:textColor="#C3E8FC" android:textSize="12sp" android:textStyle="bold" android:text="+8 oz" android:maxLines="1"/>
+    </LinearLayout>
 </LinearLayout>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/ff_widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center" android:padding="3dp"
+    android:background="@drawable/fuel_forward_widget_bg" android:contentDescription="Tap to log a fueling">
+    <Chronometer android:id="@+id/ff_widget_clock" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:textColor="#A8E4A8" android:textSize="14sp" android:textStyle="bold" android:fontFamily="monospace" android:visibility="gone" android:singleLine="true"/>
+    <TextView android:id="@+id/ff_widget_status" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:textColor="#A8E4A8" android:textSize="11sp" android:textStyle="bold" android:text="Tap to fuel" android:maxLines="1"/>
+    <TextView android:id="@+id/ff_widget_next" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:textColor="#FFFFFF" android:textSize="10sp" android:text="Fueling" android:maxLines="1"/>
+</LinearLayout>

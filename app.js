@@ -1218,6 +1218,13 @@ function renderWaterMeter(d,day=today(),now=Date.now()){
 function renderDailyTracking(d){renderComposition();renderWaterMeter(d)}
 function addWater(oz){if(!Number.isFinite(oz)||oz<1||oz>200)return;foodDay(today()).water.push({oz,time:Date.now(),zone:phoneZone()});routineSave();renderRoutine()}
 for(const oz of [8,12,20,40])$('water'+oz).onclick=()=>addWater(oz);
+// Home-screen actions use the existing dashboard logging functions.
+window.fuelForwardWidgetQuickLog=function(kind){
+ if(!window.ThriveHealth)return false;
+ if(kind==='fuel')return recordMeal('fuel')===true;
+ if(kind==='water8'){addWater(8);return true;}
+ return false;
+};
 
 var waterHistoryDate=null;
 function renderWaterHistory(){

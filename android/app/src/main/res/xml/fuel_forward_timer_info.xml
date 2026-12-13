@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="48dp" android:minHeight="48dp" android:targetCellWidth="1" android:targetCellHeight="1"
+    android:minResizeWidth="48dp" android:minResizeHeight="48dp" android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="1800000" android:initialLayout="@layout/fuel_forward_timer"
+    android:widgetCategory="home_screen"/>

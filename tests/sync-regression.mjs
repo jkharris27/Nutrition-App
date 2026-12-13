@@ -266,3 +266,19 @@ for(const relative of ['../app.js','../web-test/app.js']){
  assert.ok(!('fuelHistory' in x));
 }
 console.log('PASS: home widget snapshots reflect today’s data and optional fueling without modifying logs.');
+
+for(const relative of ['../app.js','../web-test/app.js']){
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');
+ const a=js.indexOf('window.fuelForwardWidgetQuickLog=function(kind){'),b=js.indexOf('\n};',a)+3;
+ assert.ok(a>=0&&b>a);
+ const calls=[],win={ThriveHealth:{}};
+ new Function('window','recordMeal','addWater',js.slice(a,b))(win,k=>{calls.push(k);return true},n=>calls.push(n));
+ assert.equal(win.fuelForwardWidgetQuickLog('fuel'),true);
+ assert.equal(win.fuelForwardWidgetQuickLog('water8'),true);
+ assert.equal(win.fuelForwardWidgetQuickLog('unknown'),false);
+ assert.deepEqual(calls,['fuel',8]);
+ win.ThriveHealth=null;
+ assert.equal(win.fuelForwardWidgetQuickLog('fuel'),false);
+ assert.deepEqual(calls,['fuel',8]);
+}
+console.log('PASS: widget quick actions share the original food and water log paths.');

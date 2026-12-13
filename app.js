@@ -339,8 +339,8 @@ function extraMessages(d){const {over,hit}=planExtraAssessment(d);return {over,h
 function projectMealPace(logs,day,now){
  const recorded=logs.filter(x=>Number.isFinite(x.time)&&x.time<=now).sort((a,b)=>a.time-b.time);
  const consumed=recorded.reduce((sum,x)=>sum+(x.quantity??1),0);
- const end=dayTime(day,preferredForDay(day).at(-1));
  const nominal=150*60000;
+ const end=recorded.length?recorded[0].time+5*nominal:dayTime(day,preferredForDay(day).at(-1));
  if(!recorded.length)return {consumed,future:0,total:consumed,excess:0,intervalMinutes:150};
  // Use the typical observed gap, bounded by the normal 2–3 hour range.
  // A single early meal is not enough to establish a faster pattern.
@@ -354,7 +354,7 @@ function projectMealPace(logs,day,now){
  const total=consumed+future;
  // Compare with the usual daily schedule as well as projected opportunities.
  // A faster morning pace should be visible before any actual allowance is exceeded.
- const expected=preferredForDay(day).filter(m=>dayTime(day,m)<=now).length;
+ const expected=Math.min(6,1+Math.floor(Math.max(0,now-recorded[0].time)/nominal));
  const ahead=recorded.length>=2&&now<=end&&future>0?Math.max(0,consumed-expected):0;
  const excess=typical>=150*60000&&gaps.every(g=>g>=120*60000)&&consumed===recorded.length?0:Math.max(0,total-6,ahead);
  // Do not label a lone, early standard portion as an established overage trend.
@@ -394,7 +394,7 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  const projectedExtra=forecast&&stages<6?Math.max(0,extras.snackUnits*6/stages-1,extras.condimentUnits*2/stages-1):0;
  const trends=projectedExtra>0&&extras.load>0;
  const pace=forecast&&!plannedMealsComplete(d.fuel)?projectMealPace(d.fuel,day,now):null;
- const ordered=d.fuel.filter(x=>Number.isFinite(x.time)).slice().sort((a,b)=>a.time-b.time),gaps=ordered.slice(1).map((x,i)=>(x.time-ordered[i].time)/60000);const lateGap=Math.max(0,...gaps.map(g=>g-180));const current=snapshot||day===activeFoodDate(), historical=!snapshot&&day<activeFoodDate(), due=snapshotDue===undefined?nextFuel(day,ordered,d.snacks):snapshotDue;const elapsedLate=due===null||optionalLongDayFueling(ordered)?0:current?Math.max(0,(now-due)/60000-30):historical&&ordered.length?Math.max(0,(dayTime(day,23*60+59)-due)/60000-30):0;const assessmentTime=historical?dayTime(day,preferredForDay(day).at(-1)+30):now;const expected=preferredForDay(day).filter(m=>dayTime(day,m)+30*60000<=assessmentTime).length;const missed=Math.max(0,expected-(Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2))));const recoveryFirstLate=Math.max(0,((ordered[0]?.time??now)-dayTime(day,preferredForDay(day)[0]))/60000-30);const snackTiming=snackTimingAssessment(ordered,d.snacks,logs=>baseNextFuel(day,logs));const adjustment=snackAdjustedTarget(baseNextFuel(day,ordered),ordered,d.snacks);const adjustedWaiting=adjustment.shifted&&due!==null&&now<=due+30*60000;const recovery=recoverableFuelTiming(snackTiming.effectiveGaps,recoveryFirstLate,elapsedLate,adjustedWaiting?0:missed,ordered.at(-1)?.time,assessmentTime);const snackTimingLoad=.55*(1-Math.exp(-snackTiming.debt/90));const timingRisk=Math.max(recovery.risk,Math.min(1,snackTiming.debt/180));const timingIssue=recovery.issue||snackTimingLoad>=.12;const trending=!over&&(trends||(pace?.excess??0)>1e-8||timingIssue);
+ const ordered=d.fuel.filter(x=>Number.isFinite(x.time)).slice().sort((a,b)=>a.time-b.time),gaps=ordered.slice(1).map((x,i)=>(x.time-ordered[i].time)/60000);const lateGap=Math.max(0,...gaps.map(g=>g-180));const current=snapshot||day===activeFoodDate(), historical=!snapshot&&day<activeFoodDate(), due=snapshotDue===undefined?nextFuel(day,ordered,d.snacks):snapshotDue;const elapsedLate=due===null||optionalLongDayFueling(ordered)?0:!ordered.length?0:current?Math.max(0,(now-due)/60000-30):historical?Math.max(0,(dayTime(day,23*60+59)-due)/60000-30):0;const assessmentTime=historical?dayTime(day,preferredForDay(day).at(-1)+30):now;const missed=0;const recoveryFirstLate=0;const snackTiming=snackTimingAssessment(ordered,d.snacks,logs=>baseNextFuel(day,logs));const adjustment=snackAdjustedTarget(baseNextFuel(day,ordered),ordered,d.snacks);const adjustedWaiting=adjustment.shifted&&due!==null&&now<=due+30*60000;const recovery=recoverableFuelTiming(snackTiming.effectiveGaps,recoveryFirstLate,elapsedLate,adjustedWaiting?0:missed,ordered.at(-1)?.time,assessmentTime);const snackTimingLoad=.55*(1-Math.exp(-snackTiming.debt/90));const timingRisk=Math.max(recovery.risk,Math.min(1,snackTiming.debt/180));const timingIssue=recovery.issue||snackTimingLoad>=.12;const trending=!over&&(trends||(pace?.excess??0)>1e-8||timingIssue);
  const risk=Math.max(0,Math.min(1,Math.max((pace?.excess??0)/6,projectedExtra,timingRisk,timingIssue?0.2:0)));
  const allowed=Math.max(Math.min(1,extras.snackUnits),Math.min(1,extras.condimentUnits/3));
  const base=Math.min(100,(planned+allowed*0.5)/6*100);
@@ -403,19 +403,19 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  // Assess actual gaps and the ability to fit remaining meals at least two hours apart.
  const remainingFor=(counts,f,g)=>Math.max(0,f-counts.fuel)+Math.max(0,g-counts.lean);
  const remaining=Math.min(remainingFor(c,5,1),remainingFor(c,4,2));
- const deadline=dayTime(day,23*60+59);
+ const deadline=Math.max(dayTime(day,23*60+59),(ordered[0]?.time??0)+5*150*60000);
  const lastTime=ordered.at(-1)?.time;
  const assessAt=historical?deadline:now;
- const firstLate=Math.max(0,((ordered[0]?.time??Math.min(assessAt,deadline))-dayTime(day,preferredForDay(day)[0]))/60000-30);
+ const firstLate=0;
  const openGap=remaining&&lastTime!=null?Math.max(0,(assessAt-lastTime)/60000-180):0;
  const cumulativeGapDeviation=firstLate+openGap+gaps.reduce((sum,g)=>sum+Math.max(0,g-180,120-g),0);
  const earliest=Math.max(assessAt,lastTime==null?dayTime(day,preferredForDay(day)[0]):lastTime+120*60000);
  const available=earliest<=deadline?1+Math.floor((deadline-earliest)/(120*60000)):0;
- const cannotFinish=remaining>available;
+ const cannotFinish=ordered.length>0&&remaining>available;
  // A late cluster of meals cannot erase a prior point when the regular schedule became impossible.
  const wasImpossible=ordered.some((entry,i)=>{
    const prior=mealCounts(ordered.slice(0,i)),left=Math.min(remainingFor(prior,5,1),remainingFor(prior,4,2));
-   const next=Math.max(entry.time,i?ordered[i-1].time+120*60000:dayTime(day,preferredForDay(day)[0]));
+   const next=Math.max(entry.time,i?ordered[i-1].time+120*60000:entry.time);
    const slots=next<=deadline?1+Math.floor((deadline-next)/(120*60000)):0;
    return left>slots;
  });
@@ -434,7 +434,7 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  const red=severe||severeTiming||combinedSevere;
  const severity=red?1:Math.min(0.74,Math.max(c.lean===2?0.3:0,observedLoad,forecastLoad));
  const recovered=c.fuel===4&&c.lean===2;
- const recoveryPossible=!red&&!historical&&c.fuel<=4&&c.lean<=2&&remainingFor(c,4,2)<=available;
+ const recoveryPossible=!red&&!historical&&c.lean===2&&c.fuel<=4&&remainingFor(c,4,2)<=available;
  const state=red?'red':recovered||c.lean===2||severity>=0.18||over||trending?'yellow':'green';
  const reasons=[];
  if(gumPieces>3&&extras.snackLoad>0)reasons.push('Gum contributes to extra intake');
@@ -455,7 +455,7 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  if(snackTimingLoad>=.12)reasons.push('Fueling too close to a substantial snack');
  if(wasImpossible&&!cannotFinish)reasons.push('Regular fueling schedule could no longer be completed');
  if(recovered&&!red)reasons.push('4 & 2 completed — a constructive alternative to abandoning the plan.');
- else if(recoveryPossible&&state==='yellow'&&(timingIssue||c.lean===2))reasons.push('You can still finish with 4 Fuelings and 2 Lean & Green meals rather than abandoning your plan.');
+ else if(recoveryPossible&&state==='yellow')reasons.push('You can still finish with 4 Fuelings and 2 Lean & Green meals.');
  if((historical||timingIssue)&&firstLate>0&&ordered.length)reasons.push('Late first meal');
  if((historical||timingIssue)&&(snackTiming.effectiveGaps.some(g=>g>180)||openGap>0&&!adjustedWaiting))reasons.push('More than 3 hours between meals');
  if((historical||timingIssue)&&gaps.some(g=>g<120))reasons.push('Meals less than 2 hours apart');
@@ -548,7 +548,8 @@ function wireSectionToggle(button,panel,onCollapse){
 }
 function nutritionMealCoaching(m,visual,historical,d,day,now=Date.now()){
  const counts=mealCounts(d.fuel),remaining=Math.max(0,5-counts.fuel)+Math.max(0,1-counts.lean),last=d.fuel.at(-1)?.time;
- const earliest=Math.max(now,last==null?dayTime(day,preferredForDay(day)[0]):last+120*60000),deadline=dayTime(day,preferredForDay(day).at(-1));
+ const first=d.fuel[0]?.time??now;
+ const earliest=Math.max(now,last==null?now:last+120*60000),deadline=Math.max(dayTime(day,23*60+59),first+5*150*60000);
  const fiveOnePossible=counts.fuel<=5&&counts.lean<=1&&(remaining===0||(earliest<=deadline&&1+Math.floor((deadline-earliest)/(120*60000))>=remaining));
  const next=nextFuel(day,d.fuel,d.snacks),optional=optionalLongDayFueling(d.fuel),nextHint=next===null||historical?'':optional?(next<=now?' If you expect to stay awake, consider another fueling.':' If staying up, consider another fueling at '+timeLabel(next)+'.'):next<=now?' Your next meal is due now.':' Aim for '+timeLabel(next)+'.';
  const state=visual.state||m.state;
@@ -556,7 +557,7 @@ function nutritionMealCoaching(m,visual,historical,d,day,now=Date.now()){
  const timing=/behind fueling|irregular fueling|hours between|hours apart|late first|missed fueling|missed Lean|ahead of schedule|regular fueling schedule|remaining meals|fueling too close/i.test(reasons);
  const intake=/gum|snack|condiment|extra carb|excess intake|carbohydrate-heavy|extra fueling|extra meal|exceeds both/i.test(reasons);
  const recovery=/4 & 2 completed/i.test(reasons);
- const possible=/You can still finish with 4 Fuelings/i.test(m.reasons.join(' '))&&!fiveOnePossible;
+ const possible=counts.lean===2&&/You can still finish with 4 Fuelings/i.test(m.reasons.join(' '));
  const snackShift=snackAdjustedTarget(baseNextFuel(day,d.fuel),d.fuel,d.snacks).shifted;
  if(!historical&&state!=='red'&&/fueling too close/i.test(reasons))return 'Your last fueling was too close to a substantial snack. Resume regular spacing.'+nextHint;
  if(!historical&&state!=='red'&&snackShift&&next>now)return 'A substantial snack shifted your next fueling target.'+nextHint;

@@ -379,3 +379,24 @@ for(const relative of ['../app.js','../web-test/app.js']){
  api.applyLabelValues({states:{}});assert.equal($('scan_grams').value,'');assert.equal($('scan_grams').dataset.nutrientStatus,'unknown');
 }
 console.log('PASS: label and manual values survive barcode lookup; failed label does not retain database nutrients');
+
+for(const relative of ['../app.js','../web-test/app.js']){
+ const src=readFileSync(new URL(relative,import.meta.url),'utf8');
+ const slice=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
+ const minute=60000,day='2030-01-06',at=(_,m)=>m*minute;
+ const counts=logs=>({fuel:logs.filter(x=>x.type==='fuel').length,lean:logs.filter(x=>x.type==='lean').length});
+ const complete=logs=>{const c=counts(logs);return c.fuel>=5&&c.lean>=1||c.fuel>=4&&c.lean>=2};
+ const optional=logs=>{const c=counts(logs);return c.fuel>=5&&c.lean===1};
+ const next=(day,logs)=>complete(logs)&&!optional(logs)?null:logs.length?logs.at(-1).time+150*minute:at(day,360);
+ const extras=()=>({gumPieces:0,solidSnacks:0,snackUnits:0,condimentUnits:0,snackLoad:0,condimentLoad:0,load:0,over:[]});
+ const args={dayTime:at,preferredForDay:()=>[360,510,660,810,960,1110],activeFoodDate:()=>day,mealCounts:counts,extraStats:()=>({snack:0,condiment:0,carb:0}),eligibleLongDayFuelings:()=>0,planExtraAssessment:extras,plannedMealsComplete:complete,optionalLongDayFueling:optional,nextFuel:next,baseNextFuel:next,snackTimingAssessment:logs=>({effectiveGaps:logs.slice(1).map((x,i)=>(x.time-logs[i].time)/minute),debt:0}),snackAdjustedTarget:t=>({shifted:false,target:t}),num:String,timeLabel:()=> '12:00 PM'};
+ const api=new Function(...Object.keys(args),slice('function projectMealPace(','function nutritionBarVisual(')+slice('function nutritionMealCoaching(','function nutritionCoachingSummary(')+slice('function compactFuelAdvice(','function compactWaterAdvice(')+';return {nutritionMeterState,nutritionMealCoaching,compactFuelAdvice} ')(...Object.values(args));
+ const assess=(fuel,m)=>{const d={fuel,snacks:[],condiments:[]},now=at(day,m),state=api.nutritionMeterState(d,{},true,day,now);const message=api.nutritionMealCoaching(state,{},false,d,day,now);return {state,message,compact:api.compactFuelAdvice(state,{},message)}};
+ const before=assess([],570);assert.equal(before.state.state,'green');assert.equal(before.state.severity,0);assert.equal(before.compact,'Fueling: ready to start.');
+ const first={time:at(day,570),type:'fuel'};
+ const lateStart=assess([first],597);assert.equal(lateStart.state.state,'green');assert.equal(lateStart.state.severity,0);assert.equal(lateStart.compact,'Fueling: on track.');assert.doesNotMatch(lateStart.message,/4 & 2|irregular/i);
+ const delayed=assess([first],780);assert.equal(delayed.state.state,'yellow');assert.match(delayed.state.reasons.join(' '),/Behind fueling schedule|More than 3 hours/);assert.doesNotMatch(delayed.message,/4 & 2/);
+ const regular=assess([first,{time:at(day,720),type:'fuel'}],750);assert.equal(regular.state.state,'green');
+ const lateEvening=assess([{time:at(day,1140),type:'fuel'}],1150);assert.equal(lateEvening.state.state,'green');
+}
+console.log('PASS: first meal anchors fueling, late starts are neutral, real meal gaps warn, no premature 4 & 2 suggestion.');

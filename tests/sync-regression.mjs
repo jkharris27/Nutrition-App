@@ -354,3 +354,12 @@ console.log('PASS: adaptive pacing learns successful timing, preserves goals, an
   if(parse("Total Carbohydrate 5g 15g\nAdded Sugars 1g").grams!==undefined) throw new Error("Conflicting carbohydrate amounts accepted");
   console.log("PASS: nutrition label OCR layouts");
 }
+
+for(const relative of ['../app.js','../web-test/app.js']){
+ const src=readFileSync(new URL(relative,import.meta.url),'utf8');
+ const parse=new Function(src.slice(src.indexOf('function normalizeNutritionRows('),src.indexOf('function productNameCandidates('))+';return parseNutritionLabel')();
+ const syrup=parse("Nutrition Facts\nAbout 24 servings\nper container\nServing size\n2 tbsp (30 mL)\nCalories\nper serving\n10\nAmount/serving\nTotal Fat 0g 0%\nSodium 50mg 2%\nTotal Carb. 3g 1%\nSugar Alcohol 2g\nProtein 0g\nNot a significant source of sat. fat, trans\nfat, cholest., fiber, total sugars, added\nsugars, vit. D, calcium, iron, and potas.\nIngredients: water, sorbitol");
+ assert.equal(syrup.grams,3);assert.equal(syrup.calories,10);assert.equal(syrup.serving,'2 tbsp (30 mL)');assert.equal(syrup.sugarAlcohol,2);assert.equal(syrup.fat,0);assert.equal(syrup.protein,0);assert.equal(syrup.states.protein,'reported');assert.equal(syrup.states.fiber,'notSignificant');assert.equal(syrup.states.sugar,'notSignificant');assert.equal(syrup.fiber,undefined);
+ assert.equal(parse('Protein ?g').states.protein,'unreadable');assert.equal(parse('Protein ?g').states.fiber,'unknown');assert.equal(parse('Nutrition Facts\nServing size 1 bar\nCalories 10\nTotal Carb. 3g\nProtein 0g\nTotal Fat 0g\nIngredients: water').states.fiber,'notListed');
+}
+console.log('PASS: syrup compact label, zero vs absent vs unreadable, and sugar alcohol');

@@ -321,3 +321,8 @@ main:has(#metricTrendPanel) #compositionExtra .compositionMetric{min-height:50px
 #scanFoodDialog .scan-catalog{margin:6px 0}
 #scanFoodDialog .scan-catalog .snackOptions:empty{display:none}
 #scanFoodDialog #scanStatus{font-size:13px;line-height:1.35;margin:8px 0}
+
+#scanFoodDialog .scan-field-state{display:block;font-size:11px;line-height:1.2;color:var(--muted);margin-top:3px}
+#scanFoodDialog .scan-field-state:empty{display:none}
+#scanFoodDialog .scan-nutrients input[data-nutrient-status="notListed"],#scanFoodDialog .scan-nutrients input[data-nutrient-status="notSignificant"]{border-color:var(--line)}
+#scanFoodDialog #scanNameChoices button{font-size:12px;min-height:32px;padding:6px 8px;white-space:normal}

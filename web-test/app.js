@@ -1520,40 +1520,46 @@ function normalizeNutritionRows(lines){
 function parseNutritionLabel(raw){
  const lines=String(raw||'').split(/\r?\n/).map(x=>x.trim().replace(/\u00a0/g,' ')).filter(Boolean);
  const stop=lines.findIndex(x=>/^ingredients?\b/i.test(x));
- const {normalized:panel,repaired}=normalizeNutritionRows(stop<0?lines:lines.slice(0,stop)),result={};if(repaired)result.repaired=true;
- if(panel.some(x=>/\bper (?:container|package|bottle|100\s*g|100\s*ml)\b/i.test(x))&&panel.some(x=>/\bper serving\b/i.test(x)))return {ambiguous:true};
+ const {normalized:panel,repaired}=normalizeNutritionRows(stop<0?lines:lines.slice(0,stop)),result={states:{}};if(repaired)result.repaired=true;
+ const headers=panel.filter((x,i)=>!/servings?\s+per\s+(?:container|package|bottle)/i.test(x)&&!(/^per\s+(?:container|package|bottle)$/i.test(x)&&/\bservings?\s*$/i.test(panel[i-1]||'')));
+ if(headers.some(x=>/\bper (?:container|package|bottle|100\s*g|100\s*ml)\b/i.test(x))&&headers.some(x=>/\bper serving\b/i.test(x)))return {ambiguous:true,states:{}};
  const unique=a=>[...new Set(a)];
  const portion=/^(?:\d+(?:[ .\/]\d+)*|[½¼¾⅓⅔])\s*(?:bags?|packets?|packages?|pieces?|sticks?|cups?|tablespoons?|teaspoons?|tbsp|tsp|scoops?|bars?|cookies?|crackers?|slices?|containers?|bottles?|pouches?|oz|fl\s*oz|g|grams?|ml)\b/i;
  const servings=panel.filter(x=>/^serving size\b/i.test(x));
  if(servings.length===1){let v=servings[0].replace(/^serving size\s*:?\s*/i,'').trim();if(!v){const next=panel[panel.indexOf(servings[0])+1]||'';if(portion.test(next))v=next;else{const detached=unique(panel.filter(x=>portion.test(x)&&/\(\s*\d+(?:\.\d+)?\s*(?:g|ml)\s*\)/i.test(x)));if(detached.length===1){v=detached[0];result.detached=true}}}if(v)result.serving=v.slice(0,120)}
- const fields={calories:/^calories\b/i,grams:/^total\s+carbohydrate(?:s)?\b|^total\s+carbs?\b/i,fiber:/^(?:dietary\s+)?fi(?:b|br)er\b/i,sugar:/^total\s+sugars?\b/i,protein:/^protein\b/i,fat:/^total\s+fat\b/i};
+ const fields={calories:/^calories\b/i,grams:/^total\s+carbohydrate(?:s)?\b|^total\s+carbs?\b\.?/i,fiber:/^(?:dietary\s+)?fi(?:b|br)er\b/i,sugar:/^total\s+sugars?\b/i,protein:/^protein\b/i,fat:/^total\s+fat\b/i,sugarAlcohol:/^sugar\s+alcohols?\b/i};
+ const footer=panel.join(' ').match(/\bnot\s+a\s+significant\s+source\s+of\s+(.+)/i)?.[1]||'';
+ const ns={fiber:/\bfib(?:er|re)\b/i,sugar:/\btotal\s+sugars?\b/i,grams:/\btotal\s+carb/i,protein:/\bprotein\b/i,fat:/\btotal\s+fat\b/i,calories:/\bcalories\b/i,sugarAlcohol:/\bsugar\s+alcohols?\b/i};
+ const complete=panel.some(x=>/^nutrition\b/i.test(x))&&!!result.serving&&['calories','grams','protein','fat'].every(k=>panel.some(x=>fields[k].test(x)))&&(stop>=0||!!footer||panel.some(x=>/daily value.*(?:tells|based)|2,?000 calories/i.test(x)));
  for(const [key,pattern] of Object.entries(fields)){
-  const rows=panel.filter(x=>pattern.test(x));if(!rows.length)continue;
+  const rows=panel.filter(x=>pattern.test(x));if(!rows.length){result.states[key]=ns[key].test(footer)?'notSignificant':complete?'notListed':'unknown';continue;}
   const read=tail=>{const m=tail.trim().match(key==='calories'?/^(?:[:–—-]\s*)?(\d{1,4})(?:\s*kcal)?$/i:/^(?:(<|less than)\s*)?(\d+(?:[.,]\d+)?|\.\d+)\s*(?:g|grams?)\s*(?:\(?\d+(?:\.\d+)?\s*%\)?)?$/i);if(!m)return null;return key==='calories'?+m[1]:m[1]?'<'+Number(m[2].replace(',','.')):Number(m[2].replace(',','.'))};
   const values=[];
   for(const row of rows){
    const i=panel.indexOf(row),tail=row.replace(pattern,'').replace(/^\s*[:–—-]\s*/,'').trim();
    let v=read(tail);
+   if(key==='calories'&&/^per\s+serving$/i.test(tail))v=read(panel[i+1]||'');
    if(v===null && (!tail||/^(?:(?:<|less than)\s*)?(?:\d+(?:[.,]\d+)?|\.\d+)$/.test(tail))){
     const next=panel[i+1]||'',after=panel[i+2]||'';
     if(tail&&key!=='calories'&&/^(?:g|grams?)\s*(?:\d+\s*%)?$/i.test(next))v=read(tail+' '+next);
     else if(!tail){
      const adjacent=read(next);
+     if(key==='calories'&&/^per\s+serving$/i.test(next))v=read(after);
      if(adjacent!==null&&read(after)===null)v=adjacent;
      else if(key!=='calories'&&/^(?:<\s*)?\d+(?:[.,]\d+)?$/.test(next)&&/^(?:g|grams?)\s*(?:\d+\s*%)?$/i.test(after))v=read(next+' '+after);
-     else if(key==='calories'){const nums=panel.filter(x=>/^\d{1,4}$/.test(x)).map(Number);if(nums.length===1&&nums[0]<=2000)v=nums[0]}
+     else if(key==='calories'&&v===null){const nums=panel.filter(x=>/^\d{1,4}$/.test(x)).map(Number);if(nums.length===1&&nums[0]<=2000)v=nums[0]}
     }
     if(v!==null)result.detached=true;
    }
    if(v!==null)values.push(v);
   }
-  const distinct=unique(values);if(distinct.length===1)result[key]=distinct[0];
+  const distinct=unique(values);if(distinct.length===1){result[key]=distinct[0];result.states[key]='reported'}else result.states[key]='unreadable';
  }
  return result;
 }
 function productNameCandidates(raw){
  const lines=String(raw||'').split(/\r?\n/).map(x=>x.trim().replace(/\s+/g,' ')).filter(Boolean);
- return [...new Set(lines.filter(x=>x.length<=80&&/[a-z]{2,}/i.test(x)&&!/\b(?:nutrition facts|serving size|ingredients|net wt|net weight|calories|daily value|gluten free|sugar free|high protein|low carb|per serving|made with|best before|distributed by)\b/i.test(x)&&!/^\d/.test(x)&&!/\b\d+\s*(?:g|mg|oz|kcal)\b/i.test(x)&&!/https?:|www\./i.test(x)))].slice(0,8);
+ return [...new Set(lines.filter(x=>x.length<=80&&/[a-z]{2,}/i.test(x)&&!/\b(?:nutrition facts|serving size|ingredients|net wt|net weight|calories|daily value|gluten free|sugar free|high protein|low carb|per serving|made with|best before|distributed by)\b/i.test(x)&&!/^\d/.test(x)&&!/\b\d+\s*(?:g|mg|oz|kcal)\b/i.test(x)&&!/https?:|www\./i.test(x)&&!/(?:\bnet\s*\d|\bfl\s*oz\b|^natural\s*&\s*artificial|^original flavor$)/i.test(x)))].slice(0,5);
 }
 function parseScanAmount(value){
  const s=String(value??'').trim();if(!s)return {value:null};
@@ -1563,7 +1569,14 @@ function parseScanAmount(value){
 }
 
 const MEAL_VISION_URL='https://fuel-forward-meal-vision.harrisj1122.workers.dev/analyze';
-const scanFields=['calories','grams','fiber','sugar','protein','fat'];
+const scanFields=['calories','grams','fiber','sugar','protein','fat','sugarAlcohol'];
+const scanStateLabels={reported:'Printed on label',notListed:'Not listed',notSignificant:'Not significant',unreadable:'Unreadable',unknown:'Not detected',database:'Database — verify',estimated:'Estimated',manual:'Entered manually'};
+function setScanField(k,v,state){
+ const el=$('scan_'+k);el.value=v??'';el.dataset.nutrientStatus=Object.hasOwn(scanStateLabels,state)?state:'unknown';el.placeholder=el.value===''?scanStateLabels[el.dataset.nutrientStatus]:'Unknown';
+ $('scan_state_'+k).textContent=el.value===''?'':scanStateLabels[el.dataset.nutrientStatus];
+}
+function scanNeedsReview(k){const el=$('scan_'+k);return el.value===''&&!['notListed','notSignificant'].includes(el.dataset.nutrientStatus)}
+
 let scanSupported=false,scanBarcodeSupported=false,scanMealSupported=false,scanMealVisionSupported=false,scanPending=null,scanSerial=0,scanTarget='nutrition',scanMeta={},scanLabel={},webMealPhotoURL='';
 const scanKinds=['fuel','lean','snack','condiment'];
 function normalizeBarcode(v){
@@ -1600,7 +1613,7 @@ function fillScanFood(food){
  resetMealReview();
  scanMeta={barcode:normalizeBarcode(food.barcode),source:food.source||'saved catalog',estimated:!!food.estimated,notes:food.notes||''};
  $('scanBarcode').value=scanMeta.barcode||'';$('scanName').value=food.name||'';$('scanServing').value=food.serving||'';
- for(const k of scanFields)$('scan_'+k).value=food[k]??(food[k+'UpperBound']!=null?'<'+food[k+'UpperBound']:'');
+ for(const k of scanFields){const v=food[k]??(food[k+'UpperBound']!=null?'<'+food[k+'UpperBound']:'');setScanField(k,v,food.nutrientStatus?.[k]||(v===''?'unknown':food.estimated?'estimated':food.source?.includes('Open Food Facts')?'database':'manual'));}
  $('scanMealEstimate').textContent=scanMeta.notes;$('scanMealEstimate').hidden=!scanMeta.notes;scanControls();
 }
 function scanControls(){
@@ -1614,7 +1627,7 @@ function scanControls(){
  for(const id of ['scanLog','scanSave','scanBoth'])$(id).disabled=busy||editing;
 }
 function openFoodScanner(){
- if($('scanFoodDialog').open)return;$('scanFoodForm').reset();$('scanSaved').replaceChildren();$('scanBarcode').value='';$('scanMealNotes').value='';$('scanBarcodeState').textContent='';$('scanFallback').open=true;$('scanMealSection').open=false;$('scanMealEstimate').hidden=true;$('scanMealEstimate').textContent='';$('scanFrontText').textContent='';$('scanFrontDetails').hidden=true;$('scanFrontDetails').open=false;$('scanRawDetails').open=false;$('scanNameChoices').replaceChildren();$('scanFrontState').textContent='';$('scanLabelState').textContent='';scanPending=null;scanMeta={};scanLabel={};clearMealPhoto();
+ if($('scanFoodDialog').open)return;$('scanFoodForm').reset();$('scanSaved').replaceChildren();$('scanBarcode').value='';$('scanMealNotes').value='';$('scanBarcodeState').textContent='';$('scanFallback').open=true;$('scanMealSection').open=false;$('scanMealEstimate').hidden=true;$('scanMealEstimate').textContent='';$('scanFrontText').textContent='';$('scanFrontDetails').hidden=true;$('scanFrontDetails').open=false;$('scanRawDetails').open=false;$('scanNameChoices').replaceChildren();$('scanFrontState').textContent='';$('scanLabelState').textContent='';scanPending=null;scanMeta={};scanLabel={};for(const k of scanFields)setScanField(k,'','unknown');clearMealPhoto();
  const last=routine.lastScanDiagnostics;$('scanRawText').textContent=last?'Previous scan (not applied to this food):\n'+last.text:'';$('scanRawDetails').hidden=!last;
  $('scanStatus').textContent=scanBarcodeSupported?'Choose a barcode, nutrition label, or meal photo.':window.ThriveHealth?'Install the latest Android APK for barcode and meal scanning.':'Look up UPC digits or choose a barcode photo on supported browsers. Photograph the label or enter values manually.';
  $('scanFoodDialog').showModal();scanControls();
@@ -1632,30 +1645,26 @@ function offProduct(p,code){
  const get=k=>serving&&validNumber(n[k+'_serving'])?n[k+'_serving']:null;
  const round=v=>v===null?null:Math.round(v*100)/100;
  let carb=get('carbohydrates-total'),available=get('carbohydrates'),fiber=get('fiber');
- if(carb===null&&available!==null&&fiber!==null)carb=available+fiber;
- const fields={calories:get('energy-kcal'),grams:carb,fiber,sugar:get('sugars'),protein:get('proteins'),fat:get('fat')};
- for(const k of scanFields)food[k]=round(fields[k]);
+ if(carb===null&&available!==null&&fiber!==null&&get('polyols')===0)carb=available+fiber;
+ const fields={calories:get('energy-kcal'),grams:carb,fiber,sugar:get('sugars'),protein:get('proteins'),fat:get('fat'),sugarAlcohol:get('polyols')};
+ food.nutrientStatus={};for(const k of scanFields){food[k]=round(fields[k]);food.nutrientStatus[k]=food[k]===null?'unknown':'database';}
  return food;
 }
 function sameServing(a,b){const norm=s=>String(s||'').toLowerCase().replace(/[\s.,()]/g,'');return !!norm(a)&&norm(a)===norm(b)}
 function applyLabelValues(parsed){
- if(parsed.ambiguous)return;
- const has=scanFields.some(k=>parsed[k]!=null);if(!has&&!parsed.serving)return;
- const old=$('scanServing').value.trim();
- // Do not silently combine nutrients that may refer to different portions.
- if(has&&(!parsed.serving||!sameServing(old,parsed.serving))&&scanFields.some(k=>$('scan_'+k).value!=='')){
-  if(!parsed.serving){$('scanStatus').textContent='Label serving size was not recognized. Compare with the existing serving before replacing values.';return}
-  for(const k of scanFields)$('scan_'+k).value='';
- }
- if(parsed.serving)$('scanServing').value=parsed.serving;
- for(const k of scanFields)if(parsed[k]!=null)$('scan_'+k).value=parsed[k];
- if(has){scanMeta.source=scanMeta.source?.includes('Open Food Facts')?'Open Food Facts + photographed label (review serving)':'photographed nutrition label';scanMeta.estimated=false;}
+ if(!parsed||!parsed.states)return;
+ const relevant=parsed.serving||Object.values(parsed.states).some(x=>x!=='unknown');
+ if(!relevant&&!parsed.ambiguous)return;
+ // Never silently retain database numbers after a photographed nutrition panel.
+ for(const k of scanFields)setScanField(k,parsed.ambiguous?'':parsed[k],parsed.ambiguous?'unreadable':parsed.states[k]||'unknown');
+ $('scanServing').value=parsed.ambiguous?'':parsed.serving||'';
+ scanMeta.source='photographed nutrition label';scanMeta.estimated=false;
 }
-function missingScan(){return !$('scanName').value.trim()||!$('scanServing').value.trim()||scanFields.some(k=>$('scan_'+k).value==='')}
+function missingScan(){return !$('scanName').value.trim()||!$('scanServing').value.trim()||scanFields.some(k=>k!=='sugarAlcohol'&&scanNeedsReview(k))}
 function lookupResult(food,code,kind){
  if(food){fillScanFood({...food,barcode:code});if(kind){$('scanKind').value=kind;renderScanCatalog()}}
  else{scanMeta.barcode=code;$('scanBarcode').value=code}
- if(Object.keys(scanLabel).length)applyLabelValues(scanLabel);
+ if(scanLabel.states)applyLabelValues(scanLabel);
  const incomplete=missingScan();$('scanFallback').open=true;
  $('scanBarcodeState').textContent=food?(kind?'Found in your catalog.':'Found in Open Food Facts.'): 'Product not found or lookup unavailable.';
  $('scanStatus').textContent=(food?'Review the product and per-serving amounts. ':'')+(incomplete?'Some details are missing. Use a label or front photo, or enter them manually.':'Confirm the category and log or save.');
@@ -1663,7 +1672,7 @@ function lookupResult(food,code,kind){
 async function lookupFoodBarcode(raw,parsed={}){
  const code=normalizeBarcode(raw);if(!code){$('scanStatus').textContent='Enter a valid UPC or EAN including its check digit.';return}
  if(scanPending!==null)return;
- scanLabel=parsed;const existingId=barcodeIdentity(scanMeta.barcode);
+ const existingId=barcodeIdentity(scanMeta.barcode);scanLabel=existingId&&existingId!==barcodeIdentity(code)?{}:parsed;
  if(existingId&&existingId!==barcodeIdentity(code)){fillScanFood({barcode:code});$('scanKind').value='';renderScanCatalog()}
  $('scanBarcode').value=code;scanMeta.barcode=code;
  const hit=catalogBarcode(code);if(hit){lookupResult(hit.food,code,hit.kind);return}
@@ -1794,7 +1803,7 @@ function applyFoodScan(msg){
  if(scanTarget==='front'){
   if(!raw.trim()){$('scanStatus').textContent=msg.status||'No product name found.';return}
   const candidates=productNameCandidates(raw);$('scanFrontText').textContent=raw;$('scanFrontDetails').hidden=false;$('scanFrontState').textContent='Front photo read';const box=$('scanNameChoices');box.replaceChildren();
-  const suggestions=[...new Set([candidates.slice(0,3).join(' ').slice(0,80),...candidates])].filter(Boolean);
+  const suggestions=[...new Set([candidates.slice(0,4).join(' ').slice(0,80),candidates.slice(0,2).join(' ').slice(0,80)])].filter(Boolean);
   for(const name of suggestions){const b=document.createElement('button');b.type='button';b.textContent=name;b.onclick=()=>{$('scanName').value=name;};box.append(b)}
   if(!$('scanName').value.trim()&&suggestions.length)$('scanName').value=suggestions[0];
   $('scanStatus').textContent='Confirm or edit the suggested product name.';return;
@@ -1806,7 +1815,7 @@ function applyFoodScan(msg){
  if(codes.length>1&&scanTarget==='barcode'){$('scanStatus').textContent='Multiple barcodes found. Enter the product’s UPC manually.';scanLabel=parsed;return}
  if(scanTarget==='barcode'){$('scanFallback').open=true;$('scanStatus').textContent='No single UPC recognized. Enter the printed digits or use a clear label photo.'}
  else $('scanStatus').textContent=parsed.ambiguous?'Multiple nutrition columns detected. Enter per-serving values manually.':raw.trim()?'Review extracted values and fill any gaps.':msg.status||'No label text found.';
- if(raw.trim()){applyLabelValues(parsed);const missing=scanFields.filter(k=>$('scan_'+k).value==='').map(k=>({grams:'total carbs',sugar:'total sugars',fat:'total fat'}[k]||k));$('scanLabelState').textContent=missing.length?'Still missing: '+missing.join(', '):'All six nutrition fields filled — verify against label';if(!parsed.ambiguous&&missing.length)$('scanStatus').textContent='Check missing values below. Retake the label if needed.';}
+ if(raw.trim()&&scanTarget==='nutrition'){scanLabel=parsed;applyLabelValues(parsed);const missing=scanFields.filter(k=>k!=='sugarAlcohol'&&scanNeedsReview(k)).map(k=>({grams:'total carbs',sugar:'total sugars',fat:'total fat'}[k]||k));$('scanLabelState').textContent=missing.length?'Review: '+missing.join(', '):'Label values read — verify';if(!parsed.ambiguous&&(missing.length||!parsed.serving))$('scanStatus').textContent='Review unreadable or undetected values and serving size.';}
 }
 async function readWebFoodPhoto(file,target){
  if(!file||scanPending!==null||!$('scanFoodDialog').open)return;
@@ -1848,7 +1857,7 @@ function finishFoodScan(mode){
  const food={name,serving:$('scanServing').value.trim(),source:scanMeta.source||'manual nutrition entry',estimated:!!scanMeta.estimated};
  if(scanMeta.notes)food.notes=scanMeta.notes;
  const code=normalizeBarcode(scanMeta.barcode);if(code&&!food.estimated)food.barcode=code;
- for(const k of scanFields){const el=$('scan_'+k),v=parseScanAmount(el.value);if(v.invalid){$('scanStatus').textContent='Enter a valid nonnegative amount, or a label value such as <1.';el.focus();return}food[k]=v.value;if(v.upperBound!=null)food[k+'UpperBound']=v.upperBound;}
+ food.nutrientStatus={};for(const k of scanFields){const el=$('scan_'+k),v=parseScanAmount(el.value);food.nutrientStatus[k]=el.dataset.nutrientStatus||'unknown';if(v.invalid){$('scanStatus').textContent='Enter a valid nonnegative amount, or a label value such as <1.';el.focus();return}food[k]=v.value;if(v.upperBound!=null)food[k+'UpperBound']=v.upperBound;}
  const quantity=$('scanQuantity').valueAsNumber;
  if(food.grams===null&&!confirm(food.gramsUpperBound!=null?'Less-than carbs will be saved as a bound. Continue?':'Total carbs are unknown. Continue without guessing?'))return;
  if(mode!=='log'){const list=scanCatalog(kind),idx=scanCatalogIndex(list,food);if(idx>=0&&!confirm('Replace the matching saved item?'))return;}
@@ -1860,6 +1869,7 @@ function finishFoodScan(mode){
  $('scanStatus').textContent=mode==='save'?'Saved to catalog.':mode==='log'?'Food logged.':'Food logged and saved to catalog.';
  if(mode!=='save')$('scanFoodDialog').close();
 }
+for(const k of scanFields)$('scan_'+k).addEventListener('input',()=>{const el=$('scan_'+k);el.dataset.nutrientStatus=el.value.trim()?'manual':'unknown';el.placeholder='Not detected';$('scan_state_'+k).textContent=el.value.trim()?'Entered manually':''});
 $('scanKind').onchange=renderScanCatalog;$('scanFoodClose').onclick=()=>$('scanFoodDialog').close();
 $('scanFoodDialog').addEventListener('close',()=>{scanPending=null;clearMealPhoto();scanControls()});
 $('scanLookup').onclick=()=>lookupFoodBarcode($('scanBarcode').value,scanLabel);

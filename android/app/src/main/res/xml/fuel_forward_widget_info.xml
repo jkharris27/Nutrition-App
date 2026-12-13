@@ -1,6 +1,2 @@
 <?xml version="1.0" encoding="utf-8"?>
-<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="180dp" android:minHeight="58dp" android:targetCellWidth="3" android:targetCellHeight="1"
-    android:minResizeWidth="180dp" android:minResizeHeight="58dp" android:resizeMode="horizontal|vertical"
-    android:updatePeriodMillis="1800000" android:initialLayout="@layout/fuel_forward_widget"
-    android:widgetCategory="home_screen"/>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" android:minWidth="180dp" android:minHeight="108dp" android:targetCellWidth="3" android:targetCellHeight="2" android:minResizeWidth="180dp" android:minResizeHeight="108dp" android:resizeMode="horizontal|vertical" android:updatePeriodMillis="1800000" android:initialLayout="@layout/fuel_forward_widget" android:widgetCategory="home_screen"/>

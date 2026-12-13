@@ -187,9 +187,24 @@ function homeWidgetSnapshot(d,local,target,now,goal,waterGoal,day){
  const water=(local.water||[]).reduce((n,x)=>n+(Number.isFinite(x.oz)?Math.max(0,x.oz):0),0);
  return {action:'homeWidgetSnapshot',day,target:target??0,optional,kind:optional?'fueling':plannedMealsComplete(d.fuel)?'complete':nextName(d.fuel),fuel:counts.fuel,lean:counts.lean,fuelGoal:counts.lean>=2?4:5,leanGoal:counts.lean>=2?2:1,steps:available?Math.max(0,Math.round(local.steps)):-1,stepGoal:goal,water:Math.round(water*10)/10,waterGoal,updated:now};
 }
+function widgetDashboardFields(s,day,local,now){
+ const position=nutritionDayPosition(s.day,now,s.day),available=s.steps>=0;
+ const steps=stepPaceState(available?s.steps:0,s.stepGoal,position,available);
+ const water=waterPaceState(s.water,s.waterGoal,position);
+ const rows=workoutRows(),challenge=challengePaceState(rows,baseCount());
+ const index=diff(parse(s.day),parse(state.start)),entry=state.logs[s.day],scheduled=index>=0&&index<rows.length;
+ const workout=!scheduled||entry?.rest?'neutral':workoutComplete(entry)?'green':position>=100?'red':position>=80?'yellow':'green';
+ const stale=available&&['Health Connect','Google Health'].includes(local.stepSource)&&Number.isFinite(local.stepsReadAt)&&now-local.stepsReadAt>30*60000;
+ const overall=overallDayState(overallFuelState,water.state,stale?'neutral':steps.state,workout,challenge.state,position);
+ const weight=Object.keys(routine.days).filter(d=>d<=s.day).sort().map(d=>({date:d,value:compositionDay(d,routine.days[d]).weightLb?.value})).filter(x=>Number.isFinite(x.value)&&x.value>0);
+ const latest=weight.at(-1),recent=weight.filter(x=>x.date>=iso(add(parse(s.day),-29)));
+ const coach=id=>{const el=$(id);return el&&!el.hidden?el.textContent:''};
+ return {...s,fuelProgress:nutritionDayPosition(day,now,day),fuelState:overallFuelState,stepsProgress:position,stepsState:steps.state,waterProgress:water.progress*100,waterState:water.state,challengeProgress:challenge.progress*100,challengeState:challenge.state,overallProgress:position,overallState:overall.state,
+ weight:latest?.value??null,weightDate:latest?.date??'',weightTrend:coach('coachWeight'),weightSeries:recent.map(x=>x.value),coach:[coach('coachFuel'),coach('coachWater'),coach('coachActivity')].filter(Boolean)};
+}
 function publishHomeWidget(day,d,target,now){
  if(!window.ThriveHealth)return;
- try{const localDay=today(),local=foodDay(localDay);window.ThriveHealth.postMessage(JSON.stringify(homeWidgetSnapshot(d,local,target,now,routine.goal,routine.waterGoal,localDay)))}catch(e){}
+ try{const localDay=today(),local=foodDay(localDay);window.ThriveHealth.postMessage(JSON.stringify(widgetDashboardFields(homeWidgetSnapshot(d,local,target,now,routine.goal,routine.waterGoal,localDay),day,local,now)))}catch(e){}
 }
 function renderRoutine(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel,d.snacks),now=Date.now(),complete=plannedMealsComplete(d.fuel),optional=optionalLongDayFueling(d.fuel);$('fuelBar').hidden=true;$('fuelLabel').textContent=optional?'Next, if still awake':complete?'Daily fuelings complete':'Next: '+nextName(d.fuel);$('fuelTarget').textContent=target===null?'':timeLabel(target);$('fuelCountdown').textContent=target===null?'✓':now>=target?(optional?'Optional':'Due now'):countdown(target-now);$('fuelNow').disabled=false;$('leanNow').disabled=false;$('fuelNow').textContent='Fueling';renderExtras(d);
 renderFoodHistory(day);syncFuelAlarm();publishHomeWidget(day,d,target,now);
@@ -1222,7 +1237,10 @@ for(const oz of [8,12,20,40])$('water'+oz).onclick=()=>addWater(oz);
 window.fuelForwardWidgetQuickLog=function(kind){
  if(!window.ThriveHealth)return false;
  if(kind==='fuel')return recordMeal('fuel')===true;
- if(kind==='water8'){addWater(8);return true;}
+ if(kind==='lean')return recordMeal('lean')===true;
+ if(/^water(8|12|20|40)$/.test(kind)){addWater(Number(kind.slice(5)));return true;}
+ if(kind==='snack'||kind==='condiment'){openExtra(kind);return true;}
+ if(kind==='scan'){openFoodScanner();return true;}
  return false;
 };
 

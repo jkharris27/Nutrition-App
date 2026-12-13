@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
     private fun acceptWidgetIntent(incoming: Intent?) {
         val kind = FuelForwardWidget.takeAction(this, incoming) ?: return
         widgetQueue.addLast(kind)
-        widgetReturn = true
+        widgetReturn = kind !in setOf("snack", "condiment", "scan")
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -112,7 +112,13 @@ class MainActivity : ComponentActivity() {
                     widgetReturn = false
                     Toast.makeText(this, "Entry not added. Check Fuel Forward.", Toast.LENGTH_SHORT).show()
                 } else {
-                    Toast.makeText(this, if (kind == "fuel") "Fueling added" else "8 oz water added", Toast.LENGTH_SHORT).show()
+                    val message = when {
+                        kind == "fuel" -> "Fueling added"
+                        kind == "lean" -> "Lean & Green added"
+                        kind.startsWith("water") -> kind.removePrefix("water") + " oz water added"
+                        else -> null
+                    }
+                    if (message != null) Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
                 }
                 if (widgetQueue.isNotEmpty()) dispatchWidgetAction()
                 else if (widgetReturn) {

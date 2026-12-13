@@ -7,6 +7,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.text.format.DateFormat
 import android.view.View
 import android.widget.RemoteViews
@@ -19,7 +25,7 @@ import java.util.UUID
 /** Local snapshots and authenticated shortcuts into the existing food and water logs. */
 class FuelForwardWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        update(context, manager, ids, false)
+        update(context, manager, ids, false, false)
     }
     companion object {
         private const val QUICK_ACTION = "com.thrivestride.app.WIDGET_QUICK_LOG"
@@ -38,7 +44,7 @@ class FuelForwardWidget : AppWidgetProvider() {
             incoming.removeExtra("widgetKey")
             incoming.removeExtra("widgetKind")
             incoming.action = null
-            return kind?.takeIf { it == "fuel" || it == "water8" }
+            return kind?.takeIf { it in setOf("fuel","lean","water8","water12","water20","water40","snack","condiment","scan") }
         }
         private fun shortcut(c: Context, kind: String, code: Int): PendingIntent {
             val intent = Intent(c, MainActivity::class.java)
@@ -49,7 +55,7 @@ class FuelForwardWidget : AppWidgetProvider() {
         fun save(c: Context, request: JSONObject) {
             if (request.optString("day") != LocalDate.now().toString()) return
             val snapshot = JSONObject()
-            for (key in listOf("day","target","optional","kind","fuel","lean","fuelGoal","leanGoal","steps","stepGoal","water","waterGoal","updated")) {
+            for (key in listOf("day","target","optional","kind","fuel","lean","fuelGoal","leanGoal","steps","stepGoal","water","waterGoal","updated","fuelProgress","fuelState","stepsProgress","stepsState","waterProgress","waterState","challengeProgress","challengeState","overallProgress","overallState","weight","weightDate","weightTrend","weightSeries","coach")) {
                 if (request.has(key)) snapshot.put(key, request.get(key))
             }
             prefs(c).edit().putString("summary", snapshot.toString()).apply()
@@ -59,12 +65,43 @@ class FuelForwardWidget : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(c)
             update(c, manager, manager.getAppWidgetIds(ComponentName(c, FuelForwardWidget::class.java)), false)
             update(c, manager, manager.getAppWidgetIds(ComponentName(c, FuelForwardTimerWidget::class.java)), true)
+            update(c, manager, manager.getAppWidgetIds(ComponentName(c, FuelForwardDashboardWidget::class.java)), false, true)
         }
-        fun update(c: Context, manager: AppWidgetManager, ids: IntArray, tiny: Boolean) {
-            if (ids.isNotEmpty()) manager.updateAppWidget(ids, views(c, tiny))
+        fun update(c: Context, manager: AppWidgetManager, ids: IntArray, tiny: Boolean, large: Boolean = false) {
+            if (ids.isNotEmpty()) manager.updateAppWidget(ids, views(c, tiny, large))
         }
-        private fun views(c: Context, tiny: Boolean): RemoteViews {
-            val v = RemoteViews(c.packageName, if (tiny) R.layout.fuel_forward_timer else R.layout.fuel_forward_widget)
+        private fun meter(progress: Double, state: String): Bitmap {
+            val w = 360; val h = 12
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp); val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            p.color = Color.parseColor("#48585B")
+            canvas.drawRoundRect(0f, 0f, w.toFloat(), h.toFloat(), 6f, 6f, p)
+            if (state == "neutral") return bmp
+            val green = Color.parseColor("#70BD79")
+            val color = when(state) { "yellow" -> Color.parseColor("#EFC453"); "red" -> Color.parseColor("#EE8078"); else -> green }
+            val width = (w * progress.coerceIn(0.0,100.0) / 100.0).toFloat().let { if (state == "green") it else maxOf(8f,it) }
+            if (width > 0) {
+                p.shader = LinearGradient(0f,0f,width,0f,green,color,Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(0f,0f,width,h.toFloat(),6f,6f,p)
+            }
+            return bmp
+        }
+        private fun weightGraph(s: JSONObject): Bitmap {
+            val w = 360; val h = 44
+            val bmp = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val a = s.optJSONArray("weightSeries") ?: return bmp
+            val values = (0 until a.length()).map { a.optDouble(it,Double.NaN) }.filter { it.isFinite() }
+            if(values.size < 2) return bmp
+            val lo = values.minOrNull() ?: return bmp
+            val hi = values.maxOrNull() ?: return bmp
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#A8E4A8"); strokeWidth = 2.5f; strokeCap = Paint.Cap.ROUND }
+            fun y(v: Double) = if(hi==lo) h/2f else (h-4f-((v-lo)/(hi-lo)*(h-8)).toFloat())
+            for(i in 1 until values.size) canvas.drawLine((i-1)*(w-6f)/(values.size-1)+3f,y(values[i-1]),i*(w-6f)/(values.size-1)+3f,y(values[i]),p)
+            return bmp
+        }
+        private fun views(c: Context, tiny: Boolean, large: Boolean): RemoteViews {
+            val v = RemoteViews(c.packageName, if (tiny) R.layout.fuel_forward_timer else if (large) R.layout.fuel_forward_dashboard else R.layout.fuel_forward_widget)
             val open = PendingIntent.getActivity(c, 712, Intent(c, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -78,6 +115,11 @@ class FuelForwardWidget : AppWidgetProvider() {
                 v.setOnClickPendingIntent(R.id.ff_widget_summary, open)
                 v.setOnClickPendingIntent(R.id.ff_widget_fuel, fuel)
                 v.setOnClickPendingIntent(R.id.ff_widget_water, shortcut(c, "water8", 714))
+                if (large) {
+                    for ((id,action,code) in listOf(Triple(R.id.ff_widget_lean,"lean",715),Triple(R.id.ff_widget_water12,"water12",716),Triple(R.id.ff_widget_water20,"water20",717),Triple(R.id.ff_widget_water40,"water40",718),Triple(R.id.ff_widget_snack,"snack",719),Triple(R.id.ff_widget_condiment,"condiment",720),Triple(R.id.ff_widget_scan,"scan",721))) {
+                        v.setOnClickPendingIntent(id, shortcut(c,action,code))
+                    }
+                }
             }
             val s = runCatching { JSONObject(prefs(c).getString("summary", "{}") ?: "{}") }.getOrDefault(JSONObject())
             val now = System.currentTimeMillis()
@@ -113,7 +155,25 @@ class FuelForwardWidget : AppWidgetProvider() {
                 val counts = if (fresh) s.optInt("fuel").toString() + "/" + s.optInt("fuelGoal",5) else "—"
                 val water = if (fresh) nf.format(s.optDouble("water", 0.0)) + " oz" else "—"
                 v.setTextViewText(R.id.ff_widget_fuel, "+ Fuel  " + counts)
-                v.setTextViewText(R.id.ff_widget_water, "+8 oz  ·  " + water)
+                v.setTextViewText(R.id.ff_widget_water, "+8 oz")
+                val steps = if (fresh && s.optInt("steps",-1)>=0) nf.format(s.optInt("steps")) else "—"
+                v.setTextViewText(R.id.ff_widget_fuel_label, "Fuel  " + counts + (if(fresh) "  ·  L&G " + s.optInt("lean") + "/" + s.optInt("leanGoal",1) else ""))
+                v.setTextViewText(R.id.ff_widget_steps_label, "Steps  " + steps)
+                v.setTextViewText(R.id.ff_widget_water_label, "Water  " + water)
+                for ((id,field) in listOf(R.id.ff_widget_fuel_meter to "fuel", R.id.ff_widget_steps_meter to "steps", R.id.ff_widget_water_meter to "water")) {
+                    v.setImageViewBitmap(id,meter(if(fresh) s.optDouble(field+"Progress",0.0) else 0.0,if(fresh) s.optString(field+"State","neutral") else "neutral"))
+                }
+                if (large) {
+                    for ((id,field) in listOf(R.id.ff_widget_challenge_meter to "challenge", R.id.ff_widget_overall_meter to "overall")) {
+                        v.setImageViewBitmap(id,meter(if(fresh) s.optDouble(field+"Progress",0.0) else 0.0,if(fresh) s.optString(field+"State","neutral") else "neutral"))
+                    }
+                    val weight = s.optDouble("weight",Double.NaN)
+                    val trend = s.optString("weightTrend","").removePrefix("Weight: ").trim()
+                    v.setTextViewText(R.id.ff_widget_weight, if(weight.isFinite()) nf.format(weight)+" lb"+(if(trend.isNotEmpty()&&!trend.startsWith(nf.format(weight))) " · "+trend else "") else "Weight —")
+                    v.setImageViewBitmap(R.id.ff_widget_weight_graph,weightGraph(s))
+                    val coach = s.optJSONArray("coach")
+                    v.setTextViewText(R.id.ff_widget_coach, if(fresh && coach!=null) (0 until coach.length()).joinToString("\n") { coach.optString(it) } else "Open app to refresh coaching.")
+                }
             }
             return v
         }
@@ -123,5 +183,11 @@ class FuelForwardWidget : AppWidgetProvider() {
 class FuelForwardTimerWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         FuelForwardWidget.update(context, manager, ids, true)
+    }
+}
+
+class FuelForwardDashboardWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        FuelForwardWidget.update(context, manager, ids, false, true)
     }
 }

@@ -282,3 +282,15 @@ for(const relative of ['../app.js','../web-test/app.js']){
  assert.deepEqual(calls,['fuel',8]);
 }
 console.log('PASS: widget quick actions share the original food and water log paths.');
+
+for(const relative of ['../app.js','../web-test/app.js']){
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');
+ const a=js.indexOf('window.fuelForwardWidgetQuickLog=function(kind){'),b=js.indexOf('\n};',a)+3;
+ const calls=[],win={ThriveHealth:{}};
+ new Function('window','recordMeal','addWater','openExtra','openFoodScanner',js.slice(a,b))(win,k=>{calls.push(k);return true},n=>calls.push(n),k=>calls.push(k),()=>calls.push('scan'));
+ for(const kind of ['lean','water12','water20','water40','snack','condiment','scan'])assert.equal(win.fuelForwardWidgetQuickLog(kind),true);
+ assert.deepEqual(calls,['lean',12,20,40,'snack','condiment','scan']);
+ assert.equal(win.fuelForwardWidgetQuickLog('water99'),false);
+ assert.ok(js.includes('function widgetDashboardFields('));
+}
+console.log('PASS: dashboard widgets use existing meal, water and food input paths.');

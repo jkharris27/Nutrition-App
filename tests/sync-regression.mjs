@@ -400,3 +400,26 @@ for(const relative of ['../app.js','../web-test/app.js']){
  const lateEvening=assess([{time:at(day,1140),type:'fuel'}],1150);assert.equal(lateEvening.state.state,'green');
 }
 console.log('PASS: first meal anchors fueling, late starts are neutral, real meal gaps warn, no premature 4 & 2 suggestion.');
+
+
+// Calendar labels track adaptive workout stages, not elapsed dates; a restart is offered only after seven consecutive missed days.
+for (const relative of ['../app.js','../web-test/app.js']) {
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');
+ const start=js.indexOf('function workoutPlan('),end=js.indexOf('function renderRestartChoice(',start);
+ const helpers=new Function(`const parse=s=>new Date(s+'T12:00:00Z');const iso=d=>d.toISOString().slice(0,10);const add=(d,n)=>new Date(+d+n*86400000);const diff=(a,b)=>Math.round((a-b)/86400000);const workoutComplete=e=>[0,1,2,3,4].every(j=>e?.checks?.[j]||e?.checks2?.[j]);const workoutBonus=()=>0;${js.slice(start,end)};return {workoutPlan,challengeDayNumber,restartLapse}`)();
+ const {workoutPlan,challengeDayNumber,restartLapse}=helpers;
+ const done={checks:[true,true,true,true,true]}, startDate='2030-01-01';
+ const logs={'2030-01-01':done,'2030-01-02':done,'2030-01-03':{rest:true}};
+ let rows=workoutPlan(logs,startDate,'2030-01-04',30);
+ assert.equal(challengeDayNumber(rows[3]),3);
+ assert.equal(restartLapse(rows,3),null);
+ rows=workoutPlan(logs,startDate,'2030-01-10',30);
+ assert.equal(restartLapse(rows,9),null);
+ rows=workoutPlan(logs,startDate,'2030-01-11',30);
+ assert.equal(restartLapse(rows,10),3);
+ assert.equal(challengeDayNumber(rows[10]),2);
+ assert.equal(restartLapse(workoutPlan({...logs,'2030-01-08':{rest:true}},startDate,'2030-01-11',30),10),null);
+ assert.equal(restartLapse(workoutPlan({...logs,'2030-01-11':done},startDate,'2030-01-11',30),10),null);
+ assert.ok(js.includes('b.innerHTML=`${challengeDayNumber(rows[i])}<small>'));
+}
+console.log('PASS: calendar progression labels and seven-day restart threshold.');

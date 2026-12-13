@@ -401,6 +401,29 @@ for(const relative of ['../app.js','../web-test/app.js']){
 }
 console.log('PASS: first meal anchors fueling, late starts are neutral, real meal gaps warn, no premature 4 & 2 suggestion.');
 
+for(const relative of ['../app.js','../web-test/app.js']){
+ const src=readFileSync(new URL(relative,import.meta.url),'utf8');
+ const slice=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
+ const minute=60000,day='2030-01-06',at=(_,m)=>m*minute;
+ const counts=logs=>({fuel:logs.filter(x=>x.type==='fuel').length,lean:logs.filter(x=>x.type==='lean').length});
+ const complete=logs=>{const c=counts(logs);return c.fuel>=5&&c.lean>=1||c.fuel>=4&&c.lean>=2};
+ const next=(day,logs)=>logs.length?logs.at(-1).time+150*minute:at(day,360);
+ const args={dayTime:at,preferredForDay:()=>[360,510,660,810,960,1110],activeFoodDate:()=>day,mealCounts:counts,extraStats:d=>({snack:d.snacks.length,condiment:d.condiments.length,carb:d.snacks.reduce((sum,x)=>sum+x.grams,0)}),eligibleLongDayFuelings:()=>0,plannedMealsComplete:complete,optionalLongDayFueling:()=>false,nextFuel:next,baseNextFuel:next,snackTimingAssessment:logs=>({effectiveGaps:logs.slice(1).map((x,i)=>(x.time-logs[i].time)/minute),debt:0}),snackAdjustedTarget:t=>({shifted:false,target:t}),num:String};
+ const api=new Function(...Object.keys(args),slice('function planExtraAssessment(','function extraMessages(')+slice('function projectMealPace(','function nutritionBarVisual(')+slice('function futureMealTarget(','function renderFoodHistory(')+';return {nutritionMeterState,futureMealTarget}')(...Object.values(args));
+ const syrup={time:at(day,555),grams:3,calories:10,protein:0,fat:0};
+ const meal=m=>({type:'fuel',time:at(day,m)});
+ const assess=(fuel,now,snacks=[syrup])=>api.nutritionMeterState({fuel,snacks,condiments:[]},{},true,day,at(day,now));
+ assert.equal(assess([],555).severity,0);
+ assert.equal(assess([meal(556)],557).severity,0);
+ const score=assess([meal(556),meal(750),meal(898)],907);
+ assert.equal(score.state,'green');assert.ok(score.severity<.05);
+ assert.equal(assess([meal(556)],570,[{...syrup,grams:60}]).state,'red');
+ assert.deepEqual([0,1,2].map(i=>api.futureMealTarget(at(day,1050),i)/minute),[1050,1200,1350]);
+ assert.ok(src.includes('futureMealTarget(target,j-n)'));
+}
+console.log('PASS: small optional snack stays green, real excess remains red, recovered spacing and future meal rows follow the next target.');
+
+
 
 // Calendar labels track adaptive workout stages, not elapsed dates; a restart is offered only after seven consecutive missed days.
 for (const relative of ['../app.js','../web-test/app.js']) {

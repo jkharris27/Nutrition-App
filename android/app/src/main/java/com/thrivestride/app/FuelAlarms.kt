@@ -195,6 +195,7 @@ class FuelAlarmReceiver : BroadcastReceiver() {
         val target = intent.getLongExtra("target", 0)
         if (FuelAlarms.isSnooze(intent)) { FuelAlarms.snooze(c, target); return }
         if (!FuelAlarms.isFire(intent)) return
+        FuelForwardWidget.refresh(c)
         val stage = intent.getIntExtra("stage", -1)
         val optional = FuelAlarms.isOptional(c)
         if (!FuelAlarms.fire(c, target, stage) || optional) return

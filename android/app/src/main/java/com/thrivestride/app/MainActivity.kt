@@ -448,6 +448,7 @@ class MainActivity : ComponentActivity() {
                             }
                             "fuelAlarmStatus" -> send(FuelAlarms.status(this))
                             "scheduleFuelAlarm" -> FuelAlarms.sync(this, request)
+                            "homeWidgetSnapshot" -> FuelForwardWidget.save(this, request)
                             "fuelNotificationPermission" -> {
                                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                                     fuelNotificationRequest.launch(Manifest.permission.POST_NOTIFICATIONS)

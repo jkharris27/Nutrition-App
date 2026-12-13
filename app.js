@@ -181,8 +181,18 @@ function nextFuel(day,logs,snacks=[]){return snackAdjustedTarget(baseNextFuel(da
 const timeLabel=t=>new Date(t).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
 function countdown(ms){let n=Math.max(0,Math.ceil(ms/1000));return [Math.floor(n/3600),Math.floor(n%3600/60),n%60].map(x=>String(x).padStart(2,'0')).join(':')}
 let lastRoutineDate='',lastFoodDate='',lastZone='',historyDate=null;
+function homeWidgetSnapshot(d,local,target,now,goal,waterGoal,day){
+ const counts=mealCounts(d.fuel),optional=optionalLongDayFueling(d.fuel);
+ const available=['Health Connect','Manual','Google Health'].includes(local.stepSource)&&Number.isFinite(local.steps);
+ const water=(local.water||[]).reduce((n,x)=>n+(Number.isFinite(x.oz)?Math.max(0,x.oz):0),0);
+ return {action:'homeWidgetSnapshot',day,target:target??0,optional,kind:optional?'fueling':plannedMealsComplete(d.fuel)?'complete':nextName(d.fuel),fuel:counts.fuel,lean:counts.lean,fuelGoal:counts.lean>=2?4:5,leanGoal:counts.lean>=2?2:1,steps:available?Math.max(0,Math.round(local.steps)):-1,stepGoal:goal,water:Math.round(water*10)/10,waterGoal,updated:now};
+}
+function publishHomeWidget(day,d,target,now){
+ if(!window.ThriveHealth)return;
+ try{const localDay=today(),local=foodDay(localDay);window.ThriveHealth.postMessage(JSON.stringify(homeWidgetSnapshot(d,local,target,now,routine.goal,routine.waterGoal,localDay)))}catch(e){}
+}
 function renderRoutine(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel,d.snacks),now=Date.now(),complete=plannedMealsComplete(d.fuel),optional=optionalLongDayFueling(d.fuel);$('fuelBar').hidden=true;$('fuelLabel').textContent=optional?'Next, if still awake':complete?'Daily fuelings complete':'Next: '+nextName(d.fuel);$('fuelTarget').textContent=target===null?'':timeLabel(target);$('fuelCountdown').textContent=target===null?'✓':now>=target?(optional?'Optional':'Due now'):countdown(target-now);$('fuelNow').disabled=false;$('leanNow').disabled=false;$('fuelNow').textContent='Fueling';renderExtras(d);
-renderFoodHistory(day);syncFuelAlarm();
+renderFoodHistory(day);syncFuelAlarm();publishHomeWidget(day,d,target,now);
  let local=today(),stepsDay=foodDay(local);renderStepMeter(stepsDay,local,now);lastRoutineDate=local;renderDailyTracking(stepsDay);renderWaterHistory();lastZone=phoneZone();lastFoodDate=day;
 }
 function renderFoodHistory(activeDay){
@@ -194,7 +204,7 @@ function renderFoodHistory(activeDay){
  if(day===activeDay&&!plannedMealsComplete(d.fuel)){for(let j=n;j<meals.length;j++){let row=document.createElement('div');row.className='fuelRow'+(j===n?' current':'');let a=document.createElement('span'),b=document.createElement('small');a.textContent=j===n?'Next '+nextName(d.fuel):meals[j].name;b.textContent=j===n?timeLabel(target)+' target':timeLabel(dayTime(day,meals[j].lo))+(meals[j].lo!==meals[j].hi?' – '+timeLabel(dayTime(day,meals[j].hi)):'');row.append(a,b);$('fuelList').append(row)}}else if(!events.length){$('fuelList').textContent='No food logged for this date.'}
 }
 let lastMeterMinute=-1;
-function fuelTick(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel,d.snacks),now=Date.now();if(lastRoutineDate!==today()||lastFoodDate!==activeFoodDate()||lastZone!==phoneZone())renderRoutine();let minute=Math.floor(now/60000);if(lastMeterMinute!==minute){lastMeterMinute=minute;const shown=historyDate||day;renderNutritionMeter(foodDay(shown),routine.extraLimits,shown,day);renderStepMeter(foodDay(today()),today(),now);renderWaterMeter(foodDay(today()),today(),now)}if(target===null)return;$('fuelCountdown').textContent=now>=target?(optionalLongDayFueling(d.fuel)?'Optional':'Due now'):countdown(target-now);if(!nativeFuelAlarms&&Date.now()-fuelAlarmStartup>2000)browserFuelAlarm(target,now,d);}
+function fuelTick(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel,d.snacks),now=Date.now();if(lastRoutineDate!==today()||lastFoodDate!==activeFoodDate()||lastZone!==phoneZone())renderRoutine();let minute=Math.floor(now/60000);if(lastMeterMinute!==minute){lastMeterMinute=minute;const shown=historyDate||day;renderNutritionMeter(foodDay(shown),routine.extraLimits,shown,day);renderStepMeter(foodDay(today()),today(),now);renderWaterMeter(foodDay(today()),today(),now);publishHomeWidget(day,d,target,now)}if(target===null)return;$('fuelCountdown').textContent=now>=target?(optionalLongDayFueling(d.fuel)?'Optional':'Due now'):countdown(target-now);if(!nativeFuelAlarms&&Date.now()-fuelAlarmStartup>2000)browserFuelAlarm(target,now,d);}
 function recordMeal(type,food=null,quantity=1){let d=routineDay(),c=mealCounts(d.fuel);if((type==='fuel'?(!optionalLongDayFueling(d.fuel)&&(c.fuel>=5||c.lean>=2&&c.fuel>=4)):c.lean>=2||c.fuel>=5&&c.lean>=1)&&!confirm('This is beyond your planned daily meals. Record it anyway?'))return;if(d.fuel.length&&Date.now()-d.fuel.at(-1).time<60000&&!confirm("Another meal was logged within the last minute. Log this meal too?"))return;d.fuel.push({...(food||{}),...(food?{quantity}:{}),...newFoodTime(),type});d.fuel.sort((a,b)=>a.time-b.time);routineSave();renderRoutine();return true}$('fuelNow').onclick=()=>recordMeal('fuel');$('leanNow').onclick=()=>recordMeal('lean');
 function editFoodEntry(item,list,day){
  let dlg=document.createElement('dialog'),z=item?entryZone(item):phoneZone(),p=zoneParts(item?.time??Date.now(),z),originalKind=item?(list===foodDay(day).fuel?item.type:list===foodDay(day).snacks?'snack':'condiment'):'fuel';

@@ -253,3 +253,16 @@ for(const relative of ['../app.js','../web-test/app.js']){
  assert.ok(js.includes("if(optionalLongDayFueling(logs))return logs.at(-1).time+150*60000"));
 }
 console.log('PASS: completed 5&1 permits well-spaced optional fuelings without an assumed bedtime.');
+
+for(const relative of ['../app.js','../web-test/app.js']){
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');
+ const a=js.indexOf('function mealCounts('),b=js.indexOf('function mealName(',a),c=js.indexOf('function homeWidgetSnapshot('),d=js.indexOf('function publishHomeWidget(',c);
+ const snapshot=new Function(js.slice(a,b)+'\n'+js.slice(c,d)+';return homeWidgetSnapshot')();
+ const meals=Array.from({length:5},()=>({type:'fuel'})).concat({type:'lean'});
+ const x=snapshot({fuel:meals},{steps:800,stepSource:'Health Connect',water:[{oz:12},{oz:8}]},12345,1000,8000,64,'2030-01-06');
+ assert.equal(x.optional,true);assert.equal(x.fuel,5);assert.equal(x.lean,1);assert.equal(x.steps,800);assert.equal(x.water,20);assert.equal(x.target,12345);
+ assert.equal(snapshot({fuel:[]},{steps:1,water:[]},null,1000,8000,64,'2030-01-06').steps,-1);
+ assert.equal(snapshot({fuel:[]},{water:[]},null,1000,8000,64,'2030-01-06').target,0);
+ assert.ok(!('fuelHistory' in x));
+}
+console.log('PASS: home widget snapshots reflect today’s data and optional fueling without modifying logs.');

@@ -123,3 +123,9 @@ test("edits only the reviewed meal with no new image inference, including older 
   assert.deepEqual((await r.json()).meal,expected);assert.equal(calls,1);
  }
 });
+
+
+test("label and front scan return transcription without meal estimation",async()=>{
+ for(const mode of ["label","front"]){const e=env();let calls=0;const labelText="Serving size 1 bar (40g)\nCalories 150\nProtein 10g";e.AI.run=async(model,args)=>{calls++;assert.equal(args.image,image);assert.match(args.prompt,/Transcribe/);return {response:labelText}};const r=await worker.fetch(request({mode,image}),e);assert.equal(r.status,200);assert.deepEqual(await r.json(),{labelText});assert.equal(calls,1);}
+});
+test("unreadable label is not represented as zero nutrition",async()=>{const e=env();e.AI.run=async()=>({response:""});assert.equal((await worker.fetch(request({mode:"label",image}),e)).status,422)});

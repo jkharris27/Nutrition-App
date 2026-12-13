@@ -115,9 +115,22 @@ function newFoodTime(){let time=Date.now(),zone=phoneZone();return {time,zone,lo
 function mealCounts(logs){return {fuel:logs.filter(x=>x.type==='fuel').length,lean:logs.filter(x=>x.type==='lean').length}}
 function nextName(logs){let c=mealCounts(logs);return c.fuel>=5?'Lean & Green':c.lean>=2?'fueling':c.lean>=1?'fueling':'meal'}
 function plannedMealsComplete(logs){let c=mealCounts(logs);return c.fuel>=5&&c.lean>=1||c.fuel>=4&&c.lean>=2}
+function optionalLongDayFueling(logs){const c=mealCounts(logs);return c.fuel>=5&&c.lean===1}
+function eligibleLongDayFuelings(logs){
+ const ordered=logs.filter(x=>Number.isFinite(x.time)).slice().sort((a,b)=>a.time-b.time);
+ let fuel=0,lean=0,eligible=0;
+ for(let i=0;i<ordered.length;i++){
+  const x=ordered[i];
+  if(x.type==='fuel'){
+   if(fuel>=5&&lean===1&&i>0&&x.time-ordered[i-1].time>=120*60000)eligible+=Math.min(1,x.quantity??1);
+   fuel++;
+  }else if(x.type==='lean')lean++;
+ }
+ return eligible;
+}
 function mealName(logs,j){let x=logs[j];return x.type==='lean'?'Lean & Green':'Fueling '+logs.slice(0,j+1).filter(y=>y.type==='fuel').length}
 function dayTime(day,minutes){let d=parse(day);d.setHours(0,minutes,0,0);return d.getTime()}
-function baseNextFuel(day,logs){let c=mealCounts(logs),i=Math.min(5,Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2)));if(plannedMealsComplete(logs))return null;if(!logs.length)return dayTime(day,preferred[0]);let entry=logs.at(-1),last=entry.time,ideal=last+150*60000,lo=last+120*60000,hi=last+180*60000,m=meals[i],candidates=[],z=entryZone(entry),p=zoneParts(last,z),base=last-(p.m%30)*60000-p.s*1000-(last%1000);for(let t=base;t<=hi;t+=30*60000){if(t>=lo)candidates.push(t)}let inWindow=candidates.filter(t=>{let q=zoneParts(t,z);return q.date===p.date&&q.h*60+q.m>=m.lo&&q.h*60+q.m<=m.hi});let pool=inWindow.length?inWindow:candidates;return pool.sort((a,b)=>Math.abs(a-ideal)-Math.abs(b-ideal)||a-b)[0]||ideal}
+function baseNextFuel(day,logs){let c=mealCounts(logs),i=Math.min(5,Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2)));if(optionalLongDayFueling(logs))return logs.at(-1).time+150*60000;if(plannedMealsComplete(logs))return null;if(!logs.length)return dayTime(day,preferred[0]);let entry=logs.at(-1),last=entry.time,ideal=last+150*60000,lo=last+120*60000,hi=last+180*60000,m=meals[i],candidates=[],z=entryZone(entry),p=zoneParts(last,z),base=last-(p.m%30)*60000-p.s*1000-(last%1000);for(let t=base;t<=hi;t+=30*60000){if(t>=lo)candidates.push(t)}let inWindow=candidates.filter(t=>{let q=zoneParts(t,z);return q.date===p.date&&q.h*60+q.m>=m.lo&&q.h*60+q.m<=m.hi});let pool=inWindow.length?inWindow:candidates;return pool.sort((a,b)=>Math.abs(a-ideal)-Math.abs(b-ideal)||a-b)[0]||ideal}
 function snackTimingWindows(snacks,after=-Infinity,through=Infinity){
  const known=v=>Number.isFinite(v)&&v>=0;
  const list=(snacks||[]).filter(x=>Number.isFinite(x.time)&&x.time>=after&&x.time<=through).slice().sort((a,b)=>a.time-b.time);
@@ -168,7 +181,7 @@ function nextFuel(day,logs,snacks=[]){return snackAdjustedTarget(baseNextFuel(da
 const timeLabel=t=>new Date(t).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
 function countdown(ms){let n=Math.max(0,Math.ceil(ms/1000));return [Math.floor(n/3600),Math.floor(n%3600/60),n%60].map(x=>String(x).padStart(2,'0')).join(':')}
 let lastRoutineDate='',lastFoodDate='',lastZone='',historyDate=null;
-function renderRoutine(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel,d.snacks),now=Date.now(),complete=plannedMealsComplete(d.fuel);$('fuelBar').hidden=true;$('fuelLabel').textContent=complete?'Daily fuelings complete':'Next: '+nextName(d.fuel);$('fuelTarget').textContent=complete?'':timeLabel(target);$('fuelCountdown').textContent=complete?'✓':now>=target?'Due now':countdown(target-now);$('fuelNow').disabled=false;$('leanNow').disabled=false;$('fuelNow').textContent='Fueling';renderExtras(d);
+function renderRoutine(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel,d.snacks),now=Date.now(),complete=plannedMealsComplete(d.fuel),optional=optionalLongDayFueling(d.fuel);$('fuelBar').hidden=true;$('fuelLabel').textContent=optional?'Next, if still awake':complete?'Daily fuelings complete':'Next: '+nextName(d.fuel);$('fuelTarget').textContent=target===null?'':timeLabel(target);$('fuelCountdown').textContent=target===null?'✓':now>=target?(optional?'Optional':'Due now'):countdown(target-now);$('fuelNow').disabled=false;$('leanNow').disabled=false;$('fuelNow').textContent='Fueling';renderExtras(d);
 renderFoodHistory(day);syncFuelAlarm();
  let local=today(),stepsDay=foodDay(local);renderStepMeter(stepsDay,local,now);lastRoutineDate=local;renderDailyTracking(stepsDay);renderWaterHistory();lastZone=phoneZone();lastFoodDate=day;
 }
@@ -181,8 +194,8 @@ function renderFoodHistory(activeDay){
  if(day===activeDay&&!plannedMealsComplete(d.fuel)){for(let j=n;j<meals.length;j++){let row=document.createElement('div');row.className='fuelRow'+(j===n?' current':'');let a=document.createElement('span'),b=document.createElement('small');a.textContent=j===n?'Next '+nextName(d.fuel):meals[j].name;b.textContent=j===n?timeLabel(target)+' target':timeLabel(dayTime(day,meals[j].lo))+(meals[j].lo!==meals[j].hi?' – '+timeLabel(dayTime(day,meals[j].hi)):'');row.append(a,b);$('fuelList').append(row)}}else if(!events.length){$('fuelList').textContent='No food logged for this date.'}
 }
 let lastMeterMinute=-1;
-function fuelTick(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel,d.snacks),now=Date.now();if(lastRoutineDate!==today()||lastFoodDate!==activeFoodDate()||lastZone!==phoneZone())renderRoutine();let minute=Math.floor(now/60000);if(lastMeterMinute!==minute){lastMeterMinute=minute;const shown=historyDate||day;renderNutritionMeter(foodDay(shown),routine.extraLimits,shown,day);renderStepMeter(foodDay(today()),today(),now);renderWaterMeter(foodDay(today()),today(),now)}if(target===null)return;$('fuelCountdown').textContent=now>=target?'Due now':countdown(target-now);if(!nativeFuelAlarms&&Date.now()-fuelAlarmStartup>2000)browserFuelAlarm(target,now,d);}
-function recordMeal(type,food=null,quantity=1){let d=routineDay(),c=mealCounts(d.fuel);if((type==='fuel'?c.fuel>=5||c.lean>=2&&c.fuel>=4:c.lean>=2||c.fuel>=5&&c.lean>=1)&&!confirm('This is beyond your planned daily meals. Record it anyway?'))return;if(d.fuel.length&&Date.now()-d.fuel.at(-1).time<60000&&!confirm("Another meal was logged within the last minute. Log this meal too?"))return;d.fuel.push({...(food||{}),...(food?{quantity}:{}),...newFoodTime(),type});d.fuel.sort((a,b)=>a.time-b.time);routineSave();renderRoutine();return true}$('fuelNow').onclick=()=>recordMeal('fuel');$('leanNow').onclick=()=>recordMeal('lean');
+function fuelTick(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel,d.snacks),now=Date.now();if(lastRoutineDate!==today()||lastFoodDate!==activeFoodDate()||lastZone!==phoneZone())renderRoutine();let minute=Math.floor(now/60000);if(lastMeterMinute!==minute){lastMeterMinute=minute;const shown=historyDate||day;renderNutritionMeter(foodDay(shown),routine.extraLimits,shown,day);renderStepMeter(foodDay(today()),today(),now);renderWaterMeter(foodDay(today()),today(),now)}if(target===null)return;$('fuelCountdown').textContent=now>=target?(optionalLongDayFueling(d.fuel)?'Optional':'Due now'):countdown(target-now);if(!nativeFuelAlarms&&Date.now()-fuelAlarmStartup>2000)browserFuelAlarm(target,now,d);}
+function recordMeal(type,food=null,quantity=1){let d=routineDay(),c=mealCounts(d.fuel);if((type==='fuel'?(!optionalLongDayFueling(d.fuel)&&(c.fuel>=5||c.lean>=2&&c.fuel>=4)):c.lean>=2||c.fuel>=5&&c.lean>=1)&&!confirm('This is beyond your planned daily meals. Record it anyway?'))return;if(d.fuel.length&&Date.now()-d.fuel.at(-1).time<60000&&!confirm("Another meal was logged within the last minute. Log this meal too?"))return;d.fuel.push({...(food||{}),...(food?{quantity}:{}),...newFoodTime(),type});d.fuel.sort((a,b)=>a.time-b.time);routineSave();renderRoutine();return true}$('fuelNow').onclick=()=>recordMeal('fuel');$('leanNow').onclick=()=>recordMeal('lean');
 function editFoodEntry(item,list,day){
  let dlg=document.createElement('dialog'),z=item?entryZone(item):phoneZone(),p=zoneParts(item?.time??Date.now(),z),originalKind=item?(list===foodDay(day).fuel?item.type:list===foodDay(day).snacks?'snack':'condiment'):'fuel';
  dlg.innerHTML='<form><h2>'+ (item?'Edit logged food':'Add missed food')+'</h2><label>Food type<select name="kind" style="width:100%"><option value="fuel">Fueling</option><option value="lean">Lean &amp; Green</option><option value="snack">Snack / gum</option><option value="condiment">Condiment</option></select></label><div data-extra><label>Food name<input name="food" style="width:100%"></label><label>Total carbs per serving (g)<input name="grams" type="number" min="0" step="0.1" placeholder="Unknown" style="width:100%"></label></div><label>Date<input name="date" type="date" required></label><label>Time<input name="time" type="time" required></label><label>Time zone<input name="zone" list="entryZones" required style="width:100%"><datalist id="entryZones"></datalist></label><label>Portions / servings<input name="quantity" type="number" min="0.25" step="0.25" required style="width:100%"></label><p data-error class="notice"></p><div class="row wrap"><button class="primary" type="submit">Save</button><button type="button" data-delete>Delete</button><button type="button" data-close>Cancel</button></div></form>';
@@ -247,7 +260,7 @@ function projectMealPace(logs,day,now){
  // A faster morning pace should be visible before any actual allowance is exceeded.
  const expected=preferred.filter(m=>dayTime(day,m)<=now).length;
  const ahead=recorded.length>=2&&now<=end&&future>0?Math.max(0,consumed-expected):0;
- const excess=Math.max(0,total-6,ahead);
+ const excess=typical>=150*60000&&gaps.every(g=>g>=120*60000)&&consumed===recorded.length?0:Math.max(0,total-6,ahead);
  // Do not label a lone, early standard portion as an established overage trend.
  const warning=recorded.length>=2||consumed>1?excess:0;
  return {consumed,future,total,excess:warning,ahead,expected,intervalMinutes:Math.round(interval/60000)};
@@ -273,7 +286,8 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  const c=mealCounts(d.fuel),t=extraStats(d),portion=d.fuel.reduce((n,x)=>n+Math.max(0,(x.quantity??1)-1),0);
  const fuelPortions=d.fuel.filter(x=>x.type==='fuel').reduce((n,x)=>n+(x.quantity??1),0),leanPortions=d.fuel.filter(x=>x.type==='lean').reduce((n,x)=>n+(x.quantity??1),0);
  const planned=Math.max(Math.min(fuelPortions,5)+Math.min(leanPortions,1),Math.min(fuelPortions,4)+Math.min(leanPortions,2));
- const excessFor=(f,g)=>Math.max(0,fuelPortions-f)+Math.max(0,leanPortions-g);
+ const eligible=eligibleLongDayFuelings(d.fuel);
+ const excessFor=(f,g)=>Math.max(0,fuelPortions-f-(f===5&&g===1?eligible:0))+Math.max(0,leanPortions-g);
  const extraMeals=Math.max(portion,Math.min(excessFor(5,1),excessFor(4,2)));
  const extras=planExtraAssessment(d),{gumPieces,solidSnacks}=extras;
  const extremeSnacks=false; // A serving count alone cannot establish severe intake.
@@ -284,7 +298,7 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  const projectedExtra=forecast&&stages<6?Math.max(0,extras.snackUnits*6/stages-1,extras.condimentUnits*2/stages-1):0;
  const trends=projectedExtra>0&&extras.load>0;
  const pace=forecast&&!plannedMealsComplete(d.fuel)?projectMealPace(d.fuel,day,now):null;
- const ordered=d.fuel.filter(x=>Number.isFinite(x.time)).slice().sort((a,b)=>a.time-b.time),gaps=ordered.slice(1).map((x,i)=>(x.time-ordered[i].time)/60000);const lateGap=Math.max(0,...gaps.map(g=>g-180));const current=snapshot||day===activeFoodDate(), historical=!snapshot&&day<activeFoodDate(), due=snapshotDue===undefined?nextFuel(day,ordered,d.snacks):snapshotDue;const elapsedLate=due===null?0:current?Math.max(0,(now-due)/60000-30):historical&&ordered.length?Math.max(0,(dayTime(day,23*60+59)-due)/60000-30):0;const assessmentTime=historical?dayTime(day,preferred.at(-1)+30):now;const expected=preferred.filter(m=>dayTime(day,m)+30*60000<=assessmentTime).length;const missed=Math.max(0,expected-(Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2))));const recoveryFirstLate=Math.max(0,((ordered[0]?.time??now)-dayTime(day,preferred[0]))/60000-30);const snackTiming=snackTimingAssessment(ordered,d.snacks,logs=>baseNextFuel(day,logs));const adjustment=snackAdjustedTarget(baseNextFuel(day,ordered),ordered,d.snacks);const adjustedWaiting=adjustment.shifted&&due!==null&&now<=due+30*60000;const recovery=recoverableFuelTiming(snackTiming.effectiveGaps,recoveryFirstLate,elapsedLate,adjustedWaiting?0:missed,ordered.at(-1)?.time,assessmentTime);const snackTimingLoad=.55*(1-Math.exp(-snackTiming.debt/90));const timingRisk=Math.max(recovery.risk,Math.min(1,snackTiming.debt/180));const timingIssue=recovery.issue||snackTimingLoad>=.12;const trending=!over&&(trends||(pace?.excess??0)>1e-8||timingIssue);
+ const ordered=d.fuel.filter(x=>Number.isFinite(x.time)).slice().sort((a,b)=>a.time-b.time),gaps=ordered.slice(1).map((x,i)=>(x.time-ordered[i].time)/60000);const lateGap=Math.max(0,...gaps.map(g=>g-180));const current=snapshot||day===activeFoodDate(), historical=!snapshot&&day<activeFoodDate(), due=snapshotDue===undefined?nextFuel(day,ordered,d.snacks):snapshotDue;const elapsedLate=due===null||optionalLongDayFueling(ordered)?0:current?Math.max(0,(now-due)/60000-30):historical&&ordered.length?Math.max(0,(dayTime(day,23*60+59)-due)/60000-30):0;const assessmentTime=historical?dayTime(day,preferred.at(-1)+30):now;const expected=preferred.filter(m=>dayTime(day,m)+30*60000<=assessmentTime).length;const missed=Math.max(0,expected-(Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2))));const recoveryFirstLate=Math.max(0,((ordered[0]?.time??now)-dayTime(day,preferred[0]))/60000-30);const snackTiming=snackTimingAssessment(ordered,d.snacks,logs=>baseNextFuel(day,logs));const adjustment=snackAdjustedTarget(baseNextFuel(day,ordered),ordered,d.snacks);const adjustedWaiting=adjustment.shifted&&due!==null&&now<=due+30*60000;const recovery=recoverableFuelTiming(snackTiming.effectiveGaps,recoveryFirstLate,elapsedLate,adjustedWaiting?0:missed,ordered.at(-1)?.time,assessmentTime);const snackTimingLoad=.55*(1-Math.exp(-snackTiming.debt/90));const timingRisk=Math.max(recovery.risk,Math.min(1,snackTiming.debt/180));const timingIssue=recovery.issue||snackTimingLoad>=.12;const trending=!over&&(trends||(pace?.excess??0)>1e-8||timingIssue);
  const risk=Math.max(0,Math.min(1,Math.max((pace?.excess??0)/6,projectedExtra,timingRisk,timingIssue?0.2:0)));
  const allowed=Math.max(Math.min(1,extras.snackUnits),Math.min(1,extras.condimentUnits/3));
  const base=Math.min(100,(planned+allowed*0.5)/6*100);
@@ -331,7 +345,7 @@ function nutritionMeterState(d,l,forecast=true,day=activeFoodDate(),now=Date.now
  if(extras.snackUnits>1)reasons.push('Snack carbohydrate or calorie intake above plan');
  if(extras.condimentLoad>0)reasons.push('Condiment allowance exceeded');
  if(combinedSevere&&!severe&&!severeTiming)reasons.push('Excess intake and irregular fueling together');
- if(c.fuel>5)reasons.push((c.fuel-5)+' extra fueling'+(c.fuel-5===1?'':'s'));
+ const excessFuel=Math.max(0,c.fuel-5-eligible);if(excessFuel>0)reasons.push(excessFuel+' extra fueling'+(excessFuel===1?'':'s'));
  if(c.lean>2||c.fuel>=5&&c.lean>1)reasons.push('Lean & Green exceeds both daily meal patterns');
  if(portion>0)reasons.push(num(portion)+' extra meal portions');
  if(t.carb>0&&(extras.load>0||extraMeals>0))reasons.push(num(t.carb)+' g logged extra carbs');
@@ -440,7 +454,7 @@ function nutritionMealCoaching(m,visual,historical,d,day,now=Date.now()){
  const counts=mealCounts(d.fuel),remaining=Math.max(0,5-counts.fuel)+Math.max(0,1-counts.lean),last=d.fuel.at(-1)?.time;
  const earliest=Math.max(now,last==null?dayTime(day,preferred[0]):last+120*60000),deadline=dayTime(day,preferred.at(-1));
  const fiveOnePossible=counts.fuel<=5&&counts.lean<=1&&(remaining===0||(earliest<=deadline&&1+Math.floor((deadline-earliest)/(120*60000))>=remaining));
- const next=nextFuel(day,d.fuel,d.snacks),nextHint=next===null?'':next<=now?' Your next meal is due now.':' Aim for '+timeLabel(next)+'.';
+ const next=nextFuel(day,d.fuel,d.snacks),optional=optionalLongDayFueling(d.fuel),nextHint=next===null||historical?'':optional?(next<=now?' If you expect to stay awake, consider another fueling.':' If staying up, consider another fueling at '+timeLabel(next)+'.'):next<=now?' Your next meal is due now.':' Aim for '+timeLabel(next)+'.';
  const state=visual.state||m.state;
  const reasons=[...(visual.redReasons||[]),...m.reasons].join(' ');
  const timing=/behind fueling|irregular fueling|hours between|hours apart|late first|missed fueling|missed Lean|ahead of schedule|regular fueling schedule|remaining meals|fueling too close/i.test(reasons);
@@ -450,7 +464,7 @@ function nutritionMealCoaching(m,visual,historical,d,day,now=Date.now()){
  const snackShift=snackAdjustedTarget(baseNextFuel(day,d.fuel),d.fuel,d.snacks).shifted;
  if(!historical&&state!=='red'&&/fueling too close/i.test(reasons))return 'Your last fueling was too close to a substantial snack. Resume regular spacing.'+nextHint;
  if(!historical&&state!=='red'&&snackShift&&next>now)return 'A substantial snack shifted your next fueling target.'+nextHint;
- if(state==='green')return m.label==='Not started'?'':m.label==='Planned meals complete'?'You completed your planned meals and stayed on track.':'You’re on track. Keep up the steady fueling routine.';
+ if(state==='green')return m.label==='Not started'?'':m.label==='Planned meals complete'?'You completed your planned meals and stayed on track.'+nextHint:'You’re on track. Keep up the steady fueling routine.';
  if(recovery&&state!=='red')return 'You completed a 4 & 2 day rather than abandoning your plan. '+(historical?'Aim for your usual 5 & 1 next time.':'That is a constructive alternative.');
  const condimentOnly=!timing&&/condiment/i.test(reasons)&&! /gum|snack|carbohydrate-heavy|extra fueling|extra meal|exceeds both/i.test(reasons);
  if(!historical&&state!=='red'&&condimentOnly)return 'Excess condiments are putting you off track. Avoid additional condiments and snacks today, and continue your regular fueling schedule to get back on track.'+(possible?' A 4 & 2 day is still an option.':'');
@@ -545,7 +559,7 @@ function renderFuelWaterDetails(m,visual,d,day,advice,now=Date.now()){
  const counts=mealCounts(d.fuel),fourTwo=counts.lean>=2;
  const targetFuel=fourTwo?4:5,targetLean=fourTwo?2:1,next=nextFuel(day,d.fuel,d.snacks);
  const mealStatus=counts.fuel+' of '+targetFuel+' fuelings and '+counts.lean+' of '+targetLean+' Lean & Green meals logged.';
- const nextText=next===null?' Planned meals complete.':next<=now?' Your next meal is due.':' Next planned meal: '+timeLabel(next)+'.';
+ const nextText=plannedMealsComplete(d.fuel)?' Planned meals complete.':next===null?'':next<=now?' Your next meal is due.':' Next planned meal: '+timeLabel(next)+'.';
  setCoachingDetail('coachFuelDetail',mealStatus+nextText+' '+(advice.meal||'Start with your planned fueling and continue at regular intervals.'),visual.state||m.state);
  const current=foodDay(today()),goal=Number.isFinite(routine.waterGoal)&&routine.waterGoal>=0?routine.waterGoal:64;
  const water=(current.water||[]).reduce((n,e)=>n+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0);
@@ -608,7 +622,7 @@ function coachingNutrition(d){
    sum[k]+=x[k]*q;if(!isMeal)extra[k]+=x[k]*q;
   }
  }
- const plan=counts.lean>=2?'4&2':'5&1',complete=plan==='5&1'?counts.fuel===5&&counts.lean===1:counts.fuel===4&&counts.lean===2;
+ const plan=counts.lean>=2?'4&2':'5&1',complete=plan==='5&1'?counts.lean===1&&(counts.fuel===5||counts.fuel>5&&counts.fuel-eligibleLongDayFuelings(meals)===5):counts.fuel===4&&counts.lean===2;
  return {sum,extra,unknown,extraUnknown,counts,plan,complete,hasFood:meals.length+extras.length>0};
 }
 // Evidence-based interpretation: plan adherence, carbohydrate physiology, recovery and multi-day weight trends.
@@ -802,8 +816,8 @@ function syncFuelAlarm(force=false){
  // Stop old alerts after the meal is recorded; after the final meal schedule tomorrow's first reminder.
  const tomorrow=iso(add(parse(today()),1));
  const target=next===null||next<now-40*60000?dayTime(tomorrow,preferred[0]):next;
- const kind=target===next?nextName(d.fuel):'meal';
- const p={target,kind,sound:!!routine.fuelAlerts.sound,vibrate:!!routine.fuelAlerts.vibrate,volume:Math.min(100,Math.max(10,Number(routine.fuelAlerts.volume)||80))};
+ const kind=target===next?(optionalLongDayFueling(d.fuel)?'optional':' '+nextName(d.fuel)).trim():'meal';
+ const p={target,kind,fallbackTarget:kind==='optional'?dayTime(tomorrow,preferred[0]):0,sound:!!routine.fuelAlerts.sound,vibrate:!!routine.fuelAlerts.vibrate,volume:Math.min(100,Math.max(10,Number(routine.fuelAlerts.volume)||80))};
  if(webAlarmTarget&&webAlarmTarget!==next){if($('fuelAlarmDialog').open)$('fuelAlarmDialog').close();webAlarmTarget=0}
  if(nativeFuelAlarms){const key=JSON.stringify(p);if(force||key!==lastFuelAlarmPayload){lastFuelAlarmPayload=key;alarmBridge('scheduleFuelAlarm',p)}}
 }
@@ -825,6 +839,15 @@ function webAlarmSound(strong){
  try{const a=webAlarmContext,now=a.currentTime,volume=Math.min(1,Math.max(.1,routine.fuelAlerts.volume/100));for(let i=0;i<(strong?4:1);i++){const o=a.createOscillator(),g=a.createGain(),t=now+i*.43;o.type='sine';o.frequency.value=i%2?740:988;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(volume*.35,t+.025);g.gain.exponentialRampToValueAtTime(.001,t+.28);o.connect(g);g.connect(a.destination);o.start(t);o.stop(t+.30)}}catch(e){}
 }
 function browserFuelAlarm(target,now,d){
+ if(optionalLongDayFueling(d.fuel)){
+  if(now<target||now>target+40*60000||routine.notified['optional-'+target])return;
+  routine.notified['optional-'+target]=true;routineSave();
+  if('Notification'in window&&Notification.permission==='granted'){
+   const title='Still awake?',body='Consider another fueling if you expect to stay awake.';
+   try{if(navigator.serviceWorker)navigator.serviceWorker.getRegistration().then(reg=>reg?reg.showNotification(title,{body,tag:'fuel-alarm',silent:true}):new Notification(title,{body,silent:true})).catch(()=>{});else new Notification(title,{body,silent:true})}catch(e){}
+  }
+  return;
+ }
  if(now<target-15*60000||now>target+40*60000)return;
  const snooze=routine.fuelSnooze?.target===target?routine.fuelSnooze.until:0;
  if(snooze&&now<snooze)return;

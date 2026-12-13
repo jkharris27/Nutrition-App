@@ -236,3 +236,20 @@ for(const relative of ['../app.js','../web-test/app.js']){
  assert.match(coach('2030-01-18',{'2030-01-08':{weight:188}}, {}, {},read).detail,/preferred frequency/);
 }
 console.log('PASS: weekly and irregular weight readings remain useful on days without a new weigh-in.');
+
+for(const relative of ['../app.js','../web-test/app.js']){
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');
+ const a=js.indexOf('function mealCounts('),b=js.indexOf('function mealName(',a);
+ const helpers=new Function(js.slice(a,b)+';return {optionalLongDayFueling,eligibleLongDayFuelings}')();
+ const start=Date.UTC(2030,0,6,6,30),gap=150*60000;
+ const meals=Array.from({length:6},(_,i)=>({type:i===4?'lean':'fuel',time:start+i*gap}));
+ assert.equal(helpers.optionalLongDayFueling(meals),true);
+ assert.equal(helpers.eligibleLongDayFuelings(meals),0);
+ assert.equal(helpers.eligibleLongDayFuelings([...meals,{type:'fuel',time:start+6*gap}]),1);
+ assert.equal(helpers.eligibleLongDayFuelings([...meals,{type:'fuel',time:start+5*gap+60*60000}]),0);
+ assert.equal(helpers.eligibleLongDayFuelings([...meals,{type:'fuel',time:start+6*gap,quantity:2}]),1);
+ assert.equal(helpers.optionalLongDayFueling(meals.slice(0,5)),false);
+ assert.ok(js.includes("due===null||optionalLongDayFueling(ordered)?0:"));
+ assert.ok(js.includes("if(optionalLongDayFueling(logs))return logs.at(-1).time+150*60000"));
+}
+console.log('PASS: completed 5&1 permits well-spaced optional fuelings without an assumed bedtime.');

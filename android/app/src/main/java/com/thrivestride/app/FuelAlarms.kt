@@ -63,9 +63,12 @@ internal object FuelAlarms {
         val target = message.optLong("target", 0L)
         if (target <= 0 || target > now + 48 * 60 * MINUTE || target < now - 40 * MINUTE) return
         val p = prefs(c)
-        val changed = p.getLong("target", 0L) != target
+        val kind = message.optString("kind", "meal").take(40)
+        if (kind == "optional" && p.getLong("lastOptional", 0L) == target) return
+        val changed = p.getLong("target", 0L) != target || p.getString("kind", "meal") != kind
         val edit = p.edit().putLong("target", target)
-            .putString("kind", message.optString("kind", "meal").take(40))
+            .putString("kind", kind)
+            .putLong("fallbackTarget", message.optLong("fallbackTarget", 0L))
             .putBoolean("sound", message.optBoolean("sound", true))
             .putBoolean("vibrate", message.optBoolean("vibrate", true))
             .putInt("volume", message.optInt("volume", 80).coerceIn(10, 100))
@@ -76,12 +79,26 @@ internal object FuelAlarms {
         edit.apply()
         if (changed) restore(c)
     }
+    fun isOptional(c: Context): Boolean = prefs(c).getString("kind", "meal") == "optional"
+    private fun advanceOptional(c: Context, target: Long) {
+        val p = prefs(c)
+        val fallback = p.getLong("fallbackTarget", 0L)
+        p.edit().putLong("lastOptional", target).putLong("target", fallback)
+            .putString("kind", "meal").putInt("delivered", 0).putLong("snooze", 0L).apply()
+        restore(c)
+    }
     fun restore(c: Context) {
         cancel(c)
         val p = prefs(c)
         val target = p.getLong("target", 0)
         val now = System.currentTimeMillis()
-        if (target <= 0 || now > target + 40 * MINUTE) return
+        if (target <= 0) return
+        if (isOptional(c)) {
+            if (now > target + 40 * MINUTE) { advanceOptional(c, target); return }
+            if (p.getInt("delivered", 0) and 4 == 0) schedule(c, 2, target, target)
+            return
+        }
+        if (now > target + 40 * MINUTE) return
         val mask = p.getInt("delivered", 0)
         val snooze = p.getLong("snooze", 0)
         if (snooze > 0) {
@@ -107,13 +124,18 @@ internal object FuelAlarms {
     fun fire(c: Context, target: Long, stage: Int): Boolean {
         val p = prefs(c)
         val now = System.currentTimeMillis()
-        if (stage !in 0..3 || target != p.getLong("target", 0) || now > target + 40 * MINUTE) return false
+        if (stage !in 0..3 || target != p.getLong("target", 0)) return false
+        val optional = isOptional(c)
+        if (optional && now > target + 40 * MINUTE) { advanceOptional(c, target); return false }
+        if (now > target + 40 * MINUTE) return false
+        if (optional && stage != 2) return false
         if (stage == 0 && now >= target || stage == 1 && now >= target + 10 * MINUTE) return false
         if (stage != 3 && p.getLong("snooze", 0) > 0) return false
         val bit = 1 shl stage
         val mask = p.getInt("delivered", 0)
         if (mask and bit != 0) return false
         p.edit().putInt("delivered", mask or bit).apply()
+        if (optional) advanceOptional(c, target)
         channel(c)
         if (!notifications(c).areNotificationsEnabled()) return false
         if (notifications(c).getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return false
@@ -124,14 +146,14 @@ internal object FuelAlarms {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val snooze = PendingIntent.getBroadcast(c, 981, Intent(c, FuelAlarmReceiver::class.java)
             .setAction(SNOOZE).putExtra("target", target), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val text = if (strong) "Your next $kind is due." else "Your next $kind is due in about 15 minutes."
+        val text = if (optional) "Consider another fueling if you expect to stay awake." else if (strong) "Your next $kind is due." else "Your next $kind is due in about 15 minutes."
         val n = Notification.Builder(c, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(if (strong) "Time to fuel!" else "Fueling coming up")
+            .setContentTitle(if (optional) "Still awake?" else if (strong) "Time to fuel!" else "Fueling coming up")
             .setContentText(text).setContentIntent(open).setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_REMINDER)
             .addAction(Notification.Action.Builder(null, "Open app", open).build())
-            .addAction(Notification.Action.Builder(null, "Snooze 10 min", snooze).build())
+            .apply { if (!optional) addAction(Notification.Action.Builder(null, "Snooze 10 min", snooze).build()) }
             .build()
         try { notifications(c).notify(NOTICE, n) } catch (_: SecurityException) { return false }
         return true
@@ -174,7 +196,8 @@ class FuelAlarmReceiver : BroadcastReceiver() {
         if (FuelAlarms.isSnooze(intent)) { FuelAlarms.snooze(c, target); return }
         if (!FuelAlarms.isFire(intent)) return
         val stage = intent.getIntExtra("stage", -1)
-        if (!FuelAlarms.fire(c, target, stage)) return
+        val optional = FuelAlarms.isOptional(c)
+        if (!FuelAlarms.fire(c, target, stage) || optional) return
         val pending = goAsync()
         try { FuelAlarms.signal(c, stage != 0) { pending.finish() } } catch (_: Exception) { pending.finish() }
     }

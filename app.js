@@ -99,7 +99,7 @@ const defaultMentos={name:"Mentos gum",serving:"1 piece",grams:1,estimated:false
 const gumIndex=routine.extraFoods.snack.findIndex(food=>["gum","mentos gum"].includes(food.name.trim().toLowerCase()));
 if(gumIndex<0)routine.extraFoods.snack.push({...defaultMentos});
 else if(routine.extraFoods.snack[gumIndex].grams==null&&!routine.extraFoods.snack[gumIndex].serving)routine.extraFoods.snack[gumIndex]={...defaultMentos};
-function routineSave(){try{localStorage.setItem(routineKey,JSON.stringify(routine))}catch(e){$('storageWarning').hidden=false}}
+function routineSave(){clearAdaptiveCache();try{localStorage.setItem(routineKey,JSON.stringify(routine))}catch(e){$('storageWarning').hidden=false}}
 const meals=[{name:'Meal 1',lo:360,hi:390},{name:'Meal 2',lo:540,hi:600},{name:'Meal 3',lo:720,hi:750},{name:'Meal 4',lo:870,hi:900},{name:'Meal 5',lo:1050,hi:1080},{name:'Meal 6',lo:1230,hi:1230}];
 const preferred=[390,540,720,870,1050,1230];
 // Adaptive pacing learns timing, never lowers targets or carries yesterday's penalty.
@@ -149,18 +149,27 @@ function adaptiveExpected(days,day,kind,minute,schedule,goal,stepSamples={}){
  const learned=100*adaptiveMedian(fractions);
  return Math.max(0,Math.min(100,linear*.30+learned*.70));
 }
-function dailySchedule(day){return adaptiveSchedule(routine.days,day,routine.wakingHours)}
-function dailyPosition(day,now=Date.now()){return adaptivePosition(dailySchedule(day),(now-dayTime(day,0))/60000)}
-function learnedPace(day,kind,now,goal){return adaptiveExpected(routine.days,day,kind,(now-dayTime(day,0))/60000,dailySchedule(day),goal,readAdaptiveSteps())}
+var adaptiveCacheOwner,adaptiveScheduleCache,adaptivePaceCache;
+function clearAdaptiveCache(){adaptiveCacheOwner=null;adaptiveScheduleCache=null;adaptivePaceCache=null}
+function ensureAdaptiveCache(){if(adaptiveCacheOwner!==routine||!adaptiveScheduleCache){adaptiveCacheOwner=routine;adaptiveScheduleCache=new Map();adaptivePaceCache=new Map()}}
+function dailySchedule(day){ensureAdaptiveCache();if(!adaptiveScheduleCache.has(day))adaptiveScheduleCache.set(day,adaptiveSchedule(routine.days,day,routine.wakingHours));return adaptiveScheduleCache.get(day)}
+function localPaceMinute(day,now){const d=new Date(now),date=iso(d);return date<day?-1:date>day?1440:d.getHours()*60+d.getMinutes()+d.getSeconds()/60}
+function dailyPosition(day,now=Date.now()){return adaptivePosition(dailySchedule(day),localPaceMinute(day,now))}
+function learnedPace(day,kind,now,goal){
+ const schedule=dailySchedule(day),minute=Math.floor(localPaceMinute(day,now)),key=[day,kind,minute,goal].join(':');
+ if(adaptivePaceCache.size>40)adaptivePaceCache.clear();
+ if(!adaptivePaceCache.has(key))adaptivePaceCache.set(key,adaptiveExpected(routine.days,day,kind,minute,schedule,goal,kind==='steps'?readAdaptiveSteps():{}));
+ return adaptivePaceCache.get(key);
+}
 function readAdaptiveSteps(){try{return JSON.parse(localStorage.getItem('ff-step-pacing-v1')||'{}')||{}}catch(e){return {}}}
 function rememberAdaptiveSteps(day,count,time){
  if(day!==today()||!Number.isFinite(count)||!Number.isFinite(time))return;
- const minute=Math.floor((time-dayTime(day,0))/1800000)*30;
+ const minute=Math.floor(localPaceMinute(day,time)/30)*30;
  if(minute<0||minute>1439)return;
  const history=readAdaptiveSteps(),points=history[day]||(history[day]={});
  points[minute]=count;
  for(const date of Object.keys(history))if(date<iso(add(parse(day),-30)))delete history[date];
- try{localStorage.setItem('ff-step-pacing-v1',JSON.stringify(history))}catch(e){}
+ try{localStorage.setItem('ff-step-pacing-v1',JSON.stringify(history));adaptivePaceCache?.clear()}catch(e){}
 }
 function preferredForDay(day){const start=dailySchedule(day).firstFuel;return Array.from({length:6},(_,i)=>start+i*150)}
 

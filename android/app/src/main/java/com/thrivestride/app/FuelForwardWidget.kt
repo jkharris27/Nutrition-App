@@ -55,7 +55,7 @@ class FuelForwardWidget : AppWidgetProvider() {
         fun save(c: Context, request: JSONObject) {
             if (request.optString("day") != LocalDate.now().toString()) return
             val snapshot = JSONObject()
-            for (key in listOf("day","target","optional","kind","fuel","lean","fuelGoal","leanGoal","steps","stepGoal","water","waterGoal","updated","fuelProgress","fuelState","stepsProgress","stepsState","waterProgress","waterState","challengeProgress","challengeState","overallProgress","overallState","weight","weightDate","weightTrend","weightSeries","coach")) {
+            for (key in listOf("day","target","optional","kind","fuel","lean","fuelGoal","leanGoal","steps","stepGoal","water","waterGoal","updated","fuelProgress","fuelState","stepsProgress","stepsState","waterProgress","waterState","challengeProgress","challengeState","overallProgress","overallState","overallSeverity","weight","weightDate","weightTrend","weightSeries","coach")) {
                 if (request.has(key)) snapshot.put(key, request.get(key))
             }
             prefs(c).edit().putString("summary", snapshot.toString()).apply()
@@ -70,7 +70,7 @@ class FuelForwardWidget : AppWidgetProvider() {
         fun update(c: Context, manager: AppWidgetManager, ids: IntArray, tiny: Boolean, large: Boolean = false) {
             if (ids.isNotEmpty()) manager.updateAppWidget(ids, views(c, tiny, large))
         }
-        private fun meter(progress: Double, state: String): Bitmap {
+        private fun meter(progress: Double, state: String, severity: Double? = null): Bitmap {
             val w = 360; val h = 12
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp); val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -78,7 +78,14 @@ class FuelForwardWidget : AppWidgetProvider() {
             canvas.drawRoundRect(0f, 0f, w.toFloat(), h.toFloat(), 6f, 6f, p)
             if (state == "neutral") return bmp
             val green = Color.parseColor("#70BD79")
-            val color = when(state) { "yellow" -> Color.parseColor("#EFC453"); "red" -> Color.parseColor("#EE8078"); else -> green }
+            val color = if (severity != null && severity.isFinite()) {
+                val stops = listOf(0.0 to intArrayOf(112,189,121), .46 to intArrayOf(239,196,83), .75 to intArrayOf(239,151,79), 1.0 to intArrayOf(238,128,120))
+                val v = severity.coerceIn(0.0,1.0)
+                val i = (1 until stops.size).firstOrNull { v <= stops[it].first } ?: stops.lastIndex
+                val (lo, a) = stops[i-1]; val (hi, b) = stops[i]
+                val f = (v-lo)/(hi-lo)
+                Color.rgb((a[0]+(b[0]-a[0])*f).toInt(),(a[1]+(b[1]-a[1])*f).toInt(),(a[2]+(b[2]-a[2])*f).toInt())
+            } else when(state) { "yellow" -> Color.parseColor("#EFC453"); "red" -> Color.parseColor("#EE8078"); else -> green }
             val width = (w * progress.coerceIn(0.0,100.0) / 100.0).toFloat().let { if (state == "green") it else maxOf(8f,it) }
             if (width > 0) {
                 p.shader = LinearGradient(0f,0f,width,0f,green,color,Shader.TileMode.CLAMP)
@@ -161,11 +168,11 @@ class FuelForwardWidget : AppWidgetProvider() {
                 v.setTextViewText(R.id.ff_widget_steps_label, "Steps  " + steps)
                 v.setTextViewText(R.id.ff_widget_water_label, "Water  " + water)
                 for ((id,field) in listOf(R.id.ff_widget_fuel_meter to "fuel", R.id.ff_widget_steps_meter to "steps", R.id.ff_widget_water_meter to "water")) {
-                    v.setImageViewBitmap(id,meter(if(fresh) s.optDouble(field+"Progress",0.0) else 0.0,if(fresh) s.optString(field+"State","neutral") else "neutral"))
+                    v.setImageViewBitmap(id,meter(if(fresh) s.optDouble(field+"Progress",0.0) else 0.0,if(fresh) s.optString(field+"State","neutral") else "neutral",if(fresh && field=="overall") s.optDouble("overallSeverity",Double.NaN) else null))
                 }
                 if (large) {
                     for ((id,field) in listOf(R.id.ff_widget_challenge_meter to "challenge", R.id.ff_widget_overall_meter to "overall")) {
-                        v.setImageViewBitmap(id,meter(if(fresh) s.optDouble(field+"Progress",0.0) else 0.0,if(fresh) s.optString(field+"State","neutral") else "neutral"))
+                        v.setImageViewBitmap(id,meter(if(fresh) s.optDouble(field+"Progress",0.0) else 0.0,if(fresh) s.optString(field+"State","neutral") else "neutral",if(fresh && field=="overall") s.optDouble("overallSeverity",Double.NaN) else null))
                     }
                     val weight = s.optDouble("weight",Double.NaN)
                     val trend = s.optString("weightTrend","").removePrefix("Weight: ").trim()

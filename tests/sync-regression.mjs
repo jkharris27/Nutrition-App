@@ -294,3 +294,29 @@ for(const relative of ['../app.js','../web-test/app.js']){
  assert.ok(js.includes('function widgetDashboardFields('));
 }
 console.log('PASS: dashboard widgets use existing meal, water and food input paths.');
+
+for(const relative of ['../app.js','../web-test/app.js']){
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');
+ const a=js.indexOf('function overallDayState('),b=js.indexOf('let overallFuelState=',a);
+ const make=new Function('workoutChecks',js.slice(a,b)+';return {overallDayState,overallPaceLoss,overallWorkoutLoss};');
+ const {overallDayState:s,overallPaceLoss:p,overallWorkoutLoss:w}=make(e=>[0,1,2,3,4].map(i=>!!e?.checks?.[i]));
+ assert.equal(s(0,0,0,1,100).score,95);
+ assert.equal(s(0,0,0,1,100).state,'green');
+ assert.equal(s(1,0,0,0,100).state,'red');
+ assert.equal(s(0,0,0,null,100).score,100);
+ assert.equal(s(0,null,null,1,100).state,'green');
+ assert.equal(s(null,null,null,null,0).state,'neutral');
+ assert.equal(p(null,8000,100),null);
+ assert.equal(p(0,0,100),null);
+ assert.equal(p(0,8000,10),0);
+ assert.equal(p(4000,8000,50),0);
+ assert.equal(w({rest:true},true,100),null);
+ assert.equal(w({checks:[true,true,false,false,false]},true,100),.6);
+ assert.equal(w({},true,60),0);
+ const example=s(.25,p(52,64,100),p(4852,8000,100),1,100);
+ assert.equal(example.state,'yellow');
+ assert.ok(example.score>=65&&example.score<=85);
+ assert.ok(s(.25,p(64,64,100),p(8000,8000,100),0,100).score>example.score);
+ assert.ok(s(.3,0,0,0,100).severity>s(.2,0,0,0,100).severity);
+}
+console.log('PASS: proportional daily coaching, screenshot scenario, late recovery, and minimal workout weighting.');

@@ -1360,21 +1360,54 @@ function waterPaceState(water,goal,dayPosition){
  const severity=red?.48+.52*Math.max(0,Math.min(1,(.60-ratio)/.60)):Math.max(.06,Math.min(.46,.46*(.85-ratio)/.85+.12));
  return {progress,state,severity};
 }
+function waterTimingHistory(entries,goal,wake,through,minuteOf){
+ const events=(entries||[]).map(e=>({minute:minuteOf(e),oz:e.oz})).filter(e=>Number.isFinite(e.minute)&&Number.isFinite(e.oz)&&e.oz>0&&e.minute<=through).sort((a,b)=>a.minute-b.minute);
+ let total=0,finish=through;
+ for(const e of events){total+=e.oz;if(total>=goal){finish=e.minute;break}}
+ const start=Math.min(wake,events[0]?.minute??wake);
+ if(!(goal>0)||finish<=start)return [];
+ const points=[{minute:start,severity:0}];
+ let previous=start;
+ for(const e of events){
+  if(e.minute>finish)break;
+  const gap=e.minute-previous;
+  // A bottle log marks completion; larger amounts plausibly cover part of the gap.
+  // Keep at least a modest penalty for unusually long gaps, even with a large bottle.
+  const relief=Math.min(120,Math.max(0,(e.oz-12)*120/28));
+  const onset=180+relief*.5;
+  const severity=.46*Math.max(0,Math.min(1,(gap-onset)/(120+relief*.5)));
+  if(severity>0){
+   points.push({minute:previous+onset,severity:0});
+   points.push({minute:Math.max(previous+onset, e.minute-Math.min(gap*.20,Math.max(15,relief))),severity});
+  }
+  points.push({minute:e.minute,severity:0});
+  previous=e.minute;
+ }
+ const pending=finish-previous;
+ if(pending>180){points.push({minute:previous+180,severity:0});points.push({minute:finish,severity:.46*Math.min(1,(pending-180)/120)});}
+ else if(finish>previous)points.push({minute:finish,severity:0});
+ return points.map(x=>({position:(x.minute-start)/(finish-start),severity:x.severity}));
+}
 function waterMeterBackground(m){
  const p=Math.max(0,Math.min(100,m.progress*100)),gray='#87969a',green='#70bd79';
  if(m.state==='neutral')return gray;
  const color=nutritionSeverityColor(m.state==='yellow'?Math.max(.46,m.severity):m.state==='red'?Math.max(.9,m.severity):m.severity);
  if(!p)return m.state==='green'?gray:'linear-gradient(to right,'+color+' 5%,'+gray+' 5%)';
+ if(m.history?.length){
+  const stops=m.history.map((x,i)=>nutritionSeverityColor(i===m.history.length-1?Math.max(x.severity,m.progress>=1?0:m.state==='yellow'?Math.max(.46,m.severity):m.state==='red'?Math.max(.9,m.severity):0):x.severity)+' '+(x.position*p)+'%');
+  return 'linear-gradient(to right,'+stops.join(',')+','+gray+' '+p+'%,'+gray+' 100%)';
+ }
  return 'linear-gradient(to right,'+green+' 0%,'+color+' '+p+'%,'+gray+' '+p+'%,'+gray+' 100%)';
 }
 function renderWaterMeter(d,day=today(),now=Date.now()){
  const water=(d.water||[]).reduce((n,e)=>n+(Number.isFinite(e.oz)?Math.max(0,e.oz):0),0),goal=Number.isFinite(routine.waterGoal)&&routine.waterGoal>=0?routine.waterGoal:64,bar=$('waterBar');
  const m=waterPaceState(water,goal,learnedPace(day,'water',now,goal));
+ m.history=waterTimingHistory(d.water,goal,dailySchedule(day).wake,localPaceMinute(day,now),adaptiveMinute);
  $('waterTotal').textContent=num(water)+' oz';
  bar.style.background=waterMeterBackground(m);
  bar.setAttribute('aria-valuemax',String(goal>0?goal:Math.max(1,water)));
  bar.setAttribute('aria-valuenow',String(goal>0?Math.min(water,goal):water));
- bar.setAttribute('aria-valuetext',num(water)+' ounces'+(goal>0?' of '+num(goal)+' ounce goal; '+(m.progress>=1?'goal reached':m.state==='red'?'significantly behind pace':m.state==='yellow'?'behind pace':'on pace'):'; goal disabled'));
+ bar.setAttribute('aria-valuetext',num(water)+' ounces'+(goal>0?' of '+num(goal)+' ounce goal; '+(m.progress>=1?'goal reached':m.state==='red'?'significantly behind pace':m.state==='yellow'?'behind pace':'on pace')+(m.history.some(x=>x.severity>0)?'; earlier or ongoing estimated hydration gaps':''):'; goal disabled'));
 }
 function renderDailyTracking(d){renderComposition();renderWaterMeter(d)}
 function addWater(oz){if(!Number.isFinite(oz)||oz<1||oz>200)return;foodDay(today()).water.push({oz,time:Date.now(),zone:phoneZone()});routineSave();renderRoutine()}

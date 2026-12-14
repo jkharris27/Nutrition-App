@@ -464,3 +464,22 @@ for(const relative of ['../app.js','../web-test/app.js']){
  const w=water.waterPaceState(48,64,87);assert.equal(w.state,'yellow');assert.ok(water.waterMeterBackground(w).includes('rgb(239,196,83)'));
 }
 console.log('PASS: missed workout extension, fixed challenge total, waking-day meter and water warning color.');
+
+// Hydration timing is preserved after the amount goal is reached; bottle logs are completion estimates.
+for (const relative of ['../app.js','../web-test/app.js']) {
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');
+ const part=(a,b)=>js.slice(js.indexOf(a),js.indexOf(b,js.indexOf(a)));
+ const {waterTimingHistory,waterPaceState,waterMeterBackground}=new Function(part('function nutritionSeverityColor(','function nutritionTimelineVisual(')+part('function waterPaceState(','function renderWaterMeter(')+';return {waterTimingHistory,waterPaceState,waterMeterBackground}')();
+ const minute=e=>e.minute, entries=[{minute:557,oz:8},{minute:1093,oz:40},{minute:1405,oz:8},{minute:1408,oz:8}];
+ const history=waterTimingHistory(entries,64,360,1408,minute);
+ assert.ok(history.some(x=>x.severity>=.4));assert.equal(history.at(-1).severity,0);
+ const color=waterMeterBackground({...waterPaceState(64,64,100),history});
+ assert.ok(color.includes('rgb(239,196,83)'));assert.ok(color.includes('rgb(112,189,121) 100%'));
+ const normal=waterTimingHistory([{minute:480,oz:40},{minute:660,oz:24}],64,360,660,minute);
+ assert.ok(normal.every(x=>x.severity===0));
+ const early=waterTimingHistory([{minute:480,oz:64}],64,360,1200,minute);assert.ok(early.every(x=>x.severity===0));
+ const small=waterTimingHistory([{minute:780,oz:8}],64,360,780,minute),large=waterTimingHistory([{minute:780,oz:40}],64,360,780,minute);
+ assert.ok(Math.max(...large.map(x=>x.severity))<=Math.max(...small.map(x=>x.severity)));
+ const pending=waterTimingHistory([{minute:480,oz:8}],64,360,850,minute);assert.ok(pending.at(-1).severity>0);
+}
+console.log('PASS: hydration timing, bottle completion, goal recovery and retained gaps.');

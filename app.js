@@ -713,6 +713,11 @@ function renderFuelWaterDetails(m,visual,d,day,advice,now=Date.now()){
  const waterText=goal<=0?num(water)+' oz logged. Water goal is disabled in Settings and is not scored.':num(water)+' of '+num(goal)+' oz logged; about '+expected+' oz expected by now. '+(advice.water||'Log water as you drink it throughout the day.');
  setCoachingDetail('coachWaterDetail',waterText,pace.state);
 }
+function workoutCoachingTone(entry,scheduled,position){
+ if(!scheduled||entry?.rest)return 'neutral';
+ if(workoutComplete(entry))return 'green';
+ return position>=100?'red':position>=80?'yellow':'neutral';
+}
 function renderActivityDetails(day,entry,scheduled,rows,stepsAdvice){
  const d=foodDay(day),goal=Number.isFinite(routine.goal)&&routine.goal>0?routine.goal:8000,now=Date.now();
  const available=['Health Connect','Manual','Google Health'].includes(d.stepSource)&&Number.isFinite(d.steps);
@@ -723,7 +728,7 @@ function renderActivityDetails(day,entry,scheduled,rows,stepsAdvice){
  const challenge=challengePaceState(rows,baseCount()),done=rows.filter(r=>r.complete&&!r.rest).length;
  const status=!scheduled?'No workout scheduled today.':entry?.rest?'Today is a rest day.':workoutComplete(entry)?'Today’s workout is complete.':'Today’s workout has '+workoutChecks(entry).filter(Boolean).length+' of 5 exercises completed.';
  const follow=challenge.progress>=1?' Challenge complete.':challenge.missed&&scheduled&&!entry?.rest&&!workoutComplete(entry)?' Resume your planned progression at a comfortable pace.':'';
- setCoachingDetail('coachWorkoutDetail',status+follow,challenge.state);
+ setCoachingDetail('coachWorkoutDetail',status+follow,workoutCoachingTone(entry,scheduled,dailyPosition(day,now)));
 }
 // Relative daily adherence, not the worst category or challenge history.
 // Missing observations and rest days are excluded, not treated as failures.
@@ -836,7 +841,7 @@ function coachingExercise(entry,values,steps,goal,water,waterGoal,history=[]){
  const recentDouble=history.slice(0,2).some(x=>x&&[0,1,2,3,4].every(i=>x.checks?.[i]&&x.checks2?.[i]));
  const details=[];
  if(entry?.rest)details.push('Use today to recover from training.');
- else if(double||recentDouble)details.push('Recent double sessions increase training load. Prioritize recovery; avoid adding extra sets to make up for missed workouts.');
+
  else if(checks||previous)details.push('Resistance exercise supports strength and lean mass during weight loss. Follow the planned progression rather than increasing repetitions abruptly.');
  if(previous>=5&&!recentDouble&&!double)details.push('You have been consistent with your workouts.');
  return {details:details.join(' ')};
@@ -907,7 +912,7 @@ function refreshWorkoutCoaching(){
  renderActivityDetails(day,entry,scheduled,rows,lastActivityCoaching);
  const current=foodDay(day),oz=(current.water||[]).reduce((n,x)=>n+(Number.isFinite(x.oz)?x.oz:0),0),info=coachingExercise(entry,scheduled?targets(index):null,current.stepSource&&Number.isFinite(current.steps)?current.steps:null,routine.goal,oz,routine.waterGoal??64,[1,2,3,4,5,6,7].map(n=>state.logs[iso(add(parse(day),-n))]));
  const workoutDetail=$('coachWorkoutDetail');
- if(info.details)setCoachingDetail('coachWorkoutDetail',workoutDetail.textContent+' '+info.details,workoutDetail.dataset.tone);
+ if(!workoutComplete(entry)&&info.details)setCoachingDetail('coachWorkoutDetail',workoutDetail.textContent+' '+info.details,workoutDetail.dataset.tone);
  renderOverallMeter(rows,entry,scheduled);
  renderWeightCoaching();
  $('coachEmpty').hidden=['coachFuel','coachWater','coachActivity','coachWeight'].some(id=>!$(id).hidden);

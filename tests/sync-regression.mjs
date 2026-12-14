@@ -440,24 +440,24 @@ for (const relative of ['../app.js','../web-test/app.js']) {
  assert.equal(restartLapse(rows,9),null);
  rows=workoutPlan(logs,startDate,'2030-01-11',30);
  assert.equal(restartLapse(rows,10),3);
- assert.equal(challengeDayNumber(rows[10]),3);
+ assert.equal(challengeDayNumber(rows[10]),1);
  assert.equal(restartLapse(workoutPlan({...logs,'2030-01-08':{rest:true}},startDate,'2030-01-11',30),10),null);
  assert.equal(restartLapse(workoutPlan({...logs,'2030-01-11':done},startDate,'2030-01-11',30),10),null);
  assert.ok(js.includes('b.innerHTML=`${challengeDayNumber(rows[i])}<small>'));
 }
 console.log('PASS: calendar progression labels and seven-day restart threshold.');
 
-// Missed calendar days extend the schedule without rewinding completed challenge stages.
+// Missed calendar days repeat or reduce difficulty; successful return resumes progression.
 for(const relative of ['../app.js','../web-test/app.js']){
  const src=readFileSync(new URL(relative,import.meta.url),'utf8');
  const slice=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
  const api=new Function("const parse=s=>new Date(s+'T12:00:00Z');const iso=d=>d.toISOString().slice(0,10);const add=(d,n)=>new Date(+d+n*86400000);const diff=(a,b)=>Math.round((a-b)/86400000);const workoutComplete=e=>[0,1,2,3,4].every(j=>e?.checks?.[j]||e?.checks2?.[j]);const workoutBonus=()=>0;"+slice('function workoutPlan(','function restartLapse(')+slice('function challengePaceState(','function adherenceMeterBackground(')+";return {workoutPlan,challengeDayNumber,challengePaceState}")();
  const done={checks:[true,true,true,true,true]},logs={'2026-12-07':done,'2026-12-09':done,'2026-12-13':done};
- const rows=api.workoutPlan(logs,'2026-12-07','2026-12-13',31);
- assert.deepEqual(rows.slice(0,8).map(api.challengeDayNumber),[1,2,2,3,3,3,3,4]);
- assert.equal(rows.length,35);assert.equal(api.challengePaceState(rows,31).progress,3/31);assert.equal(api.challengePaceState(rows,31).missedStages,2);
+ const rows=api.workoutPlan(logs,'2026-12-07','2026-12-14',31);
+ assert.deepEqual(rows.slice(0,8).map(api.challengeDayNumber),[1,2,1,2,1,1,1,2]);
+ assert.equal(rows.length,37);assert.equal(api.challengePaceState(rows,31).progress,1/31);assert.equal(api.challengePaceState(rows,31).missedStages,2);
  const modified=api.workoutPlan({...logs,'2026-12-09':{...done,levelOverride:0}},'2026-12-07','2026-12-13',31);
- assert.equal(api.challengeDayNumber(modified[2]),2);assert.equal(modified[2].level,0);
+ assert.equal(api.challengeDayNumber(modified[2]),1);assert.equal(modified[2].level,0);
  const position=new Function('dailyPosition',slice('function nutritionDayPosition(','function recoverableFuelTiming(')+';return nutritionDayPosition')((_,n)=>Math.max(0,Math.min(100,100*(n-300)/1020)));
  assert.ok(position('2026-12-13',1190,'2026-12-13')<100);assert.equal(position('2026-12-13',1320,'2026-12-13'),100);assert.equal(position('2026-12-12',1190,'2026-12-13'),100);
  const water=new Function(slice('function nutritionSeverityColor(','function nutritionTimelineVisual(')+slice('function waterPaceState(','function renderWaterMeter(')+';return {waterPaceState,waterMeterBackground}')();

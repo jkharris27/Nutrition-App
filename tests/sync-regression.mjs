@@ -389,7 +389,7 @@ for(const relative of ['../app.js','../web-test/app.js']){
  const optional=logs=>{const c=counts(logs);return c.fuel>=5&&c.lean===1};
  const next=(day,logs)=>complete(logs)&&!optional(logs)?null:logs.length?logs.at(-1).time+150*minute:at(day,360);
  const extras=()=>({gumPieces:0,solidSnacks:0,snackUnits:0,condimentUnits:0,snackLoad:0,condimentLoad:0,load:0,over:[]});
- const args={dayTime:at,preferredForDay:()=>[360,510,660,810,960,1110],activeFoodDate:()=>day,mealCounts:counts,extraStats:()=>({snack:0,condiment:0,carb:0}),eligibleLongDayFuelings:()=>0,planExtraAssessment:extras,plannedMealsComplete:complete,optionalLongDayFueling:optional,nextFuel:next,baseNextFuel:next,snackTimingAssessment:logs=>({effectiveGaps:logs.slice(1).map((x,i)=>(x.time-logs[i].time)/minute),debt:0}),snackAdjustedTarget:t=>({shifted:false,target:t}),num:String,timeLabel:()=> '12:00 PM'};
+ const args={dayTime:at,dailyPosition:(_,now)=>Math.max(0,Math.min(100,100*(now/minute-300)/1020)),preferredForDay:()=>[360,510,660,810,960,1110],activeFoodDate:()=>day,mealCounts:counts,extraStats:()=>({snack:0,condiment:0,carb:0}),eligibleLongDayFuelings:()=>0,planExtraAssessment:extras,plannedMealsComplete:complete,optionalLongDayFueling:optional,nextFuel:next,baseNextFuel:next,snackTimingAssessment:logs=>({effectiveGaps:logs.slice(1).map((x,i)=>(x.time-logs[i].time)/minute),debt:0}),snackAdjustedTarget:t=>({shifted:false,target:t}),num:String,timeLabel:()=> '12:00 PM'};
  const api=new Function(...Object.keys(args),slice('function projectMealPace(','function nutritionBarVisual(')+slice('function nutritionMealCoaching(','function nutritionCoachingSummary(')+slice('function compactFuelAdvice(','function compactWaterAdvice(')+';return {nutritionMeterState,nutritionMealCoaching,compactFuelAdvice} ')(...Object.values(args));
  const assess=(fuel,m)=>{const d={fuel,snacks:[],condiments:[]},now=at(day,m),state=api.nutritionMeterState(d,{},true,day,now);const message=api.nutritionMealCoaching(state,{},false,d,day,now);return {state,message,compact:api.compactFuelAdvice(state,{},message)}};
  const before=assess([],570);assert.equal(before.state.state,'green');assert.equal(before.state.severity,0);assert.equal(before.compact,'Fueling: ready to start.');
@@ -408,7 +408,7 @@ for(const relative of ['../app.js','../web-test/app.js']){
  const counts=logs=>({fuel:logs.filter(x=>x.type==='fuel').length,lean:logs.filter(x=>x.type==='lean').length});
  const complete=logs=>{const c=counts(logs);return c.fuel>=5&&c.lean>=1||c.fuel>=4&&c.lean>=2};
  const next=(day,logs)=>logs.length?logs.at(-1).time+150*minute:at(day,360);
- const args={dayTime:at,preferredForDay:()=>[360,510,660,810,960,1110],activeFoodDate:()=>day,mealCounts:counts,extraStats:d=>({snack:d.snacks.length,condiment:d.condiments.length,carb:d.snacks.reduce((sum,x)=>sum+x.grams,0)}),eligibleLongDayFuelings:()=>0,plannedMealsComplete:complete,optionalLongDayFueling:()=>false,nextFuel:next,baseNextFuel:next,snackTimingAssessment:logs=>({effectiveGaps:logs.slice(1).map((x,i)=>(x.time-logs[i].time)/minute),debt:0}),snackAdjustedTarget:t=>({shifted:false,target:t}),num:String};
+ const args={dayTime:at,dailyPosition:(_,now)=>Math.max(0,Math.min(100,100*(now/minute-300)/1020)),preferredForDay:()=>[360,510,660,810,960,1110],activeFoodDate:()=>day,mealCounts:counts,extraStats:d=>({snack:d.snacks.length,condiment:d.condiments.length,carb:d.snacks.reduce((sum,x)=>sum+x.grams,0)}),eligibleLongDayFuelings:()=>0,plannedMealsComplete:complete,optionalLongDayFueling:()=>false,nextFuel:next,baseNextFuel:next,snackTimingAssessment:logs=>({effectiveGaps:logs.slice(1).map((x,i)=>(x.time-logs[i].time)/minute),debt:0}),snackAdjustedTarget:t=>({shifted:false,target:t}),num:String};
  const api=new Function(...Object.keys(args),slice('function planExtraAssessment(','function extraMessages(')+slice('function projectMealPace(','function nutritionBarVisual(')+slice('function futureMealTarget(','function renderFoodHistory(')+';return {nutritionMeterState,futureMealTarget}')(...Object.values(args));
  const syrup={time:at(day,555),grams:3,calories:10,protein:0,fat:0};
  const meal=m=>({type:'fuel',time:at(day,m)});
@@ -440,9 +440,27 @@ for (const relative of ['../app.js','../web-test/app.js']) {
  assert.equal(restartLapse(rows,9),null);
  rows=workoutPlan(logs,startDate,'2030-01-11',30);
  assert.equal(restartLapse(rows,10),3);
- assert.equal(challengeDayNumber(rows[10]),2);
+ assert.equal(challengeDayNumber(rows[10]),3);
  assert.equal(restartLapse(workoutPlan({...logs,'2030-01-08':{rest:true}},startDate,'2030-01-11',30),10),null);
  assert.equal(restartLapse(workoutPlan({...logs,'2030-01-11':done},startDate,'2030-01-11',30),10),null);
  assert.ok(js.includes('b.innerHTML=`${challengeDayNumber(rows[i])}<small>'));
 }
 console.log('PASS: calendar progression labels and seven-day restart threshold.');
+
+// Missed calendar days extend the schedule without rewinding completed challenge stages.
+for(const relative of ['../app.js','../web-test/app.js']){
+ const src=readFileSync(new URL(relative,import.meta.url),'utf8');
+ const slice=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
+ const api=new Function("const parse=s=>new Date(s+'T12:00:00Z');const iso=d=>d.toISOString().slice(0,10);const add=(d,n)=>new Date(+d+n*86400000);const diff=(a,b)=>Math.round((a-b)/86400000);const workoutComplete=e=>[0,1,2,3,4].every(j=>e?.checks?.[j]||e?.checks2?.[j]);const workoutBonus=()=>0;"+slice('function workoutPlan(','function restartLapse(')+slice('function challengePaceState(','function adherenceMeterBackground(')+";return {workoutPlan,challengeDayNumber,challengePaceState}")();
+ const done={checks:[true,true,true,true,true]},logs={'2026-12-07':done,'2026-12-09':done,'2026-12-13':done};
+ const rows=api.workoutPlan(logs,'2026-12-07','2026-12-13',31);
+ assert.deepEqual(rows.slice(0,8).map(api.challengeDayNumber),[1,2,2,3,3,3,3,4]);
+ assert.equal(rows.length,35);assert.equal(api.challengePaceState(rows,31).progress,3/31);assert.equal(api.challengePaceState(rows,31).missedStages,2);
+ const modified=api.workoutPlan({...logs,'2026-12-09':{...done,levelOverride:0}},'2026-12-07','2026-12-13',31);
+ assert.equal(api.challengeDayNumber(modified[2]),2);assert.equal(modified[2].level,0);
+ const position=new Function('dailyPosition',slice('function nutritionDayPosition(','function recoverableFuelTiming(')+';return nutritionDayPosition')((_,n)=>Math.max(0,Math.min(100,100*(n-300)/1020)));
+ assert.ok(position('2026-12-13',1190,'2026-12-13')<100);assert.equal(position('2026-12-13',1320,'2026-12-13'),100);assert.equal(position('2026-12-12',1190,'2026-12-13'),100);
+ const water=new Function(slice('function nutritionSeverityColor(','function nutritionTimelineVisual(')+slice('function waterPaceState(','function renderWaterMeter(')+';return {waterPaceState,waterMeterBackground}')();
+ const w=water.waterPaceState(48,64,87);assert.equal(w.state,'yellow');assert.ok(water.waterMeterBackground(w).includes('rgb(239,196,83)'));
+}
+console.log('PASS: missed workout extension, fixed challenge total, waking-day meter and water warning color.');

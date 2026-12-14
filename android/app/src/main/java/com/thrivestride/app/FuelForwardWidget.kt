@@ -65,7 +65,6 @@ class FuelForwardWidget : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(c)
             update(c, manager, manager.getAppWidgetIds(ComponentName(c, FuelForwardWidget::class.java)), false)
             update(c, manager, manager.getAppWidgetIds(ComponentName(c, FuelForwardTimerWidget::class.java)), true)
-            update(c, manager, manager.getAppWidgetIds(ComponentName(c, FuelForwardDashboardWidget::class.java)), false, true)
         }
         fun update(c: Context, manager: AppWidgetManager, ids: IntArray, tiny: Boolean, large: Boolean = false) {
             if (ids.isNotEmpty()) manager.updateAppWidget(ids, views(c, tiny, large))
@@ -122,6 +121,7 @@ class FuelForwardWidget : AppWidgetProvider() {
                 v.setOnClickPendingIntent(R.id.ff_widget_summary, open)
                 v.setOnClickPendingIntent(R.id.ff_widget_fuel, fuel)
                 v.setOnClickPendingIntent(R.id.ff_widget_water, shortcut(c, "water8", 714))
+                v.setOnClickPendingIntent(R.id.ff_widget_lean, shortcut(c, "lean", 715))
                 if (large) {
                     for ((id,action,code) in listOf(Triple(R.id.ff_widget_lean,"lean",715),Triple(R.id.ff_widget_water12,"water12",716),Triple(R.id.ff_widget_water20,"water20",717),Triple(R.id.ff_widget_water40,"water40",718),Triple(R.id.ff_widget_snack,"snack",719),Triple(R.id.ff_widget_condiment,"condiment",720),Triple(R.id.ff_widget_scan,"scan",721))) {
                         v.setOnClickPendingIntent(id, shortcut(c,action,code))
@@ -147,7 +147,7 @@ class FuelForwardWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.ff_widget_next, when {
                 !fresh -> "Fueling"
                 target <= 0L -> "Today"
-                tiny -> time
+                tiny || !large -> if (optional) "Opt. " + time else time
                 optional -> "Optional · " + time
                 else -> "Next · " + time
             })
@@ -161,14 +161,18 @@ class FuelForwardWidget : AppWidgetProvider() {
                 val nf = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
                 val counts = if (fresh) s.optInt("fuel").toString() + "/" + s.optInt("fuelGoal",5) else "—"
                 val water = if (fresh) nf.format(s.optDouble("water", 0.0)) + " oz" else "—"
-                v.setTextViewText(R.id.ff_widget_fuel, "+ Fuel  " + counts)
+                v.setTextViewText(R.id.ff_widget_fuel, if (large) "+ Fuel  " + counts else "Fueling\n" + counts)
                 v.setTextViewText(R.id.ff_widget_water, "+8 oz")
                 val steps = if (fresh && s.optInt("steps",-1)>=0) nf.format(s.optInt("steps")) else "—"
+                if (large) {
                 v.setTextViewText(R.id.ff_widget_fuel_label, "Fuel  " + counts + (if(fresh) "  ·  L&G " + s.optInt("lean") + "/" + s.optInt("leanGoal",1) else ""))
                 v.setTextViewText(R.id.ff_widget_steps_label, "Steps  " + steps)
                 v.setTextViewText(R.id.ff_widget_water_label, "Water  " + water)
                 for ((id,field) in listOf(R.id.ff_widget_fuel_meter to "fuel", R.id.ff_widget_steps_meter to "steps", R.id.ff_widget_water_meter to "water")) {
                     v.setImageViewBitmap(id,meter(if(fresh) s.optDouble(field+"Progress",0.0) else 0.0,if(fresh) s.optString(field+"State","neutral") else "neutral",if(fresh && field=="overall") s.optDouble("overallSeverity",Double.NaN) else null))
+                }
+                } else {
+                    v.setImageViewBitmap(R.id.ff_widget_fuel_meter,meter(if(fresh) s.optDouble("fuelProgress",0.0) else 0.0,if(fresh) s.optString("fuelState","neutral") else "neutral"))
                 }
                 if (large) {
                     for ((id,field) in listOf(R.id.ff_widget_challenge_meter to "challenge", R.id.ff_widget_overall_meter to "overall")) {

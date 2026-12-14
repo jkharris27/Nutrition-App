@@ -18,17 +18,13 @@
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.labelphotos" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/label_photo_paths"/>
         </provider>
-        <receiver android:name=".FuelForwardWidget" android:label="Fuel Forward Compact" android:exported="false">
+        <receiver android:name=".FuelForwardWidget" android:label="Fuel Forward Quick Log" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/fuel_forward_widget_info"/>
         </receiver>
         <receiver android:name=".FuelForwardTimerWidget" android:label="Fuel Forward Timer" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/fuel_forward_timer_info"/>
-        </receiver>
-        <receiver android:name=".FuelForwardDashboardWidget" android:label="Fuel Forward Dashboard" android:exported="false">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/fuel_forward_dashboard_info"/>
         </receiver>
         <receiver android:name=".FuelAlarmReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>

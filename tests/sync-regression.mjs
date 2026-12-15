@@ -591,3 +591,17 @@ for(const prefix of ['../','../web-test/']){
  assert.equal(routine.days[date].scaleScreens.FITINDEX.weightLb.scaleLevel,'blue');
 }
 console.log('PASS: uniform metric bands, source labels, profile limits and CSV metadata updates.');
+
+for(const prefix of ['../','../web-test/']){
+ const html=readFileSync(new URL(prefix+'index.html',import.meta.url),'utf8');
+ const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
+ const keys='weightLb bodyFatPct visceral fatFreeLb bmi fatMassLb subFat musclePct muscleLb skeletal skeletalLb bonePct boneLb metAge bmr waterPct waterLb protein proteinLb ffmi'.split(' ');
+ const fields=new Function(js.slice(js.indexOf('function compositionFields('),js.indexOf('function compositionPut('))+';return compositionFields()')();
+ assert.deepEqual(fields.map(row=>row[0]),keys);
+ const section=(a,b)=>html.slice(html.indexOf('id="'+a+'"'),html.indexOf('id="'+b+'"'));
+ const ids=keys.map(k=>({weightLb:'weightTotal',bodyFatPct:'bodyFatTotal'})[k]||'metric_'+k);
+ const tiles=s=>[...s.matchAll(/class="compositionMetric"><strong id="([^"]+)"/g)].map(m=>m[1]);
+ assert.deepEqual(tiles(section('compositionGrid','bodyMetricsExtra')),ids.slice(0,4));
+ assert.deepEqual(tiles(section('compositionExtra','weightHistory')),ids.slice(4));
+}
+console.log('PASS: four priority metrics, report order, and calculated FFMI last.');

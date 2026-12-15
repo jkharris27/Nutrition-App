@@ -509,3 +509,22 @@ for(const prefix of ['../','../web-test/']){
  assert.equal(rows.find(m=>m.k==='weightLb').value.toFixed(1),'176.4');
 }
 console.log('PASS: Settings-only import controls and shared text and CSV parsing.');
+
+for(const prefix of ['../','../web-test/']){
+ const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
+ const code=js.slice(js.indexOf('function compositionFields('),js.indexOf('function compositionPut('))+js.slice(js.indexOf('function scaleReport('),js.indexOf('function scaleNativeReader('));
+ const {scaleReport,groupScalePages}=new Function(code+';return {scaleReport,groupScalePages}')();
+ const line=(text,x,y)=>({text,words:[{text,bbox:{x0:x,x1:x+100,y0:y,y1:y+30}}]});
+ const page=scaleReport([line('Body Metrics Report',330,60),line('May 1, 2023',170,130),line('Weight',160,250),line('145.21b',800,290),line('Bone Percentage',160,420),line('4.2%',800,460),line('Protein Mass',160,600),line('25.6 Ib',800,640)],1000,2000);
+ assert.equal(page.day,'2023-05-01');assert.deepEqual(page.values,{weightLb:145.2,bonePct:4.2,proteinLb:25.6});
+ const pages=[{a:1,b:2},{a:1,b:2,c:3,d:4},{c:3,d:4,e:5}].map((values,i)=>({number:i+1,data:{report:true,values,day:i?'':'2023-05-01'}}));
+ for(const order of ['012','021','102','120','201','210']){
+  const result=groupScalePages([...order].map(i=>pages[i]));
+  assert.equal(result.length,1);assert.equal(result[0].data.day,'2023-05-01');
+  assert.equal(Object.keys(result[0].data.values).length,5);
+ }
+ for(const change of [{day:'2023-05-02'},{values:{a:1,b:9}}]){
+  assert.equal(groupScalePages([pages[0],{number:2,data:{...pages[0].data,...change}}]).length,2);
+ }
+}
+console.log('PASS: report rows, all three-page orders and conflicting readings.');

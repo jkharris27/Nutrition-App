@@ -1066,7 +1066,7 @@ if($('wakeTime')){
 if($('waterGoal')&&$('waterGoalSave')){$('waterGoal').value=Number.isFinite(routine.waterGoal)?routine.waterGoal:64;$('waterGoalSave').onclick=()=>{const v=$('waterGoal').valueAsNumber;if(Number.isFinite(v)&&v>=0&&v<=200){routine.waterGoal=v;routineSave();renderRoutine()}};}
 $('fuelCalendar').onclick=()=>{let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Fuel Forward//Fueling//EN','CALSCALE:GREGORIAN'];for(let i=0;i<meals.length;i++){let m=preferred[i],t=String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');lines.push('BEGIN:VEVENT','UID:step-it-up-fuel-'+today()+'-'+i+'@local','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,''),'DTSTART:'+stamp(parse(today()),t),'DURATION:PT10M','RRULE:FREQ=DAILY','SUMMARY:'+meals[i].name,'BEGIN:VALARM','TRIGGER:-PT15M','ACTION:DISPLAY','DESCRIPTION:Upcoming '+meals[i].name,'END:VALARM','END:VEVENT')}lines.push('END:VCALENDAR');download('step-it-up-fueling-reminders.ics','text/calendar',lines.join('\r\n')+'\r\n')};
 
-function compositionFields(){return [["weightLb","Weight","lb"],["bmi","BMI",""],["bodyFatPct","Body Fat","%"],["fatFreeLb","Fat-free Body Weight","lb"],["fatMassLb","Fat Mass","lb"],["ffmi","Fat-free Mass Index"," kg/m²"],["waterLb","Body Water Mass","lb"],["subFat","Subcutaneous Fat","%"],["visceral","Visceral Fat",""],["waterPct","Body Water","%"],["skeletal","Skeletal Muscle","%"],["muscleLb","Muscle Mass","lb"],["boneLb","Bone Mass","lb"],["protein","Protein","%"],["bmr","BMR"," kcal/day"],["metAge","Metabolic Age",""]]}
+function compositionFields(){return [["weightLb","Weight","lb"],["bmi","BMI",""],["bodyFatPct","Body Fat","%"],["fatFreeLb","Fat-free Body Weight","lb"],["fatMassLb","Fat Mass","lb"],["ffmi","Fat-free Mass Index"," kg/m²"],["waterLb","Body Water Mass","lb"],["subFat","Subcutaneous Fat","%"],["visceral","Visceral Fat",""],["waterPct","Body Water","%"],["skeletal","Skeletal Muscle","%"],["muscleLb","Muscle Mass","lb"],["musclePct","Muscle Percentage","%"],["skeletalLb","Skeletal Muscle Mass","lb"],["bonePct","Bone Percentage","%"],["proteinLb","Protein Mass","lb"],["boneLb","Bone Mass","lb"],["protein","Protein","%"],["bmr","BMR"," kcal/day"],["metAge","Metabolic Age",""]]}
 function compositionPut(date,key,value,time,source,color,sourceCount){
  if(!Number.isFinite(value)||value<0||!Number.isFinite(time))return;
  const d=foodDay(date);d.composition=d.composition||{};const old=d.composition[key];
@@ -1363,13 +1363,13 @@ function setupComposition(){
 function csvRows(s){const rows=[];let row=[],cell='',quote=false;for(let i=0;i<s.length;i++){const c=s[i];if(c==='"'){if(quote&&s[i+1]==='"'){cell+='"';i++}else quote=!quote}else if(!quote&&(c===','||c==='\n'||c==='\r')){row.push(cell);cell='';if(c!==','){rows.push(row);row=[];if(c==='\r'&&s[i+1]==='\n')i++}}else cell+=c}if(quote)throw Error('Unclosed CSV quotation');if(cell||row.length){row.push(cell);rows.push(row)}return rows}
 function parseScaleCsv(text,defaultUnit,source){
  const rows=csvRows(text.replace(/^\uFEFF/,''));const headers=rows.shift()||[];const norm=s=>String(s).toLowerCase().replace(/[^a-z0-9]/g,'');
- const aliases={fatMassLb:['fatmass','bodyfatmass'],waterLb:['bodywatermass'],ffmi:['ffmi','fatfreemassindex'],weightLb:['weight','bodyweight'],bmi:['bmi','bodymassindex'],bodyFatPct:['bodyfat','bodyfatpercentage'],fatFreeLb:['fatfreebodyweight','fatfreemass','leanbodymass'],subFat:['subcutaneousfat'],visceral:['visceralfat','visceralfatlevel'],waterPct:['bodywater','bodywaterpercentage'],skeletal:['skeletalmuscle','skeletalmusclepercentage'],muscleLb:['musclemass'],boneLb:['bonemass'],protein:['protein','proteinpercentage'],bmr:['bmr','basalmetabolicrate'],metAge:['metabolicage','bodyage']};
+ const aliases={musclePct:['musclepercentage'],skeletalLb:['skeletalmusclemass'],bonePct:['bonepercentage'],proteinLb:['proteinmass'],fatMassLb:['fatmass','bodyfatmass'],waterLb:['bodywatermass'],ffmi:['ffmi','fatfreemassindex'],weightLb:['weight','bodyweight'],bmi:['bmi','bodymassindex'],bodyFatPct:['bodyfat','bodyfatpercentage'],fatFreeLb:['fatfreebodyweight','fatfreemass','leanbodymass'],subFat:['subcutaneousfat'],visceral:['visceralfat','visceralfatlevel'],waterPct:['bodywater','bodywaterpercentage'],skeletal:['skeletalmuscle','skeletalmusclepercentage'],muscleLb:['musclemass'],boneLb:['bonemass'],protein:['protein','proteinpercentage'],bmr:['bmr','basalmetabolicrate'],metAge:['metabolicage','bodyage']};
  const strip=s=>norm(String(s).replace(/\s*\([^)]*\)\s*$/,'').replace(/\s*(?:kg|lbs?|%|kcal\/day|kcal)\s*$/i,''));
  const dateCol=headers.findIndex(h=>['date','time','datetime','measurementdatetime','timestamp','recordtime','recorddate','measurementdate','measurementtime','dateandtime'].includes(norm(h)));if(dateCol<0)throw Error('No recognizable measurement date column.');
- const massKeys=['weightLb','fatFreeLb','muscleLb','boneLb','fatMassLb','waterLb'];
+ const massKeys=['weightLb','fatFreeLb','muscleLb','boneLb','fatMassLb','waterLb','proteinLb','skeletalLb'];
  const columns=[];for(const [k,names] of Object.entries(aliases)){const index=headers.findIndex(h=>names.includes(strip(h)));if(index<0)continue;const h=headers[index];let unit=/\bkg\b/i.test(h)?'kg':/\blbs?\b/i.test(h)?'lb':defaultUnit;if(massKeys.includes(k)&&!unit)throw Error('Choose lb or kg for unlabeled mass columns.');const ci=headers.findIndex(x=>names.some(n=>[n+'color',n+'status',n+'category'].includes(norm(x))));columns.push({k,index,unit,ci})}
  if(!columns.length)throw Error('No recognized scale measurements.');
- let staged=[];for(const row of rows){const raw=String(row[dateCol]||'').trim();if(!raw)continue;const time=Date.parse(/^\d{4}-\d\d-\d\d$/.test(raw)?raw+"T00:00:00":raw);if(!Number.isFinite(time)||time>Date.now())continue;const date=zoneParts(time,phoneZone()).date;for(const {k,index,unit,ci} of columns){const rawValue=String(row[index]||'').trim();if(!/^\d+(?:\.\d+)?\s*(?:%|kg|lbs?|kcal(?:\/day)?)?$/i.test(rawValue))continue;let value=parseFloat(rawValue);if(massKeys.includes(k)&&(/kg$/i.test(rawValue)||(!/lbs?$/i.test(rawValue)&&unit==='kg')))value*=2.20462262185;if(['bodyFatPct','subFat','waterPct','skeletal','protein'].includes(k)&&value>100)continue;const rawColor=String(row[ci]||'').trim().toLowerCase();const color=['red','yellow','green'].includes(rawColor)?rawColor:null;staged.push({date,k,value,time,source,color})}}
+ let staged=[];for(const row of rows){const raw=String(row[dateCol]||'').trim();if(!raw)continue;const time=Date.parse(/^\d{4}-\d\d-\d\d$/.test(raw)?raw+"T00:00:00":raw);if(!Number.isFinite(time)||time>Date.now())continue;const date=zoneParts(time,phoneZone()).date;for(const {k,index,unit,ci} of columns){const rawValue=String(row[index]||'').trim();if(!/^\d+(?:\.\d+)?\s*(?:%|kg|lbs?|kcal(?:\/day)?)?$/i.test(rawValue))continue;let value=parseFloat(rawValue);if(massKeys.includes(k)&&(/kg$/i.test(rawValue)||(!/lbs?$/i.test(rawValue)&&unit==='kg')))value*=2.20462262185;if(['bodyFatPct','subFat','waterPct','skeletal','protein','musclePct','bonePct'].includes(k)&&value>100)continue;const rawColor=String(row[ci]||'').trim().toLowerCase();const color=['red','yellow','green'].includes(rawColor)?rawColor:null;staged.push({date,k,value,time,source,color})}}
  if(!staged.length)throw Error('No valid measurements found. Check the date format and CSV columns.');
  return staged;
 }
@@ -2548,6 +2548,92 @@ function scaleParse(lines){
  }
  return {values,source,day,uncertain,unit:/\d\s*kg\b/i.test(text)?'kg':/\d\s*lbs?\b/i.test(text)?'lb':''};
 }
+// A report uses a left label, optional status underneath, and a right-aligned value.
+function scaleReport(lines,width,height){
+ const text=lines.map(l=>l.text).join('\n');
+ const labels={weight:'weightLb',bmi:'bmi',bodyfatpercentage:'bodyFatPct',bodyfatmass:'fatMassLb',subcutaneousfat:'subFat',visceralfat:'visceral',musclepercentage:'musclePct',musclemass:'muscleLb',skeletalmuscle:'skeletal',skeletalmusclepercentage:'skeletal',skeletalmusclemass:'skeletalLb',bonepercentage:'bonePct',bonemass:'boneLb',fatfreemass:'fatFreeLb',metabolicage:'metAge',bmr:'bmr',bodywaterpercentage:'waterPct',bodywatermass:'waterLb',proteinpercentage:'protein',proteinmass:'proteinLb'};
+ const rows=[],nums=[];
+ for(const line of lines){
+  const words=line.words||[];
+  for(let i=0;i<words.length;i++){
+   const b=words[i].bbox,x=b.x0/width,y=(b.y0+b.y1)/2;
+   if(x>.59){
+    const raw=words.slice(i).map(w=>w.text).join(' ').trim();
+    const parsed=reportNumber(raw);
+    if(parsed)nums.push({...parsed,y});
+   }
+   if(x<.09||x>.31)continue;
+   for(let j=Math.min(i+5,words.length);j>i;j--){
+    const name=words.slice(i,j).map(w=>w.text).join('').toLowerCase().replace(/[^a-z]/g,'');
+    const key=labels[name];if(!key)continue;
+    rows.push({key,y});i=j-1;break;
+   }
+  }
+ }
+ if(rows.length<3||(!/body\s*metrics\s*report/i.test(text)&&!rows.some(r=>['musclePct','bonePct','proteinLb','skeletalLb','fatMassLb'].includes(r.key))))return null;
+ const data={values:{},uncertain:new Set(),missing:[],report:true,unit:'',source:/ren\s*pho/i.test(text)?'RENPHO':/fit\s*index/i.test(text)?'FITINDEX':'',day:'',stamp:text.match(/\b\d{1,2}:\d\d:\d\d(?:\s*[AP]M)?/i)?.[0]||''};
+ const date=text.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),?\s*(20\d\d)\b/i);
+ if(date)data.day=date[3]+'-'+String(1+'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(date[1].toLowerCase())).padStart(2,'0')+'-'+date[2].padStart(2,'0');
+ else data.day=text.match(/\b20\d\d-\d\d-\d\d\b/)?.[0]||'';
+ for(const {key,y} of rows){
+  const candidates=nums.filter(n=>n.y-y>=-width*.025&&n.y-y<width*.091&&reportCompatible(key,n));
+  if(candidates.length===1){
+   const n=candidates[0];data.values[key]=n.value;
+   if(n.unit==='lb'||n.unit==='kg')data.unit=n.unit;
+   if(!n.unit)data.uncertain.add(key);
+  }else if(y+width*.065<height)data.missing.push({key,y});
+ }
+ return data;
+}
+function reportNumber(raw){
+ const m=raw.replace(/\s+/g,'').replace(/([0-9])[1iI|l]b$/i,'$1lb').replace(',','.').match(/^(\d+(?:\.\d+)?)(kg|lb|%|kcal)?$/i);
+ return m?{value:+m[1],unit:(m[2]||'').toLowerCase()}:null;
+}
+function reportCompatible(key,n){
+ const u=compositionFields().find(f=>f[0]===key)?.[2];
+ if(u==='%')return (!n.unit||n.unit==='%')&&n.value<=100;
+ if(u==='lb')return (!n.unit||n.unit==='kg'||n.unit==='lb')&&n.value<2000;
+ if(key==='bmr')return (!n.unit||n.unit==='kcal')&&n.value>=100&&n.value<=15000;
+ return !n.unit&&n.value<=150;
+}
+async function readScaleReport(reader,canvas){
+ const lines=(await reader.recognize(canvas)).data.lines;
+ const data=scaleReport(lines,canvas.width,canvas.height);
+ if(!data)return scaleParse(lines);
+ for(const {key,y} of data.missing.slice(0,6)){
+  const crop=document.createElement('canvas'),w=canvas.width;
+  crop.width=640;crop.height=220;
+  const c=crop.getContext('2d');c.fillStyle='white';c.fillRect(0,0,640,220);
+  c.filter='contrast(180%)';
+  c.drawImage(canvas,w*.63,y-w*.028,w*.32,w*.113,32,8,576,203);
+  try{
+   const result=await reader.recognize(crop,{tessedit_pageseg_mode:'7'});
+   const n=reportNumber(result.data.lines.map(l=>l.text).join(' '));
+   if(n&&reportCompatible(key,n)){data.values[key]=n.value;data.uncertain.add(key)}
+  }catch{}
+ }
+ return data;
+}
+// Combine overlapping scroll captures only when all common values and metadata agree.
+function groupScalePages(items){
+ const groups=items.map(page=>({pages:[page],data:{...page.data,values:{...page.data.values},uncertain:new Set(page.data.uncertain)}}));
+ for(let i=0;i<groups.length;i++){
+  const a=groups[i].data;if(!a.report)continue;
+  for(let j=i+1;j<groups.length;j++){
+   const b=groups[j].data;
+   if(!b.report||['day','unit','source','stamp'].some(k=>a[k]&&b[k]&&a[k]!==b[k]))continue;
+   const common=Object.keys(a.values).filter(k=>b.values[k]!=null);
+   if(common.length<2||common.some(k=>a.values[k]!==b.values[k]))continue;
+   for(const k of ['day','unit','source','stamp'])a[k] ||= b[k];
+   Object.assign(a.values,b.values);
+   for(const k of b.uncertain)a.uncertain.add(k);
+   groups[i].pages.push(...groups.splice(j,1)[0].pages);
+   j=i;
+  }
+  groups[i].pages.sort((a,b)=>a.number-b.number);
+ }
+ return groups;
+}
 function scaleNativeReader(){
  let pending;
  return {
@@ -2579,7 +2665,7 @@ async function scaleReader(){
  const input=$('scaleImages'),panel=$('scaleReview'),status=$('scaleMessage');
  let queue=[],url,worker,index,total,session=0;
  function release(){if(url)URL.revokeObjectURL(url);url=null;panel.replaceChildren();panel.hidden=true}
- function finish(){session++;release();worker?.terminate();worker=null;queue=[];input.disabled=false;status.textContent=total+' new or updated readings saved.'}
+ function finish(){session++;release();worker?.terminate();worker=null;queue=[];groups=[];input.disabled=false;status.textContent=scanned+' files · '+total+' new or updated readings saved.';scanned=completed=0}
  input.onchange=()=>{queue=Array.from(input.files);input.value='';if(!queue.length)return;input.disabled=true;index=total=0;next(++session)};
  function reveal(){
   if(!$('settings').open)$('settingsOpen').click();
@@ -2595,7 +2681,7 @@ async function scaleReader(){
    const image=packet.mime.startsWith('image/');
    const file=new File([bytes],image?'scale.jpg':'scale.txt',{type:image?packet.mime:'text/plain'});
    if(!input.disabled){queue=[file];input.disabled=true;index=total=0;next(++session)}
-   else queue.push(file);
+   else {queue.push(file);if(panel.querySelector("form"))status.textContent+=" Another file is queued."}
    reveal();
   }catch{status.textContent='Unable to open shared file.';reveal()}
  });
@@ -2633,10 +2719,60 @@ async function scaleReader(){
   }
   source.onchange=unit.onchange=refresh;refresh();
  }
+ let scanned=0,groups=[],completed=0;
+ async function scanBatch(id){
+  panel.hidden=false;action('Cancel import',finish);
+  const pages=[],progress=document.createElement('div');panel.append(progress);
+  while(queue.length&&session===id){
+   const file=queue.shift(),number=++scanned;
+   const line=document.createElement('p');progress.append(line);
+   if(file.type==='text/plain'){pages.push({file,number,data:{}});line.textContent='File '+number+' · Text or CSV';continue}
+   status.textContent='Scanning image '+number+' of '+(scanned+queue.length)+'…';
+   line.textContent='Image '+number+' · Reading…';
+   const data=await readPage(file,id);if(session!==id)return;
+   pages.push({file,data,number});
+   const count=Object.keys(data.values).length;
+   line.textContent='Image '+number+' · '+(count?count+' readings':'No readings found');
+  }
+  if(session!==id)return;
+  groups.push(...groupScalePages(pages));
+  next(id);
+ }
+ function showPages(group,id){
+  const {pages,data}=group,nav=document.createElement('div'),img=new Image();
+  nav.style.cssText='display:flex;flex-wrap:wrap;gap:5px;margin:6px 0';
+  img.style.cssText='display:block;width:100%;max-height:33vh;object-fit:contain';
+  const note=document.createElement('small');
+  panel.append(nav,img,note);
+  function show(page){
+   if(url)URL.revokeObjectURL(url);
+   img.src=url=URL.createObjectURL(page.file);img.alt='Screenshot '+page.number;
+   for(const b of nav.children){const active=b.dataset.page===String(page.number);b.classList.toggle('primary',active);b.setAttribute('aria-pressed',String(active))}
+   note.textContent='Image '+page.number+' · '+Object.keys(page.data.values).length+' readings'+(pages.length>1?' · Matching rows counted once.':'');
+  }
+  for(const page of pages){
+   const b=document.createElement('button');b.type='button';b.dataset.page=page.number;b.textContent='Image '+page.number;b.onclick=()=>show(page);nav.append(b);
+  }
+  show(pages[0]);
+  if(pages.length>1){
+   action('Review separately',()=>{
+    groups.unshift(...pages.map(page=>({pages:[page],data:page.data})));
+    completed--;next(id);
+   });
+  }
+  review(data,id,'the selected images');
+  const count=Object.keys(data.values).length;
+  status.textContent=completed+' of '+(completed+groups.length)+' reports · '+pages.length+' of '+scanned+' files in this report · '+count+' distinct readings. '+(count?'Check before saving.':'Enter values or skip this image.');
+ }
+
  async function next(id){
   release();
-  if(!queue.length)return finish(); if(index)status.scrollIntoView({block:'center'});
-  const file=queue.shift();panel.hidden=false;
+  if(!groups.length){
+   if(queue.length)return scanBatch(id);
+   return finish();
+  }
+  panel.hidden=false;status.scrollIntoView({block:'center'});
+  const group=groups.shift(),file=group.pages[0].file;completed++;
   if(file.type==='text/plain'){
    index++;
    try{
@@ -2649,10 +2785,10 @@ async function scaleReader(){
     return review(data,id,'shared text');
    }catch(err){status.textContent=err.message;action('Skip item',()=>next(id));action('End import',finish);return}
   }
-  url=URL.createObjectURL(file);
-  const img=new Image();img.style.cssText='width:100%;max-height:40vh;object-fit:contain';img.src=url;img.alt='Scale screenshot';
-  panel.hidden=false;panel.innerHTML='<button type="button">End import</button>';panel.firstChild.onclick=finish;panel.append(img);
-  status.textContent='Reading screenshot '+(++index)+' of '+(index+queue.length)+' on this device…';
+  showPages(group,id);
+ }
+ async function readPage(file,id){
+  const src=URL.createObjectURL(file),img=new Image();img.src=src;
   let data=scaleParse([]),timer;
   try{
    data=await Promise.race([(async()=>{
@@ -2666,11 +2802,11 @@ async function scaleReader(){
     const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
     let sum=0;for(let i=0;i<pixels.length;i+=400)sum+=pixels[i+1];
     if(sum<120*Math.ceil(pixels.length/400)){ctx.filter='invert(1)';ctx.drawImage(img,0,0,canvas.width,canvas.height)}
-    return scaleParse((await reader.recognize(canvas)).data.lines);
+    return await readScaleReport(reader,canvas);
    })(),new Promise((_,reject)=>timer=setTimeout(reject,60000))]);
-  }catch{if(session===id){worker?.terminate();worker=null}}finally{clearTimeout(timer)}
+  }catch{if(session===id){worker?.terminate();worker=null}}finally{clearTimeout(timer);URL.revokeObjectURL(src)}
   if(session!==id)return;
-  review(data,id,'screenshot '+index);
+  return data;
  }
  function review(data,id,description){
   status.textContent=Object.keys(data.values).length?'Check every value against '+description+'. Clear incorrect entries.':'No readings recognized. Check your connection or enter visible values below.';
@@ -2687,14 +2823,15 @@ async function scaleReader(){
   other.maxLength=45;app.onchange=()=>other.parentNode.style.display=app.value==='Other'?'grid':'none';app.onchange();
   const date=field('Measurement date',null,data.day);date.type='date';date.max=today();date.required=app.required=true;
   const units=field('Mass units',['','lb','kg'],data.unit),fields={};
-  for(const [k,name,u] of compositionFields()){
+  const ordered=compositionFields().sort(([a],[b])=>Number(data.values[b]!=null)-Number(data.values[a]!=null));
+  for(const [k,name,u] of ordered){
    const el=fields[k]=field(name+(u&&u!=='lb'?' '+u:'')+(data.uncertain.has(k)?' · Verify':''),null,data.values[k]);
    el.type='number';el.step='any';el.min='0';el.max=u==='%'?'100':k==='metAge'?'130':k==='bmr'?'15000':'2000';
    if(data.uncertain.has(k))el.style.borderColor='#f6bf63';
   }
   const note=document.createElement('small');note.textContent='One reading per app per day for each metric. Two or more apps show their average. Manual corrections take priority. A single imported source fills gaps in synced data.';
   const save=document.createElement('button'),skip=document.createElement('button'),warning=document.createElement('small');
-  save.className='primary';save.textContent='Save reviewed readings';skip.type='button';skip.textContent='Skip item';skip.onclick=()=>next(id);form.append(note,warning,save,skip);
+  save.className='primary';save.textContent=groups.length||queue.length?'Save and review next':'Save reviewed readings';skip.type='button';skip.textContent=groups.length||queue.length?'Skip to next':'Skip item';skip.onclick=()=>next(id);form.append(note,warning,save,skip);
   form.onsubmit=e=>{
    e.preventDefault();
    const source=app.value==='Other'?other.value.trim().toUpperCase():app.value;

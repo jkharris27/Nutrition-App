@@ -1130,7 +1130,21 @@ function compositionDay(date,d){
  function set(k,v,t,source){if(Number.isFinite(v)&&Number.isFinite(t)&&(!out[k]||t>out[k].time))out[k]={value:v,time:t,source}}
  if(['Health Connect','Google Health','Manual'].includes(d.weightSource))set('weightLb',d.weightLb,d.weightTime,d.weightSource);
  set('bodyFatPct',d.bodyFatPct,d.bodyFatTime,d.bodyFatSource||'Health Connect');
- applyScaleScreens(out,d);
+// Screenshots are reviewed locally. Keep one contribution per app, metric and date.
+{
+ const groups={};
+ for(const [source,metrics] of Object.entries(d.scaleScreens||{})){
+  for(const [key] of compositionFields()){
+   const item=metrics?.[key];
+   if(Number.isFinite(item?.value)&&Number.isFinite(item.time))(groups[key]??=[]).push({...item,source});
+  }
+ }
+ for(const [key,items] of Object.entries(groups)){
+  if(out[key]?.source==='Manual'||(out[key]&&items.length===1))continue;
+  out[key]={value:items.reduce((s,m)=>s+m.value,0)/items.length,time:Math.max(...items.map(m=>m.time)),source:items.map(m=>m.source).join(' + '),sourceCount:items.length};
+ }
+}
+
  let w=out.weightLb, fat=out.bodyFatPct, water=out.waterLb;
  const paired=(a,b)=>a&&b&&(Math.abs(a.time-b.time)<=15*60000||(a.source==='Manual'&&b.source==='Manual'));
  const height=profileHeight(date);
@@ -2438,20 +2452,6 @@ function mergeRecords(base,local,remote){
 })();
 
 
-// Screenshots are reviewed locally. Keep one contribution per app, metric and date.
-function applyScaleScreens(out,day){
- const groups={};
- for(const [source,metrics] of Object.entries(day.scaleScreens||{})){
-  for(const [key] of compositionFields()){
-   const item=metrics?.[key];
-   if(Number.isFinite(item?.value)&&Number.isFinite(item.time))(groups[key]??=[]).push({...item,source});
-  }
- }
- for(const [key,items] of Object.entries(groups)){
-  if(out[key]?.source==='Manual'||(out[key]&&items.length===1))continue;
-  out[key]={value:items.reduce((s,m)=>s+m.value,0)/items.length,time:Math.max(...items.map(m=>m.time)),source:items.map(m=>m.source).join(' + '),sourceCount:items.length};
- }
-}
 function scaleParse(lines){
  const text=lines.map(l=>l.text).join('\n'), values={}, uncertain=new Set();
  const aliases={weightLb:'(?:body )?weight',bodyFatPct:'body fat(?: percentage| rate)?',fatFreeLb:'fat free (?:body weight|mass)|lean body mass',fatMassLb:'(?:body )?fat mass',ffmi:'ffmi|fat free mass index',waterLb:'body water mass',waterPct:'body water|water',skeletal:'skeletal muscle(?: rate)?',metAge:'metabolic age|body age',visceral:'visceral fat(?: level)?',bmr:'bmr|basal metabolic rate'};

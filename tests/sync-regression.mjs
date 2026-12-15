@@ -483,3 +483,12 @@ for (const relative of ['../app.js','../web-test/app.js']) {
  const pending=waterTimingHistory([{minute:480,oz:8}],64,360,850,minute);assert.ok(pending.at(-1).severity>0);
 }
 console.log('PASS: hydration timing, bottle completion, goal recovery and retained gaps.');
+
+for(const relative of ['../app.js','../web-test/app.js']){
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');
+ const fn=new Function('profileHeight',js.slice(js.indexOf('function compositionFields('),js.indexOf('function compositionPut('))+js.slice(js.indexOf('function compositionDay('),js.indexOf('// Reference colors',js.indexOf('function compositionDay(')))+';return compositionDay')(()=>null);
+ const reading=value=>({value,time:100});
+ const d={composition:{weightLb:{...reading(170),source:'Health Connect'},visceral:{...reading(7),source:'Manual'}},scaleScreens:{RENPHO:{protein:reading(14),boneLb:reading(7),weightLb:reading(180),visceral:reading(8)},FITINDEX:{protein:reading(18),visceral:reading(10)}}};
+ const out=fn('2025-02-10',d);
+ assert.equal(out.protein.value,16);assert.equal(out.protein.sourceCount,2);assert.equal(out.boneLb.value,7);assert.equal(out.weightLb.value,170);assert.equal(out.visceral.value,7);
+}

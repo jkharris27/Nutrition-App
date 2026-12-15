@@ -562,3 +562,32 @@ for(const prefix of ['../','../web-test/']){
  assert.throws(()=>parse('Time,Weight(lb)\n2025-02-30,175'),/Choose the column/);
 }
 console.log('PASS: prefixed scale exports, split time, alternate separators, ambiguous dates and invalid rows.');
+
+for(const prefix of ['../','../web-test/']){
+ const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
+ const routine={profile:{sex:'male',birthDate:'1980-02-01'},days:{}};
+ const code=js.slice(js.indexOf('function profileAgeRange('),js.indexOf('function heightParts('))+js.slice(js.indexOf('const scaleLabels='),js.indexOf('// Metric details are inline'))+js.slice(js.indexOf('function metricRangeModel('),js.indexOf('function metricNode('))+js.slice(js.indexOf('function csvRows('),js.indexOf('async function importScaleCsv('));
+ const fn=new Function('routine','profileHeight','num','phoneZone','zoneParts','localStorage','routineKey','routineSave','renderRoutine',code+';return {compositionColor,metricRangeModel,prepareScaleBatch,saveScaleBatch}')(routine,()=>1.75,String,()=>null,()=>({date:'2025-01-01'}),{setItem(){}},'test',()=>{},()=>{});
+ const date='2025-01-01',context={weightLb:{value:180,time:1}};
+ for(const source of ['Manual','FITINDEX','Health Connect','Google Health','RENPHO','RENPHO + FITINDEX']){
+  for(const [key,value,expected] of [['muscleLb',120,'green'],['boneLb',5,'blue'],['bmr',1700,'green'],['skeletalLb',82,'blue'],['proteinLb',31,'green'],['waterLb',90,'green'],['fatMassLb',46,'red'],['musclePct',69,'green'],['bonePct',3.8,'green'],['metAge',49,'orange']]){
+   const m={value,source,time:1,scaleLevel:'red'};
+   assert.equal(fn.compositionColor(key,m,date,context),expected,key+' '+source);
+   assert.ok(fn.metricRangeModel(key,m,date,context).cuts.length);
+  }
+ }
+ routine.compositionRanges={muscleLb:{gl:130,gh:160}};
+ assert.equal(fn.compositionColor('muscleLb',{value:120,scaleLevel:'green'},date,context),'blue');
+ routine.profile.sex='female';
+ assert.equal(fn.compositionColor('bmr',{value:1800},date,context),'neutral');
+ routine.profile.birthDate='2016-01-01';
+ assert.equal(fn.compositionColor('bmi',{value:26},date,context),'neutral');
+ const csv='Date,Body Fat (%),Body Fat Status,Weight(lb),Weight color\n2025-01-01,23,Above Avg.,170,blue';
+ const rows=fn.prepareScaleBatch(csv,'FITINDEX','lb');
+ assert.equal(fn.saveScaleBatch(rows.map(({color,...r})=>r)),2);
+ assert.equal(fn.saveScaleBatch(rows),2);
+ assert.equal(fn.saveScaleBatch(rows),0);
+ assert.equal(routine.days[date].scaleScreens.FITINDEX.bodyFatPct.scaleLevel,'orange');
+ assert.equal(routine.days[date].scaleScreens.FITINDEX.weightLb.scaleLevel,'blue');
+}
+console.log('PASS: uniform metric bands, source labels, profile limits and CSV metadata updates.');

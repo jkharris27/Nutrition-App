@@ -354,7 +354,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) acceptWidgetIntent(intent)
         web = WebView(this)
-        setContentView(web, ViewGroup.LayoutParams(-1, -1))
+        val splash = android.widget.TextView(this).apply {
+            text = "Fuel Forward"
+            textSize = 26f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(android.graphics.Color.WHITE)
+            setBackgroundColor(android.graphics.Color.rgb(16, 25, 28))
+        }
+        val rootLayout = android.widget.FrameLayout(this)
+        rootLayout.addView(web, -1, -1)
+        rootLayout.addView(splash, -1, -1)
+        setContentView(rootLayout)
         ViewCompat.setOnApplyWindowInsetsListener(web) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
@@ -402,7 +412,10 @@ class MainActivity : ComponentActivity() {
             override fun onPageFinished(view: WebView, url: String) {
                 super.onPageFinished(view, url)
                 widgetReady = url == "$origin/assets/index.html" && view.url == url
-                if (widgetReady) dispatchWidgetAction()
+                if (widgetReady) {
+                    rootLayout.removeView(splash)
+                    dispatchWidgetAction()
+                }
                 // Keep the test badge on every local interface load, including downloaded updates.
                 val isTest = isTestBuild
                 if (!isTest || url != "$origin/assets/index.html" || view.url != url) return
@@ -541,8 +554,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         })
-        web.loadData("<html><body style='background:#10191c;color:white;font-family:sans-serif;padding:24px'>Opening ThriveStride…</body></html>", "text/html", "UTF-8")
-        if (widgetQueue.isNotEmpty()) web.loadUrl("$origin/assets/index.html") else checkInterfaceUpdate(true)
+        web.loadUrl("$origin/assets/index.html")
+        if (widgetQueue.isEmpty()) checkInterfaceUpdate(true)
     }
 
 
@@ -602,7 +615,10 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { updater.check() }
             checkingUpdate = false
-            if (startup || result.changed) {
+            // Keep the current page stable while the user is entering data.
+            // Automatic downloads become active on the next launch.
+            if (startup) return@launch
+            if (result.changed || updater.activeDirectory() != updateDirectory) {
                 updateDirectory = updater.activeDirectory()
                 reply = null
                 web.loadUrl("$origin/assets/index.html")

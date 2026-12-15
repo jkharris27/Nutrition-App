@@ -842,6 +842,7 @@ function coachingExercise(entry,values,steps,goal,water,waterGoal,history=[]){
  const details=[];
  if(entry?.rest)details.push('Use today to recover from training.');
 
+ else if(double||recentDouble)details.push('Recent double sessions increase training load. Prioritize recovery before adding more exercise.');
  else if(checks||previous)details.push('Resistance exercise supports strength and lean mass during weight loss. Follow the planned progression rather than increasing repetitions abruptly.');
  if(previous>=5&&!recentDouble&&!double)details.push('You have been consistent with your workouts.');
  return {details:details.join(' ')};

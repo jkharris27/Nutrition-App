@@ -545,3 +545,20 @@ for(const prefix of ['../','../web-test/']){
  assert.equal(read().value,4);assert.equal(read().scaleLevel,undefined);
 }
 console.log('PASS: scale categories, source disagreements and manual priority.');
+
+for(const prefix of ['../','../web-test/']){
+ const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
+ const {scaleTable,prepareScaleBatch}=new Function('zoneParts','phoneZone',js.slice(js.indexOf('function csvRows('),js.indexOf('function saveScaleBatch('))+';return {scaleTable,prepareScaleBatch}')((t)=>({date:new Date(t).toLocaleDateString('sv-SE')}),()=>null);
+ const parse=(s,options)=>prepareScaleBatch(s,'FITINDEX','lb',options);
+ const rows=parse('\uFEFFFITINDEX\r\nReport\r\n\r\nWeigh-in Date (local);Time;Weight (lb);BMI\r\n22/01/2025;9:05 PM;177,2;25,5\r\n22/01/2025;8:03 AM;179,1;25,9');
+ assert.equal(rows.length,2);assert.equal(rows[0].date,'2025-01-22');assert.equal(rows[0].value,177.2);
+ assert.equal(parse('ID\tWhen\tWeight(lb)\n42\t2025/03/12 09:00\t170')[0].date,'2025-03-12');
+ assert.equal(parse('Date of Birth,"Measurement Time (UTC-06:00)",Body Fat (%)\n1990/03/03,"May 1, 2025 8:07 AM",25')[0].date,'2025-05-01');
+ const ambiguous='Start,End,Weight(lb)\n2025-01-01,2025-02-01,150';
+ assert.equal(scaleTable(ambiguous).dateCol,-1);
+ assert.throws(()=>parse(ambiguous),/Choose the column/);
+ assert.equal(parse(ambiguous,{dateCol:1})[0].date,'2025-02-01');
+ assert.throws(()=>parse('Weight(lb),BMI\n175,26'),/Choose the column/);
+ assert.throws(()=>parse('Time,Weight(lb)\n2025-02-30,175'),/Choose the column/);
+}
+console.log('PASS: prefixed scale exports, split time, alternate separators, ambiguous dates and invalid rows.');

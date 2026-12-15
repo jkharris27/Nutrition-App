@@ -611,7 +611,7 @@ for(const prefix of ['../','../web-test/']){
  const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
  const paint=new Function(js.slice(js.indexOf('const metricPaint='),js.indexOf('function metricElement('))+';return {...metricPaint,hue:metricHue}')();
  for(const k of 'weightLb bodyFatPct visceral fatFreeLb bmi fatMassLb subFat musclePct muscleLb skeletal skeletalLb bonePct boneLb metAge bmr waterPct waterLb protein proteinLb ffmi'.split(' ')){
-  assert.equal(paint.hue(k,'blue'),['skeletal','skeletalLb'].includes(k)?'blue':'yellow');
+  assert.equal(paint.hue(k,'blue'),k==='metAge'?'green':['skeletal','skeletalLb'].includes(k)?'blue':'yellow');
   assert.equal(paint.hue(k,'orange'),'yellow');
   for(const x of ['red','green','neutral'])assert.equal(paint.hue(k,x),x);
  }
@@ -619,7 +619,7 @@ for(const prefix of ['../','../web-test/']){
  assert.notEqual(paint.blue,paint.yellow);
  for(const name of ['orange','yellow','blue','green','red'])assert.ok(css.includes('[data-level='+name+']{color:'+paint[name]+'}'));
 }
-console.log('PASS: body metric warnings are yellow except for low skeletal muscle in percent or pounds.');
+console.log('PASS: lower metabolic age is green and low skeletal muscle retains blue.');
 
 for(const prefix of ['../','../web-test/']){
  const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');

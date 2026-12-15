@@ -332,3 +332,5 @@ main:has(#metricTrendPanel) #compositionExtra .compositionMetric{min-height:50px
 .scale-bands span{font-size:clamp(9px,2.55vw,12px);text-align:center;padding:5px 0;border-radius:5px;border-top:4px solid currentColor;opacity:.7}
 .scale-bands span[aria-current=true]{opacity:1;background:#ffffff12;outline:1px solid currentColor;font-weight:700}
 .metric-range-title [data-level=green]{color:#85dd91}.metric-range-title [data-level=red]{color:#ff8585}
+
+#settings #updateStatus.update-success{padding:10px 12px;color:#b7efbc;background:#18382e;border:1px solid #3c7459;border-radius:10px;font-weight:600;line-height:1.4}

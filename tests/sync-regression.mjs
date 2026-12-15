@@ -620,3 +620,32 @@ for(const prefix of ['../','../web-test/']){
  for(const name of ['orange','yellow','blue','green','red'])assert.ok(css.includes('[data-level='+name+']{color:'+paint[name]+'}'));
 }
 console.log('PASS: body metric warnings are yellow except for low skeletal muscle in percent or pounds.');
+
+for(const prefix of ['../','../web-test/']){
+ const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
+ const code=js.slice(js.indexOf('function updateVersion('),js.indexOf('const finishNativeUpdate='));
+ const store=new Map();
+ const storage={getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
+ function loadSettings(version){
+  const settings={open:false,scrollTop:0,querySelectorAll:()=>[],showModal(){this.open=true},addEventListener(){}};
+  const ui={settings,checkUpdate:{},updateStatus:{classList:{toggle(k,value){ui.happy=value}}}};
+  const doc={getElementById:()=>({textContent:'Version '+version}),querySelector:()=>({getAttribute:()=>'app.js?v='+version})};
+  const win={ThriveHealth:{postMessage(){}},addEventListener(){}};
+  const start=new Function('$','document','window','sessionStorage','location','requestAnimationFrame','setTimeout','clearTimeout',code+';return setupUpdateCheck()');
+  ui.reply=start(k=>ui[k],doc,win,storage,{href:'https://example.org/app/index.html'},f=>f(),()=>1,()=>{});
+  return ui;
+ }
+ const initial=loadSettings('1.0.9');
+ initial.settings.showModal();initial.settings.scrollTop=32;await initial.checkUpdate.onclick();
+ const next=loadSettings('1.0.10');
+ assert.ok(next.settings.open&&next.happy);
+ assert.equal(next.settings.scrollTop,32);
+ assert.match(next.updateStatus.textContent,/Update complete!.*1\.0\.10/);
+ assert.equal(store.size,0);
+ await next.checkUpdate.onclick();next.reply('Interface is up to date.');
+ assert.match(next.updateStatus.textContent,/up to date!/);
+ await next.checkUpdate.onclick();next.reply('Update unavailable.');
+ assert.equal(next.happy,false);assert.equal(next.settings.open,true);
+ assert.equal(loadSettings('1.0.10').settings.open,false);
+}
+console.log('PASS: manual updates restore Settings once, distinguish success and no change, and retain failure messages.');

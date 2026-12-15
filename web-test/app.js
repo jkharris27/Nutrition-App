@@ -2190,7 +2190,7 @@ function applyHealthResult(data){if(!data||typeof data!=='object')return;$('heal
  routineSave();renderRoutine();
  }
 }
-if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){$('updateStatus').textContent=String(msg.status||'Update check complete.');$('checkUpdate').disabled=false;}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){applySuggestionResult(msg)}else if(msg.type==='foodScanCapability'||msg.type==='foodScanResult'||msg.type==='foodBarcodeResult'||msg.type==='foodMealEstimate'){applyFoodScan(msg)}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect to sync steps and body metrics.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
+if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){finishNativeUpdate(msg.status);}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){applySuggestionResult(msg)}else if(msg.type==='foodScanCapability'||msg.type==='foodScanResult'||msg.type==='foodBarcodeResult'||msg.type==='foodMealEstimate'){applyFoodScan(msg)}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect to sync steps and body metrics.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
 $('healthConnect').onclick=()=>requestHealth('connect');$('healthRefresh').onclick=()=>requestHealth('refresh');
 setupComposition();setupMetricPanels();setupManualHealth();wireSectionToggle($('coachExpand'),$('coachDetails'));if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('foodScanCapability');requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
 
@@ -2250,6 +2250,80 @@ function setupDashboardNavigation(nav,loc,events,native){
  }
  return collapse;
 }
+// A manual update can replace this document. Restore only that check's Settings view.
+function updateVersion(doc){
+ const label=doc.getElementById('settingsVersion')?.textContent.match(/\b\d+\.\d+\.\d+\b/)?.[0];
+ const script=doc.querySelector('script[src^="app.js?"]')?.getAttribute('src');
+ return label&&script&&new URL(script,location.href).searchParams.get('v')===label?label:null;
+}
+function versionDelta(a,b){
+ const parts=b.split('.').map(Number);
+ for(const [i,n] of a.split('.').entries())if(+n!==parts[i])return +n-parts[i];
+ return 0;
+}
+function setupUpdateCheck(){
+ const settings=$('settings'),button=$('checkUpdate'),note=$('updateStatus');
+ const key='ff.settingsUpdate:'+new URL('./',location.href).pathname;
+ const current=updateVersion(document);
+ let timer,pending;
+ function clear(){try{sessionStorage.removeItem(key)}catch{}}
+ function show(message,ok=false){
+  note.classList.toggle('update-success',ok);
+  note.textContent=message;
+ }
+ function finish(message,ok=false){
+  clearTimeout(timer);pending=null;clear();button.disabled=false;show(message,ok);
+ }
+ function upToDate(){
+  finish('✓ You’re up to date! Fuel Forward '+current+' is running.',true);
+ }
+ function remember(){
+  if(!settings.open||!pending)return clear();
+  const expanded=[...settings.querySelectorAll('details[open]')].map(d=>d.querySelector('summary')?.textContent).filter(Boolean);
+  try{sessionStorage.setItem(key,JSON.stringify({...pending,top:settings.scrollTop,expanded}))}catch{}
+ }
+ let saved;
+ try{saved=JSON.parse(sessionStorage.getItem(key))}catch{}
+ clear();
+ if(saved&&Date.now()>=saved.at&&Date.now()-saved.at<90000&&/^\d+\.\d+\.\d+$/.test(saved.from)&&Array.isArray(saved.expanded)){
+  for(const d of settings.querySelectorAll('details'))if(saved.expanded.includes(d.querySelector('summary')?.textContent))d.open=true;
+  if(!settings.open)settings.showModal();
+  if(current&&versionDelta(current,saved.from)>0)finish('🎉 Update complete! You’re running Fuel Forward '+current+'.',true);
+  else if(current===saved.from&&!saved.target)upToDate();
+  else finish('The new version didn’t load. Please check again.');
+  settings.scrollTop=saved.top||0;
+  requestAnimationFrame(()=>{if(settings.open)settings.scrollTop=saved.top||0});
+ }
+ settings.addEventListener('close',clear);
+ settings.addEventListener('scroll',()=>{if(pending)remember()});
+ window.addEventListener('pagehide',()=>{if(pending)remember()});
+ button.onclick=async()=>{
+  if(pending)return;
+  if(!current)return finish('Couldn’t verify this version. Reopen Fuel Forward and try again.');
+  const request={at:Date.now(),from:current};
+  pending=request;button.disabled=true;show('Checking for updates…');
+  remember();
+  timer=setTimeout(()=>finish('Couldn’t confirm the update. Please check again.'),15000);
+  try{
+   if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'checkUpdate'}));return}
+   if('serviceWorker' in navigator)navigator.serviceWorker.getRegistration().then(reg=>reg?.update()).catch(()=>{});
+   const res=await fetch('./index.html?update='+request.at,{cache:'no-store'});
+   if(!res.ok)throw Error();
+   const target=updateVersion(new DOMParser().parseFromString(await res.text(),'text/html'));
+   if(pending!==request)return;
+   if(!target)throw Error();
+   if(versionDelta(target,current)<=0)return upToDate();
+   if(!settings.open)return finish('An update is available. Check again to load it.');
+   request.target=target;remember();show('Loading Fuel Forward '+target+'…');location.reload();
+  }catch{if(pending===request)finish('Couldn’t check for updates. Check your connection and try again.')}
+ };
+ return status=>{
+  if(!pending)return;
+  if(status==='Interface is up to date.')upToDate();
+  else finish(String(status||'Couldn’t confirm the update. Please check again.'));
+ };
+}
+const finishNativeUpdate=setupUpdateCheck();
 if($('settingsOpen')){
  if(location.hash==='#settings'||location.hash==='#about')history.replaceState(null,'',location.pathname+location.search);
  if(history.state?.fuelForwardSettings){const old={...history.state};delete old.fuelForwardSettings;if(!window.ThriveHealth)old.fuelForwardDashboardLayer=true;history.replaceState(old,'',location.href)}
@@ -2257,7 +2331,7 @@ if($('settingsOpen')){
  window.dismissFuelForwardSettings=window.dismissFuelForwardDashboard;
 }
 
-$('checkUpdate').onclick=async()=>{if(window.ThriveHealth){$('updateStatus').textContent='Checking for interface updates…';$('checkUpdate').disabled=true;try{window.ThriveHealth.postMessage(JSON.stringify({action:'checkUpdate'}));setTimeout(()=>{if($('checkUpdate').disabled){$('checkUpdate').disabled=false;$('updateStatus').textContent='No update response. Older Android versions require a new APK.'}},15000)}catch(e){$('checkUpdate').disabled=false;$('updateStatus').textContent='Update check unavailable.'}return}try{let reg=await navigator.serviceWorker.getRegistration();if(reg)await reg.update();$('updateStatus').textContent='Update check complete. Reload for the latest available build.'}catch(e){$('updateStatus').textContent='Update unavailable while offline.'}};
+
 if(!window.ThriveHealth&&'serviceWorker'in navigator&&location.protocol.startsWith('http')&&location.hostname!=='appassets.androidplatform.net')navigator.serviceWorker.register('./sw.js').catch(()=>{});
 let previousWorkoutDate=today();setInterval(()=>{if(today()!==previousWorkoutDate){previousWorkoutDate=today();closeTimer();workoutExpanded=false;calendarExpanded=false;selected=todayIndex();render()}},15000);
 

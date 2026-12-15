@@ -327,7 +327,7 @@ main:has(#metricTrendPanel) #compositionExtra .compositionMetric{min-height:50px
 #scanFoodDialog .scan-nutrients input[data-nutrient-status="notListed"],#scanFoodDialog .scan-nutrients input[data-nutrient-status="notSignificant"]{border-color:var(--line)}
 #scanFoodDialog #scanNameChoices button{font-size:12px;min-height:32px;padding:6px 8px;white-space:normal}
 
-[data-level=blue]{color:#52c4f2}[data-level=orange]{color:#f6a348}
+[data-level=blue]{color:#52c4f2}[data-level=orange]{color:#f3cf59}
 .scale-bands{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin:6px 0 9px}
 .scale-bands span{font-size:clamp(9px,2.55vw,12px);text-align:center;padding:5px 0;border-radius:5px;border-top:4px solid currentColor;opacity:.7}
 .scale-bands span[aria-current=true]{opacity:1;background:#ffffff12;outline:1px solid currentColor;font-weight:700}

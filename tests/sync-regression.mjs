@@ -492,3 +492,20 @@ for(const relative of ['../app.js','../web-test/app.js']){
  const out=fn('2025-02-10',d);
  assert.equal(out.protein.value,16);assert.equal(out.protein.sourceCount,2);assert.equal(out.boneLb.value,7);assert.equal(out.weightLb.value,170);assert.equal(out.visceral.value,7);
 }
+
+for(const prefix of ['../','../web-test/']){
+ const html=readFileSync(new URL(prefix+'index.html',import.meta.url),'utf8');
+ const settings=html.split('<dialog id="settings"')[1].split('</dialog>')[0];
+ for(const field of ['scaleImages','scaleImport','scaleReview']){
+  assert.ok(settings.includes('id="'+field+'"'));
+  assert.equal(html.split('id="'+field+'"').length,2);
+ }
+ const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
+ const part=(start,end)=>js.slice(js.indexOf('function '+start+'('),js.indexOf('function '+end+'(',js.indexOf('function '+start+'(')));
+ const api=new Function('phoneZone','zoneParts',part('compositionFields','compositionPut')+part('csvRows','saveScaleBatch')+part('scaleParse','scaleNativeReader')+';return {sharedScaleText,prepareScaleBatch}')(()=>null,t=>({date:new Date(t).toISOString().slice(0,10)}));
+ assert.equal(api.sharedScaleText('RENPHO Protein: 14%').values.protein,14);
+ const rows=api.prepareScaleBatch('Date,Protein(%),Weight(kg)\n2025-02-10T14:00:00Z,18,80\n2025-02-10T10:00:00Z,16,79','FITINDEX','');
+ assert.equal(rows.length,2);assert.equal(rows.find(m=>m.k==='protein').value,18);
+ assert.equal(rows.find(m=>m.k==='weightLb').value.toFixed(1),'176.4');
+}
+console.log('PASS: Settings-only import controls and shared text and CSV parsing.');

@@ -92,9 +92,92 @@ class MainActivity : ComponentActivity() {
         widgetReturn = kind !in setOf("snack", "condiment", "scan")
     }
 
+    // Only consume explicitly shared content grants. No storage permission or file paths.
+    private val scaleShares = ArrayDeque<Intent>()
+    private var readingShares = false
+
+    private fun acceptScaleShare(incoming: Intent?) {
+        if (incoming == null || incoming.action !in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) return
+        scaleShares.addLast(incoming)
+        dispatchScaleShares()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun dispatchScaleShares() {
+        if (!widgetReady || readingShares || scaleShares.isEmpty() || web.url != "$origin/assets/index.html") return
+        readingShares = true
+        lifecycleScope.launch {
+            try {
+                while (scaleShares.isNotEmpty() && widgetReady) {
+                    val item = scaleShares.removeFirst()
+                    try {
+                        val uris = linkedSetOf<Uri>()
+                        val clips = item.clipData
+                        if (clips != null) for (i in 0 until clips.itemCount) clips.getItemAt(i).uri?.let { uris.add(it) }
+                        if (item.action == Intent.ACTION_SEND_MULTIPLE) {
+                            item.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { uris.addAll(it) }
+                        } else item.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { uris.add(it) }
+                        if (uris.isEmpty()) {
+                            val text = (item.getCharSequenceExtra(Intent.EXTRA_TEXT)
+                                ?: clips?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text)?.toString().orEmpty()
+                            require(text.isNotBlank() && text.length <= 500000)
+                            deliverScaleShare("text/plain", text.toByteArray())
+                        } else {
+                            require(uris.size <= 20)
+                            var remaining = 32 * 1024 * 1024
+                            for (uri in uris) {
+                                try {
+                                    require(uri.scheme == "content" && !uri.authority.isNullOrBlank())
+                                    require(checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+                                        Intent.FLAG_GRANT_READ_URI_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                                    val (mime, bytes) = withContext(Dispatchers.IO) {
+                                        val type = contentResolver.getType(uri) ?: item.type.orEmpty()
+                                        val image = type.startsWith("image/") && type != "image/svg+xml"
+                                        val limit = minOf(remaining, if (image) 12000000 else 5000000)
+                                        val output = java.io.ByteArrayOutputStream()
+                                        requireNotNull(contentResolver.openInputStream(uri)).use { stream ->
+                                            val buf = ByteArray(32768)
+                                            while (true) {
+                                                val count = stream.read(buf)
+                                                if (count < 0) break
+                                                require(output.size() + count <= limit)
+                                                output.write(buf, 0, count)
+                                            }
+                                        }
+                                        require(output.size() > 0)
+                                        val data = output.toByteArray()
+                                        if (!image) require(!data.take(512).contains(0.toByte()))
+                                        (if (image) type else "text/plain") to data
+                                    }
+                                    remaining -= bytes.size
+                                    deliverScaleShare(mime, bytes)
+                                } catch (_: Exception) {
+                                    Toast.makeText(this@MainActivity, "Cannot read shared file. Try a smaller image or UTF-8 CSV.", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {
+                        Toast.makeText(this@MainActivity, "Share measurement text or up to 20 scale files.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            } finally { readingShares = false }
+        }
+    }
+
+    private suspend fun deliverScaleShare(mime: String, bytes: ByteArray) {
+        val message = withContext(Dispatchers.Default) {
+            JSONObject().put("type", "scaleShare").put("mime", mime)
+                .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)).toString()
+        }
+        if (widgetReady && web.url == "$origin/assets/index.html") {
+            web.postWebMessage(android.webkit.WebMessage(message), Uri.parse(origin))
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        acceptScaleShare(intent)
         widgetReturn = false
         acceptWidgetIntent(intent)
         dispatchWidgetAction()
@@ -391,6 +474,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) acceptWidgetIntent(intent)
         web = WebView(this)
+        if (savedInstanceState == null) acceptScaleShare(intent)
         val splash = android.widget.TextView(this).apply {
             text = "Fuel Forward"
             textSize = 26f
@@ -451,6 +535,7 @@ class MainActivity : ComponentActivity() {
                 widgetReady = url == "$origin/assets/index.html" && view.url == url
                 if (widgetReady) {
                     rootLayout.removeView(splash)
+                    dispatchScaleShares()
                     dispatchWidgetAction()
                 }
                 // Keep the test badge on every local interface load, including downloaded updates.

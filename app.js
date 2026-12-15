@@ -1130,6 +1130,7 @@ function compositionDay(date,d){
  function set(k,v,t,source){if(Number.isFinite(v)&&Number.isFinite(t)&&(!out[k]||t>out[k].time))out[k]={value:v,time:t,source}}
  if(['Health Connect','Google Health','Manual'].includes(d.weightSource))set('weightLb',d.weightLb,d.weightTime,d.weightSource);
  set('bodyFatPct',d.bodyFatPct,d.bodyFatTime,d.bodyFatSource||'Health Connect');
+ applyScaleScreens(out,d);
  let w=out.weightLb, fat=out.bodyFatPct, water=out.waterLb;
  const paired=(a,b)=>a&&b&&(Math.abs(a.time-b.time)<=15*60000||(a.source==='Manual'&&b.source==='Manual'));
  const height=profileHeight(date);
@@ -2434,4 +2435,148 @@ function mergeRecords(base,local,remote){
    status.textContent='Connected for preview: '+data.days+' days; '+(found.map(k=>labels[k]).join(', ')||'no supported measurements')+'. No records changed.';
   }catch(e){status.textContent='Connection check failed. No records changed.';}finally{button.disabled=false;}
  };
+})();
+
+
+// Screenshots are reviewed locally. Keep one contribution per app, metric and date.
+function applyScaleScreens(out,day){
+ const groups={};
+ for(const [source,metrics] of Object.entries(day.scaleScreens||{})){
+  for(const [key] of compositionFields()){
+   const item=metrics?.[key];
+   if(Number.isFinite(item?.value)&&Number.isFinite(item.time))(groups[key]??=[]).push({...item,source});
+  }
+ }
+ for(const [key,items] of Object.entries(groups)){
+  if(out[key]?.source==='Manual'||(out[key]&&items.length===1))continue;
+  out[key]={value:items.reduce((s,m)=>s+m.value,0)/items.length,time:Math.max(...items.map(m=>m.time)),source:items.map(m=>m.source).join(' + '),sourceCount:items.length};
+ }
+}
+function scaleParse(lines){
+ const text=lines.map(l=>l.text).join('\n'), values={}, uncertain=new Set();
+ const aliases={weightLb:'(?:body )?weight',bodyFatPct:'body fat(?: percentage| rate)?',fatFreeLb:'fat free (?:body weight|mass)|lean body mass',fatMassLb:'(?:body )?fat mass',ffmi:'ffmi|fat free mass index',waterLb:'body water mass',waterPct:'body water|water',skeletal:'skeletal muscle(?: rate)?',metAge:'metabolic age|body age',visceral:'visceral fat(?: level)?',bmr:'bmr|basal metabolic rate'};
+ const date=text.match(/\b(20\d\d)[.\/-](\d{1,2})[.\/-](\d{1,2})\b/)||text.match(/\b(\d{1,2})\/(\d{1,2})\/(20\d\d)\b/);
+ let day='';
+ if(date){let [y,m,d]=date[1].length===4?date.slice(1):[date[3],date[1],date[2]];day=[y,m.padStart(2,'0'),d.padStart(2,'0')].join('-')}
+ const source=/fit\s*index/i.test(text)?'FITINDEX':/ren\s*pho/i.test(text)?'RENPHO':/samsung health/i.test(text)?'Samsung Health':'';
+ const norm=s=>s.toLowerCase().replace(/[-–]/g,' ').replace(/[^a-z0-9.% ]/g,' ').trim().replace(/ +/g,' ');
+ const labels=[],numbers=[];
+ for(const line of lines){
+  const words=line.words||[];
+  for(let i=0;i<words.length;i++){
+   const w=words[i],b=w.bbox;
+   const add=(a,z)=>({x:(a.x0+z.x1)/2,y:(a.y0+z.y1)/2,h:Math.max(12,a.y1-a.y0),confidence:w.confidence});
+   const match=w.text.replace(/(\d),(\d)/,'$1.$2').match(/^(\d+(?:\.\d+)?)(kg|lbs?|%|kcal)?$/i);
+   if(match){numbers.push({...add(b,b),n:+match[1],unit:(match[2]||words[i+1]?.text.match(/^(kg|lbs?|%|kcal)$/i)?.[0]||'').toLowerCase()});continue}
+   for(let j=Math.min(i+4,words.length);j>i;j--){
+    const name=norm(words.slice(i,j).map(x=>x.text).join(' ')).replace(/ (kg|lbs?|%|kcal)$/,'');
+    const field=compositionFields().find(([k,label])=>new RegExp('^('+(aliases[k]||norm(label))+')$').test(name));
+    if(field){labels.push({...add(b,words[j-1].bbox),key:field[0],unit:field[2]});i=j-1;break}
+   }
+  }
+ }
+ const edges=[];
+ for(const l of labels)for(const n of numbers){
+  const dx=Math.abs(l.x-n.x),dy=Math.abs(l.y-n.y),h=Math.max(l.h,n.h);
+  let key=l.key;
+  if(key==='waterPct'&&/^(kg|lb)/.test(n.unit))key='waterLb';
+  if(n.unit==='%'&&l.unit!=='%'||/^(kg|lb)/.test(n.unit)&&!key.endsWith('Lb')||n.unit==='kcal'&&key!=='bmr')continue;
+  if(dy<h*.65?dx>h*19:dy>h*4||dx>h*3)continue;
+  edges.push({l,n,key,score:(dy<h*.65?dx*.48:dy+dx*1.5)/h});
+ }
+ for(const {l,n,key,score} of edges.sort((a,b)=>a.score-b.score)){
+  if(l.used||n.used||values[key]!=null)continue;
+  l.used=n.used=true;
+  values[key]=n.n;
+  if(l.confidence<80||n.confidence<85||score>3||(!n.unit&&key.endsWith('Lb')))uncertain.add(key);
+ }
+ return {values,source,day,uncertain,unit:/\d\s*kg\b/i.test(text)?'kg':/\d\s*lbs?\b/i.test(text)?'lb':''};
+}
+async function scaleReader(){
+ const cdn='https://cdn.jsdelivr.net/npm/',base=cdn+'tesseract.js@5.1.1/dist/';
+ if(!window.Tesseract)await new Promise((resolve,reject)=>{
+  const s=document.createElement('script');s.crossOrigin='anonymous';s.integrity='sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F';
+  s.onload=resolve;s.onerror=reject;s.src=base+'tesseract.min.js';document.head.append(s);
+ });
+ const worker=await Tesseract.createWorker('eng',1,{workerPath:base+'worker.min.js',corePath:cdn+'tesseract.js-core@5.1.1',langPath:cdn+'@tesseract.js-data/eng@1.0.0/4.0.0_best_int'});
+ await worker.setParameters({tessedit_pageseg_mode:'11'});
+ return worker;
+}
+(function(){
+ const input=$('scaleImages'),panel=$('scaleReview'),status=$('scaleMessage');
+ let queue=[],url,worker,index,total,session=0;
+ function release(){if(url)URL.revokeObjectURL(url);url=null;panel.replaceChildren();panel.hidden=true}
+ function finish(){session++;release();worker?.terminate();worker=null;queue=[];input.disabled=false;status.textContent=total+' new or updated readings saved.'}
+ input.onchange=()=>{queue=Array.from(input.files);input.value='';if(!queue.length)return;input.disabled=true;index=total=0;next(++session)};
+ async function next(id){
+  release();
+  if(!queue.length)return finish();
+  const file=queue.shift();url=URL.createObjectURL(file);
+  const img=new Image();img.style.cssText='width:100%;max-height:40vh;object-fit:contain';img.src=url;img.alt='Scale screenshot';
+  panel.hidden=false;panel.innerHTML='<button type="button">End import</button>';panel.firstChild.onclick=finish;panel.append(img);
+  status.textContent='Reading screenshot '+(++index)+' of '+(index+queue.length)+' on this device…';
+  let data=scaleParse([]),timer;
+  try{
+   data=await Promise.race([(async()=>{
+    await img.decode();
+    const reader=worker||await scaleReader();
+    if(session!==id){reader.terminate();return data}
+    worker=reader;
+    const canvas=document.createElement('canvas'),s=Math.min(1,1600/img.naturalWidth,4500/img.naturalHeight);
+    canvas.width=img.naturalWidth*s;canvas.height=img.naturalHeight*s;
+    const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+    let sum=0;for(let i=0;i<pixels.length;i+=400)sum+=pixels[i+1];
+    if(sum<120*Math.ceil(pixels.length/400)){ctx.filter='invert(1)';ctx.drawImage(img,0,0,canvas.width,canvas.height)}
+    return scaleParse((await reader.recognize(canvas)).data.lines);
+   })(),new Promise((_,reject)=>timer=setTimeout(reject,60000))]);
+  }catch{if(session===id){worker?.terminate();worker=null}}finally{clearTimeout(timer)}
+  if(session!==id)return;
+  status.textContent=Object.keys(data.values).length?'Check every value against screenshot '+index+'. Clear incorrect entries.':'No readings recognized. Check your connection or enter visible values below.';
+  const form=document.createElement('form');panel.append(form);
+  form.style.cssText='display:grid;gap:10px;margin:10px 0';
+  function field(title,options,value){
+   const label=document.createElement('label'),el=document.createElement(options?'select':'input');
+   label.style.cssText='display:grid;grid-template-columns:1fr 45%;align-items:center;gap:6px';
+   el.style.cssText='min-width:0;width:100%';label.append(title,el);form.append(label);
+   if(options)for(const o of options)el.add(new Option(o||'Choose…',o));
+   el.value=value??'';return el
+  }
+  const app=field('Scale app',['','RENPHO','FITINDEX','Samsung Health','Other'],data.source),other=field('Other app name',null,'');
+  other.maxLength=45;app.onchange=()=>other.parentNode.style.display=app.value==='Other'?'grid':'none';app.onchange();
+  const date=field('Measurement date',null,data.day);date.type='date';date.max=today();date.required=app.required=true;
+  const units=field('Mass units',['','lb','kg'],data.unit),fields={};
+  for(const [k,name,u] of compositionFields()){
+   const el=fields[k]=field(name+(u&&u!=='lb'?' '+u:'')+(data.uncertain.has(k)?' · Verify':''),null,data.values[k]);
+   el.type='number';el.step='any';el.min='0';el.max=u==='%'?'100':k==='metAge'?'130':k==='bmr'?'15000':'2000';
+   if(data.uncertain.has(k))el.style.borderColor='#f6bf63';
+  }
+  const note=document.createElement('small');note.textContent='One reading per app per day for each metric. Two or more apps show their average. Manual corrections take priority. A single screenshot source fills gaps in synced data.';
+  const save=document.createElement('button'),skip=document.createElement('button'),warning=document.createElement('small');
+  save.className='primary';save.textContent='Save reviewed readings';skip.type='button';skip.textContent='Skip screenshot';skip.onclick=()=>next(id);form.append(note,warning,save,skip);
+  form.onsubmit=e=>{
+   e.preventDefault();
+   const source=app.value==='Other'?other.value.trim().toUpperCase():app.value;
+   if(!source||!/[A-Za-z0-9]/.test(source)){warning.textContent='Enter an app name.';return}
+   const key=source.toUpperCase().replace(/[^A-Z0-9]/g,''),day=date.value,old=routine.days[day]?.scaleScreens?.[key]||{},changes={},replace=[];
+   for(const [k,el] of Object.entries(fields)){
+    if(!el.value)continue;
+    if(k.endsWith('Lb')&&!units.value){warning.textContent='Choose lb or kg.';return}
+    const value=Number(el.value)*(k.endsWith('Lb')&&units.value==='kg'?2.20462262185:1);
+    if(old[k]?.value===value)continue;
+    if(old[k])replace.push(compositionFields().find(f=>f[0]===k)[1]);
+    changes[k]={value,time:Math.min(Date.now(),new Date(day+'T12:00:00').getTime())};
+   }
+   const count=Object.keys(changes).length;
+   if(!count&&!Object.values(fields).some(x=>x.value)){warning.textContent='Enter at least one reading.';return}
+   if(replace.length&&!confirm('Replace previous '+source+' readings for '+day+'? '+replace.join(', ')))return;
+   if(count){
+    const d=foodDay(day),prev=d.scaleScreens;
+    d.scaleScreens={...prev,[key]:{...old,...changes}};
+    try{localStorage.setItem(routineKey,JSON.stringify(routine))}catch{d.scaleScreens=prev;warning.textContent='Storage full. Could not save.';return}
+    total+=count;routineSave();renderRoutine();
+   }
+   next(id);
+  };
+ }
 })();

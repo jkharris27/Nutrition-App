@@ -528,3 +528,20 @@ for(const prefix of ['../','../web-test/']){
  }
 }
 console.log('PASS: report rows, all three-page orders and conflicting readings.');
+
+for(const prefix of ['../','../web-test/']){
+ const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
+ const code=js.slice(js.indexOf('function compositionFields('),js.indexOf('function compositionPut('))+js.slice(js.indexOf('function scaleReport('),js.indexOf('function scaleNativeReader('))+js.slice(js.indexOf('function compositionDay('),js.indexOf('// Reference colors',js.indexOf('function compositionDay(')));
+ const {scaleReport,compositionDay}=new Function('profileHeight',code+';return {scaleReport,compositionDay}')(()=>null);
+ const line=(text,x,y)=>({text,words:[{text,bbox:{x0:x,x1:x+100,y0:y,y1:y+26}}]});
+ const report=scaleReport([line('Body Metrics Report',300,50),...[['Weight','Above Avg.','158 lb'],['Bone Mass','Average','7 lb'],['Skeletal Muscle','Below Avg.','42%'],['Body Fat Percentage','Over','31%']].flatMap(([name,badge,v],i)=>[line(name,170,200+i*180),line(badge,210,261+i*180),line(v,820,230+i*180)])],1000,1200);
+ assert.deepEqual(report.levels,{weightLb:'orange',boneLb:'green',skeletal:'blue',bodyFatPct:'red'});
+ const day={scaleScreens:{RENPHO:{boneLb:{value:7,time:10,scaleLevel:'green'}}}};
+ const read=()=>compositionDay('2025-02-01',day).boneLb;
+ assert.equal(read().scaleLevel,'green');
+ day.scaleScreens.FITINDEX={boneLb:{value:5,time:11,scaleLevel:'blue'}};
+ assert.equal(read().value,6);assert.equal(read().scaleLevel,undefined);
+ day.composition={boneLb:{value:4,time:20,source:'Manual'}};
+ assert.equal(read().value,4);assert.equal(read().scaleLevel,undefined);
+}
+console.log('PASS: scale categories, source disagreements and manual priority.');

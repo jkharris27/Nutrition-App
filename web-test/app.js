@@ -1140,8 +1140,14 @@ function compositionDay(date,d){
   }
  }
  for(const [key,items] of Object.entries(groups)){
-  if(out[key]?.source==='Manual'||(out[key]&&items.length===1))continue;
-  out[key]={value:items.reduce((s,m)=>s+m.value,0)/items.length,time:Math.max(...items.map(m=>m.time)),source:items.map(m=>m.source).join(' + '),sourceCount:items.length};
+  if(out[key]?.source==='Manual')continue;
+  const level=items[0].scaleLevel;
+  const agreed=['blue','green','orange','red'].includes(level)&&items.every(item=>item.scaleLevel===level);
+  if(out[key]&&items.length===1){
+   if(agreed&&Math.round(out[key].value*10)===Math.round(items[0].value*10))out[key]={...out[key],scaleLevel:level};
+   continue;
+  }
+  out[key]={value:items.reduce((s,m)=>s+m.value,0)/items.length,time:Math.max(...items.map(m=>m.time)),source:items.map(m=>m.source).join(' + '),sourceCount:items.length,...(agreed?{scaleLevel:level}:{})};
  }
 }
 
@@ -1168,7 +1174,7 @@ function exampleScaleColor(key,v,source,sex,confirmed){
   if(sex==='female')return v<14?'yellow':v<32?'green':'red';
   return v<6?'yellow':v>=32?'red':v>=14&&v<25?'green':'neutral';
  }
- const scale=/^(FITINDEX|RENPHO)$/i.test(source||'');
+ const scale=/^(FITINDEX|RENPHO)( \+ (FITINDEX|RENPHO))*$/i.test(source||'');
  if(!confirmed&&!(sex==='male'&&scale))return 'neutral';
  switch(key){
   case 'subFat':return v>=0&&v<=100?(v>=8.6&&v<=16.7?'green':'yellow'):'neutral';
@@ -1189,14 +1195,16 @@ function fatFreeMassReference(pounds,height,sex){
  const index=pounds*0.45359237/(height*height),low=sex==='female'?15:17;
  return {index,level:index+1e-9<low?'red':index+1e-9<low+1?'yellow':'green'};
 }
+const scaleLabels={blue:'Below Avg.',green:'Average',orange:'Above Avg.',red:'Over'};
 function compositionClassification(key,m,date=today(),context={}){
  if(!Number.isFinite(m?.value))return {level:'neutral',basis:''};
  const v=m.value;
+ if(Object.hasOwn(scaleLabels,m.scaleLevel))return {level:m.scaleLevel,basis:'Scale report · '+scaleLabels[m.scaleLevel]};
  if(['red','yellow','green'].includes(m.color))return {level:m.color,basis:'Source classification'};
  const r=routine.compositionRanges?.[key];
  if(r){
   if((Number.isFinite(r.rl)&&v<r.rl)||(Number.isFinite(r.rh)&&v>r.rh))return {level:'red',basis:'Personal reference range'};
-  if((Number.isFinite(r.gl)&&v<r.gl)||(Number.isFinite(r.gh)&&v>r.gh))return {level:'yellow',basis:'Personal reference range'};
+  if((Number.isFinite(r.gl)&&v<r.gl)||(Number.isFinite(r.gh)&&v>r.gh))return {level:Number.isFinite(r.gl)&&v<r.gl?'blue':'orange',basis:'Personal reference range'};
   if(Number.isFinite(r.gl)||Number.isFinite(r.gh))return {level:'green',basis:'Personal reference range'};
  }
  const age=profileAgeRange(routine.profile?.birthDate,date);
@@ -1205,7 +1213,7 @@ function compositionClassification(key,m,date=today(),context={}){
  if(key==='weightLb'||key==='bmi'){
   const h=profileHeight(date),pairedBmi=context.bmi&&Number.isFinite(context.bmi.time)&&Number.isFinite(m.time)&&Math.abs(context.bmi.time-m.time)<=15*60000?context.bmi.value:null;
   const bmi=key==='bmi'?v:h>0?v*0.45359237/(h*h):pairedBmi;
-  if(Number.isFinite(bmi)&&bmi>0)return {level:bmi>=30?'red':bmi>=25||bmi<18.5?'yellow':'green',basis:'Adult BMI screening'+ageNote};
+  if(Number.isFinite(bmi)&&bmi>0)return {level:bmi>=30?'red':bmi>=25?'orange':bmi<18.5?'blue':'green',basis:'Adult BMI screening'+ageNote};
  }
  if(key==='ffmi'&&['female','male'].includes(routine.profile?.sex)&&v>0){const low=routine.profile.sex==='female'?15:17;return {level:v+1e-9<low?'red':v+1e-9<low+1?'yellow':'green',basis:'Low-mass screening'+ageNote};}
  if(key==='fatFreeLb'){
@@ -1214,19 +1222,22 @@ function compositionClassification(key,m,date=today(),context={}){
  }
  const sex=routine.profile?.sex,confirmed=!!routine.exampleScaleRanges&&sex!=='female';
  const level=exampleScaleColor(key,v,m.source,sex,confirmed);
- if(level!=='neutral')return {level,basis:(key==='bodyFatPct'?'Adult body-fat reference':'Example scale-app reference')+ageNote};
+ if(level!=='neutral'){
+  const hue=level!=='yellow'?level:key==='visceral'||(key==='subFat'&&v>16.7)?'orange':'blue';
+  return {level:hue,basis:(key==='bodyFatPct'?'Adult body-fat reference':'Example scale-app reference')+ageNote};
+ }
  return {level:'neutral',basis:''};
 }
 function compositionColor(key,m,date=today(),context={}){return compositionClassification(key,m,date,context).level}
 
 // Metric details are inline and shared across both grids. The date axis is always 30 calendar days.
 let selectedMetric='weightLb',metricHistory=[];
-const metricPaint={green:'#85dd91',yellow:'#f3cf59',red:'#ff8585',neutral:'#87969a'};
+const metricPaint={blue:'#52c4f2',orange:'#f6a348',green:'#85dd91',yellow:'#f3cf59',red:'#ff8585',neutral:'#87969a'};
 function metricElement(key){return $(key==='weightLb'?'weightTotal':key==='bodyFatPct'?'bodyFatTotal':'metric_'+key)}
 function metricTile(key){return metricElement(key)?.closest('.compositionMetric')}
 function metricSeries(history,key,end){
  const first=add(parse(end),-29),out=[];
- for(const [date,c] of history){const day=diff(parse(date),first);if(day>=0&&day<=29&&Number.isFinite(c[key]?.value))out.push({date,day,value:c[key].value,source:c[key].source})}
+ for(const [date,c] of history){const day=diff(parse(date),first);if(day>=0&&day<=29&&Number.isFinite(c[key]?.value))out.push({date,day,value:c[key].value,source:c[key].source,level:compositionColor(key,c[key],date,c),badge:c[key].scaleLevel})}
  return out.sort((a,b)=>a.day-b.day);
 }
 function metricFormat(v,unit){return num(Math.round(v*10)/10)+(unit==='lb'?' lb':unit)}
@@ -1237,7 +1248,7 @@ function metricBoundaries(key,m,date,context){
  if(r&&[r.rl,r.gl,r.gh,r.rh].some(Number.isFinite))return {cuts:[r.rl,r.gl,r.gh,r.rh].filter(Number.isFinite),basis:'Personal reference'};
  const age=profileAgeRange(routine.profile?.birthDate,date);if(age&&age.low<20)return null;
  const h=profileHeight(date),sex=routine.profile?.sex,confirmed=!!routine.exampleScaleRanges&&sex!=='female';
- const scale=/^(FITINDEX|RENPHO)$/i.test(m?.source||'');
+ const scale=/^(FITINDEX|RENPHO)( \+ (FITINDEX|RENPHO))*$/i.test(m?.source||'');
  if(key==='bmi')return {cuts:[18.5,25,30],basis:'Adult BMI screening'};
  if(key==='weightLb'){
   const b=context?.bmi,paired=b&&Number.isFinite(b.time)&&Number.isFinite(m?.time)&&Math.abs(b.time-m.time)<=15*60000&&b.value>0&&m.value>0;
@@ -1263,7 +1274,7 @@ function metricRangeModel(key,m,date,context){
  if(!Number.isFinite(min)||!Number.isFinite(max)||max<=min)return null;
  const pos=v=>Math.max(0,Math.min(100,(v-min)/(max-min)*100));
  const stops=[min,...cuts,max];
- const segments=stops.slice(0,-1).map((a,i)=>{const b=stops[i+1],v=(a+b)/2;return {left:pos(a),right:pos(b),level:compositionColor(key,{...m,value:v},date,context)}});
+ const segments=stops.slice(0,-1).map((a,i)=>{const b=stops[i+1],v=(a+b)/2;return {left:pos(a),right:pos(b),level:compositionColor(key,{...m,scaleLevel:undefined,value:v},date,context)}});
  return {cuts,segments,marker:pos(m.value),basis:bounds.basis,positions:cuts.map(pos)};
 }
 function metricNode(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n}
@@ -1277,7 +1288,7 @@ function makeMetricChart(series,unit,end){
  const svg=metricSvg('svg',{viewBox:'0 0 '+W+' '+H,role:'img','aria-label':'30-day chart, '+series.length+' recorded days; first '+metricFormat(values[0],unit)+', latest '+metricFormat(values.at(-1),unit)});
  for(const v of [hi,(hi+lo)/2,lo]){svg.append(metricSvg('line',{x1:L,x2:W-R,y1:y(v),y2:y(v),stroke:'var(--line)','stroke-width':1}));const t=metricSvg('text',{x:L-5,y:y(v)+3,'text-anchor':'end',fill:'var(--muted)','font-size':10});t.textContent=num(Math.round(v*10)/10);svg.append(t)}
  if(series.length>1)svg.append(metricSvg('polyline',{points:series.map(p=>x(p.day)+','+y(p.value)).join(' '),fill:'none',stroke:'var(--accent)','stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'}));
- for(const p of series){const dot=metricSvg('circle',{cx:x(p.day),cy:y(p.value),r:2.6,fill:'var(--accent)'}),tip=metricSvg('title',{});tip.textContent=fmt(parse(p.date),{month:'short',day:'numeric'})+': '+metricFormat(p.value,unit);dot.append(tip);svg.append(dot)}
+ for(const p of series){const dot=metricSvg('circle',{cx:x(p.day),cy:y(p.value),r:3,fill:metricPaint[p.level]||metricPaint.neutral}),tip=metricSvg('title',{});tip.textContent=fmt(parse(p.date),{month:'short',day:'numeric'})+': '+metricFormat(p.value,unit)+(p.badge?' · '+scaleLabels[p.badge]:'');dot.append(tip);svg.append(dot)}
  for(const [d,anchor] of [[0,'start'],[29,'end']]){const t=metricSvg('text',{x:x(d),y:77,'text-anchor':anchor,fill:'var(--muted)','font-size':10});t.textContent=fmt(add(parse(end),d-29),{month:'short',day:'numeric'});svg.append(t)}
  wrap.append(svg);if(series.length===1)wrap.append(metricNode('small','muted','One reading in the last 30 days.'));return wrap;
 }
@@ -1299,13 +1310,24 @@ function renderMetricPanel(){
  const series=metricSeries(metricHistory,key,today());panel.append(makeMetricChart(series,unit,today()));
  const range=metricRangeModel(key,m,hit?.[0]||today(),hit?.[1]||{});
  if(m){
-  const head=metricNode('div','row metric-range-title'),caption=metricNode('small','muted',range?'Reference range':'Latest reading'),v=metricNode('strong','',metricFormat(m.value,unit));v.dataset.level=compositionColor(key,m,hit[0],hit[1]);head.append(caption,v);panel.append(head);
+  const head=metricNode('div','row metric-range-title'),caption=metricNode('small','muted',m.scaleLevel?'Scale report · '+scaleLabels[m.scaleLevel]:range?'Reference range':'Latest reading'),v=metricNode('strong','',metricFormat(m.value,unit));v.dataset.level=compositionColor(key,m,hit[0],hit[1]);head.append(caption,v);panel.append(head);
+  if(m.scaleLevel){
+   caption.dataset.level=m.scaleLevel;
+   const strip=metricNode('div','scale-bands');
+   for(const [level,name] of Object.entries(scaleLabels)){
+    const cell=metricNode('span','',name);cell.dataset.level=level;
+    if(level===m.scaleLevel)cell.setAttribute('aria-current','true');
+    strip.append(cell);
+   }
+   panel.append(strip);
+   if(range)panel.append(metricNode('small','muted',range.basis+' · separate reference'));
+  }
   if(range){
    const line=metricNode('div','metric-range');line.setAttribute('role','img');line.setAttribute('aria-label',range.basis+'; reference boundaries '+range.cuts.map(x=>metricFormat(x,unit)).join(', '));
    for(const seg of range.segments){const b=metricNode('span','metric-range-segment');b.style.left=seg.left+'%';b.style.width=(seg.right-seg.left)+'%';b.style.background=metricPaint[seg.level]||metricPaint.neutral;line.append(b)}
    range.cuts.forEach((cut,i)=>{const tick=metricNode('span','metric-range-tick',metricFormat(cut,unit));tick.style.left=range.positions[i]+'%';line.append(tick)});
    const marker=metricNode('span','metric-range-marker');marker.style.left=range.marker+'%';marker.style.borderColor=metricPaint[v.dataset.level]||metricPaint.neutral;line.append(marker);panel.append(line);
-  }else panel.append(metricNode('small','muted','Reference boundaries not available for this reading.'));
+  }else if(!m.scaleLevel)panel.append(metricNode('small','muted','Reference boundaries not available for this reading.'));
  }else panel.append(metricNode('small','muted','No measurement available for a reference marker.'));
 }
 function updateMetricSelection(){
@@ -1330,7 +1352,7 @@ function renderComposition(){
  }
  renderProfile();
  const secondary=$('compositionExtra');if(secondary){for(const metric of secondary.querySelectorAll('.compositionMetric'))metric.hidden=false;}const box=$('weightHistory');box.replaceChildren();let count=0;
- for(const [date,c] of history){const available=compositionFields().filter(([key])=>Number.isFinite(c[key]?.value));if(!available.length)continue;if(++count>30)break;const item=document.createElement('details'),summary=document.createElement('summary');summary.textContent=fmt(parse(date),{month:'short',day:'numeric',year:'numeric'});item.append(summary);for(const [key,label,unit] of available){const row=document.createElement('div');row.className='row';const name=document.createElement('small');name.textContent=label;const v=document.createElement('span');v.textContent=num(Math.round(c[key].value*10)/10)+(unit==='lb'?' lb':unit);v.dataset.level=compositionColor(key,c[key],date,c);row.append(name,v);item.append(row)}box.append(item)}
+ for(const [date,c] of history){const available=compositionFields().filter(([key])=>Number.isFinite(c[key]?.value));if(!available.length)continue;if(++count>30)break;const item=document.createElement('details'),summary=document.createElement('summary');summary.textContent=fmt(parse(date),{month:'short',day:'numeric',year:'numeric'});item.append(summary);for(const [key,label,unit] of available){const row=document.createElement('div');row.className='row';const name=document.createElement('small');name.textContent=label;const v=document.createElement('span');v.textContent=num(Math.round(c[key].value*10)/10)+(unit==='lb'?' lb':unit);v.dataset.level=compositionColor(key,c[key],date,c);if(c[key].scaleLevel)v.textContent+=' · '+scaleLabels[c[key].scaleLevel];row.append(name,v);item.append(row)}box.append(item)}
  if(!count)box.textContent='No measurements yet.';
  metricHistory=history;updateMetricSelection();renderMetricPanel();
 }
@@ -2549,7 +2571,7 @@ function scaleParse(lines){
  return {values,source,day,uncertain,unit:/\d\s*kg\b/i.test(text)?'kg':/\d\s*lbs?\b/i.test(text)?'lb':''};
 }
 // A report uses a left label, optional status underneath, and a right-aligned value.
-function scaleReport(lines,width,height){
+function scaleReport(lines,width,height,pixels){
  const text=lines.map(l=>l.text).join('\n');
  const labels={weight:'weightLb',bmi:'bmi',bodyfatpercentage:'bodyFatPct',bodyfatmass:'fatMassLb',subcutaneousfat:'subFat',visceralfat:'visceral',musclepercentage:'musclePct',musclemass:'muscleLb',skeletalmuscle:'skeletal',skeletalmusclepercentage:'skeletal',skeletalmusclemass:'skeletalLb',bonepercentage:'bonePct',bonemass:'boneLb',fatfreemass:'fatFreeLb',metabolicage:'metAge',bmr:'bmr',bodywaterpercentage:'waterPct',bodywatermass:'waterLb',proteinpercentage:'protein',proteinmass:'proteinLb'};
  const rows=[],nums=[];
@@ -2571,11 +2593,29 @@ function scaleReport(lines,width,height){
   }
  }
  if(rows.length<3||(!/body\s*metrics\s*report/i.test(text)&&!rows.some(r=>['musclePct','bonePct','proteinLb','skeletalLb','fatMassLb'].includes(r.key))))return null;
- const data={values:{},uncertain:new Set(),missing:[],report:true,unit:'',source:/ren\s*pho/i.test(text)?'RENPHO':/fit\s*index/i.test(text)?'FITINDEX':'',day:'',stamp:text.match(/\b\d{1,2}:\d\d:\d\d(?:\s*[AP]M)?/i)?.[0]||''};
+ const data={values:{},uncertain:new Set(),levels:{},missing:[],report:true,unit:'',source:/ren\s*pho/i.test(text)?'RENPHO':/fit\s*index/i.test(text)?'FITINDEX':'',day:'',stamp:text.match(/\b\d{1,2}:\d\d:\d\d(?:\s*[AP]M)?/i)?.[0]||''};
  const date=text.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),?\s*(20\d\d)\b/i);
  if(date)data.day=date[3]+'-'+String(1+'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(date[1].toLowerCase())).padStart(2,'0')+'-'+date[2].padStart(2,'0');
  else data.day=text.match(/\b20\d\d-\d\d-\d\d\b/)?.[0]||'';
  for(const {key,y} of rows){
+  // Read the badge below the label before inversion. Never treat the next row as this row's badge.
+  const badge=lines.filter(l=>l.words?.some(w=>{const b=w.bbox,dy=((b.y0+b.y1)/2-y)/width;return b.x0/width>.135&&b.x0/width<.39&&dy>.032&&dy<.127})).map(l=>l.text).join(' ');
+  let level=/below\s*(avg|average)/i.test(badge)?'blue':/above\s*(avg|average)/i.test(badge)?'orange':/\bover\b/i.test(badge)?'red':/\baverage\b/i.test(badge)?'green':'';
+  if(!level&&pixels){
+   const scores={red:0,green:0,orange:0,blue:0};
+   for(let py=Math.floor(y+width*.038);py<Math.min(height,y+width*.126);py++){
+    for(let px=Math.floor(width*.18);px<width*.355;px++){
+     const i=(py*width+px)*4,r=pixels[i],g=pixels[i+1],b=pixels[i+2];
+     if(Math.max(r,g,b)<85||Math.max(r,g,b)-Math.min(r,g,b)<55)continue;
+     if(g>r*1.45&&g>b*1.35)scores.green++;
+     else if(b>r*1.65&&b>g*1.08)scores.blue++;
+     else if(r>b*1.5&&r>g*1.12)scores[g>r*.46?'orange':'red']++;
+    }
+   }
+   const [first,second]=Object.keys(scores).sort((a,b)=>scores[b]-scores[a]);
+   if(scores[first]>width*width*.00012&&scores[first]>scores[second]*3)level=first;
+  }
+  if(level)data.levels[key]=level;
   const candidates=nums.filter(n=>n.y-y>=-width*.025&&n.y-y<width*.091&&reportCompatible(key,n));
   if(candidates.length===1){
    const n=candidates[0];data.values[key]=n.value;
@@ -2596,9 +2636,9 @@ function reportCompatible(key,n){
  if(key==='bmr')return (!n.unit||n.unit==='kcal')&&n.value>=100&&n.value<=15000;
  return !n.unit&&n.value<=150;
 }
-async function readScaleReport(reader,canvas){
+async function readScaleReport(reader,canvas,pixels){
  const lines=(await reader.recognize(canvas)).data.lines;
- const data=scaleReport(lines,canvas.width,canvas.height);
+ const data=scaleReport(lines,canvas.width,canvas.height,pixels);
  if(!data)return scaleParse(lines);
  for(const {key,y} of data.missing.slice(0,6)){
   const crop=document.createElement('canvas'),w=canvas.width;
@@ -2625,6 +2665,7 @@ function groupScalePages(items){
    const common=Object.keys(a.values).filter(k=>b.values[k]!=null);
    if(common.length<2||common.some(k=>a.values[k]!==b.values[k]))continue;
    for(const k of ['day','unit','source','stamp'])a[k] ||= b[k];
+   a.levels={...b.levels,...a.levels};
    Object.assign(a.values,b.values);
    for(const k of b.uncertain)a.uncertain.add(k);
    groups[i].pages.push(...groups.splice(j,1)[0].pages);
@@ -2802,7 +2843,7 @@ async function scaleReader(){
     const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
     let sum=0;for(let i=0;i<pixels.length;i+=400)sum+=pixels[i+1];
     if(sum<120*Math.ceil(pixels.length/400)){ctx.filter='invert(1)';ctx.drawImage(img,0,0,canvas.width,canvas.height)}
-    return await readScaleReport(reader,canvas);
+    return await readScaleReport(reader,canvas,pixels);
    })(),new Promise((_,reject)=>timer=setTimeout(reject,60000))]);
   }catch{if(session===id){worker?.terminate();worker=null}}finally{clearTimeout(timer);URL.revokeObjectURL(src)}
   if(session!==id)return;
@@ -2828,6 +2869,12 @@ async function scaleReader(){
    const el=fields[k]=field(name+(u&&u!=='lb'?' '+u:'')+(data.uncertain.has(k)?' · Verify':''),null,data.values[k]);
    el.type='number';el.step='any';el.min='0';el.max=u==='%'?'100':k==='metAge'?'130':k==='bmr'?'15000':'2000';
    if(data.uncertain.has(k))el.style.borderColor='#f6bf63';
+   const level=data.levels?.[k];
+   if(level){
+    const badge=metricNode('small','',scaleLabels[level]);badge.dataset.level=level;
+    const label=el.parentNode;label.append(badge);
+    el.addEventListener('input',()=>badge.hidden=Number(el.value)!==data.values[k]);
+   }
   }
   const note=document.createElement('small');note.textContent='One reading per app per day for each metric. Two or more apps show their average. Manual corrections take priority. A single imported source fills gaps in synced data.';
   const save=document.createElement('button'),skip=document.createElement('button'),warning=document.createElement('small');
@@ -2841,9 +2888,13 @@ async function scaleReader(){
     if(!el.value)continue;
     if(k.endsWith('Lb')&&!units.value){warning.textContent='Choose lb or kg.';return}
     const value=Number(el.value)*(k.endsWith('Lb')&&units.value==='kg'?2.20462262185:1);
-    if(old[k]?.value===value)continue;
+    const level=Number(el.value)===data.values[k]&&(!k.endsWith('Lb')||!data.unit||units.value===data.unit)?data.levels?.[k]:null;
+    if(old[k]?.value===value){
+     if(level&&old[k].scaleLevel!==level)changes[k]={...old[k],scaleLevel:level};
+     continue;
+    }
     if(old[k])replace.push(compositionFields().find(f=>f[0]===k)[1]);
-    changes[k]={value,time:Math.min(Date.now(),new Date(day+'T12:00:00').getTime())};
+    changes[k]={value,...(level?{scaleLevel:level}:{}),time:Math.min(Date.now(),new Date(day+'T12:00:00').getTime())};
    }
    const count=Object.keys(changes).length;
    if(!count&&!Object.values(fields).some(x=>x.value)){warning.textContent='Enter at least one reading.';return}

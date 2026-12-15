@@ -31,6 +31,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.metadata.DataOrigin
@@ -776,7 +777,9 @@ class MainActivity : ComponentActivity() {
                 }
                 val client = HealthConnectClient.getOrCreate(this@MainActivity)
                 val granted = client.permissionController.getGrantedPermissions()
-                val missing = permissions - granted
+                val historyPermission = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
+                val supportsHistory = client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+                val missing = (if (supportsHistory) permissions + historyPermission else permissions) - granted
                 if (ask && missing.isNotEmpty()) {
                     permissionRequest.launch(missing)
                     return@launch
@@ -841,7 +844,7 @@ class MainActivity : ComponentActivity() {
                             result.put("steps", count).put("stepsReadAt", System.currentTimeMillis())
                                 .put("stepsDataOrigin", source)
                             notes.add("Steps synced: $count via $source · Samsung aggregate: ${samsung ?: "n/a"} · All sources: ${combined ?: "n/a"} · $rawDetail")
-                            // Publish the live step count before fetching month-long body history.
+                            // Publish the live step count before fetching body history.
                             send(JSONObject().put("type", "stepsSync").put("date", date.toString())
                                 .put("connected", true).put("steps", count)
                                 .put("stepsReadAt", result.getLong("stepsReadAt"))
@@ -850,7 +853,7 @@ class MainActivity : ComponentActivity() {
                     } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("Steps could not sync") }
                 }
                 if (stepsPermission !in granted) notes.add("Steps permission missing")
-                val historyStart = now.minusSeconds(29L * 86400)
+                val historyStart = if (historyPermission in granted) Instant.EPOCH else now.minusSeconds(29L * 86400)
                 if (weightPermission in granted) {
                     try {
                         val weights = JSONArray()

@@ -334,3 +334,12 @@ main:has(#metricTrendPanel) #compositionExtra .compositionMetric{min-height:50px
 .metric-range-title [data-level=green]{color:#85dd91}.metric-range-title [data-level=red]{color:#ff8585}
 
 #settings #updateStatus.update-success{padding:10px 12px;color:#b7efbc;background:#18382e;border:1px solid #3c7459;border-radius:10px;font-weight:600;line-height:1.4}
+
+.metric-chart svg{cursor:pointer;touch-action:manipulation}
+.metric-chart circle:focus-visible{stroke:currentColor;stroke-width:2}
+dialog.reading-detail{text-align:left;line-height:1.45}
+.reading-detail h2{margin:4px 0 14px;color:var(--accent)}
+.reading-detail p{margin:4px 0 16px;font-size:14px}
+.reading-detail div{display:flex;gap:8px}
+.reading-detail button{flex:1;padding:10px 4px;min-height:44px}
+.reading-detail button:disabled{opacity:.4}

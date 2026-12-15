@@ -815,12 +815,12 @@ function metabolicCoaching(d,recent){
  const earlierDisruption=past.slice(1).some((x,i)=>disruption(x,recent[i+1]));
  const hasToday=n.hasFood,hasPast=past.some(x=>x.hasFood);
  if(!hasToday&&!hasPast)return {short:null,detail:'',high:false};
- let outlook,explanation;
+ let outlook,explanation,favorable=false;
  if(currentDisruption||yesterdayDisruption){
   outlook='Fat-burning outlook: less favorable.';
   explanation=(currentDisruption?(behavior?'Today you had '+behavior+'. ':'Today’s logged carbohydrate intake is elevated. '):(yesterday?'Yesterday you had '+yesterday+'. ':'Yesterday’s carbohydrate intake was elevated. '))+'Extra carbohydrates stimulate insulin and suppress ketone production.';
  }else if(consecutive&&!behavior&&n.counts.lean<2){
-  outlook='Fat-burning outlook: favorable.';
+  favorable=true;outlook='Fat-burning outlook: favorable.';
   explanation='Your recent consistent 5 & 1 meals support increased reliance on fat for fuel.';
  }else if(earlierDisruption||yesterday||earlier||behavior){
   outlook='Fat-burning outlook: rebuilding.';
@@ -832,7 +832,7 @@ function metabolicCoaching(d,recent){
   outlook='Fat-burning outlook: still developing.';
   explanation='A consistent pattern of planned meals over the next few days will provide a stronger basis for estimating your metabolic state.';
  }
- return {short:null,detail:outlook+' '+explanation,high:currentDisruption||!!yesterdayDisruption};
+ return {favorable,short:null,detail:outlook+' '+explanation,high:currentDisruption||!!yesterdayDisruption};
 }
 function coachingExercise(entry,values,steps,goal,water,waterGoal,history=[]){
  const checks=[...(entry?.checks||[]),...(entry?.checks2||[])].filter(Boolean).length;
@@ -1269,16 +1269,78 @@ function metricRangeModel(key,m,date,context){
 }
 function metricNode(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n}
 function metricSvg(tag,attrs){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));return e}
+function readingLog(date){
+ const key=n=>iso(add(parse(date),-n)),d=routine.days[date]||{},entry=state.logs[date];
+ const n=coachingNutrition(d),{fuel,lean}=n.counts;
+ const extras=planExtraAssessment({snacks:d.snacks||[],condiments:d.condiments||[]});
+ const lines=[fuel?num(fuel)+' fueling'+(fuel===1?'':'s'):'No fuelings recorded',
+ lean?num(lean)+' Lean & Green'+(lean===1?'':'s'):'No Lean & Green recorded'];
+ if(n.complete)lines.push(n.plan+' complete');
+ else if(lean>2||lean===2&&fuel>4)lines.push('Above plan for Lean & Greens');
+ lines.push(...extras.over);
+ if(extras.unknownNutrition)lines.push('Some snack or condiment details missing');
+ if(n.complete&&n.plan==='5&1'&&!extras.over.length&&!extras.unknownNutrition&&
+    metabolicCoaching(d,[1,2,3].map(i=>routine.days[key(i)]||{})).favorable)
+   lines.unshift('Normal day in estimated fat-burn mode');
+ lines.push(entry?.rest?'Rest day':entry?.checks?.some(Boolean)||entry?.checks2?.some(Boolean)?'Exercise logged':'No exercise recorded');
+ if(d.steps>0)lines.push(d.steps.toLocaleString()+' steps');
+ return lines.join(' · ');
+}
+function showReading(series,index,unit){
+ const dlg=metricNode('dialog','reading-detail');
+ dlg.setAttribute('aria-labelledby','readingTitle');
+ dlg.onclose=()=>dlg.remove();
+ function draw(i){
+  const p=series[i],prior=series[i-1],before=iso(add(parse(p.date),-1));
+  const label=compositionFields().find(f=>f[0]===p.key)[1];
+  const date=d=>fmt(parse(d),{month:'short',day:'numeric',year:'numeric'});
+  const title=metricNode('h2','',label+' · '+metricFormat(p.value,unit));
+  title.id='readingTitle';
+  dlg.replaceChildren(metricNode('strong','',date(p.date)),title);
+  if(prior){
+   const delta=Math.round((p.value-prior.value)*10)/10;
+   dlg.append(metricNode('p','muted',(delta?(delta>0?'Up ':'Down ')+metricFormat(Math.abs(delta),unit==='%'?' percentage points':unit):'Unchanged')+' since '+date(prior.date)));
+  }
+  for(const day of [p.date,before]){
+   dlg.append(metricNode('strong','',day===p.date?'Reading day':'Previous day · '+date(day)),metricNode('p','',readingLog(day)));
+  }
+  dlg.append(metricNode('p','muted','Daily logs can include entries after the reading. They can’t confirm a cause.'));
+  const nav=metricNode('div','');
+  function button(name,action,disabled=false){
+   const b=metricNode('button','',name);b.type='button';b.disabled=disabled;b.onclick=action;nav.append(b);return b;
+  }
+  const prev=button('Earlier',()=>draw(i-1),i===0);
+  const close=button('Done',()=>dlg.close());
+  const next=button('Later',()=>draw(i+1),i===series.length-1);
+  dlg.append(nav);
+  if(dlg.open)(i<index&&!prev.disabled?prev:i>index&&!next.disabled?next:close).focus();
+  index=i;dlg.scrollTop=0;
+ }
+ draw(index);document.body.append(dlg);dlg.showModal();
+}
 function makeMetricChart(series,unit,end){
  const wrap=metricNode('div','metric-chart');
  if(!series.length){wrap.append(metricNode('p','muted metric-empty','No readings in the last 30 days.'));return wrap}
  const W=320,H=82,L=45,R=12,T=8,B=62,values=series.map(p=>p.value);
  const floor=Math.min(...values),ceil=Math.max(...values),pad=Math.max((ceil-floor)*.12,Math.abs(ceil)*.005,.1),lo=floor-pad,hi=ceil+pad;
  const x=d=>L+d/29*(W-L-R),y=v=>B-(v-lo)/(hi-lo)*(B-T);
- const svg=metricSvg('svg',{viewBox:'0 0 '+W+' '+H,role:'img','aria-label':'30-day chart, '+series.length+' recorded days; first '+metricFormat(values[0],unit)+', latest '+metricFormat(values.at(-1),unit)});
+ const svg=metricSvg('svg',{viewBox:'0 0 '+W+' '+H,role:'group','aria-label':'30-day chart, '+series.length+' recorded days; first '+metricFormat(values[0],unit)+', latest '+metricFormat(values.at(-1),unit)});
  for(const v of [hi,(hi+lo)/2,lo]){svg.append(metricSvg('line',{x1:L,x2:W-R,y1:y(v),y2:y(v),stroke:'var(--line)','stroke-width':1}));const t=metricSvg('text',{x:L-5,y:y(v)+3,'text-anchor':'end',fill:'var(--muted)','font-size':10});t.textContent=num(Math.round(v*10)/10);svg.append(t)}
  if(series.length>1)svg.append(metricSvg('polyline',{points:series.map(p=>x(p.day)+','+y(p.value)).join(' '),fill:'none',stroke:'var(--accent)','stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'}));
- for(const p of series){const dot=metricSvg('circle',{cx:x(p.day),cy:y(p.value),r:3,fill:metricPaint[metricHue(p.key,p.level)]||metricPaint.neutral}),tip=metricSvg('title',{});tip.textContent=fmt(parse(p.date),{month:'short',day:'numeric'})+': '+metricFormat(p.value,unit)+(p.level?' · '+bandLabels[p.level]:'');dot.append(tip);svg.append(dot)}
+ for(const p of series){const dot=metricSvg('circle',{cx:x(p.day),cy:y(p.value),r:3,fill:metricPaint[metricHue(p.key,p.level)]||metricPaint.neutral}),tip=metricSvg('title',{});tip.textContent=fmt(parse(p.date),{month:'short',day:'numeric'})+': '+metricFormat(p.value,unit)+(p.level?' · '+bandLabels[p.level]:'');dot.append(tip);svg.append(dot);
+  dot.setAttribute('role','button');dot.setAttribute('tabindex','0');dot.setAttribute('aria-label',tip.textContent);
+  dot.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showReading(series,series.indexOf(p),unit)}};
+ }
+ // Pick the nearest reading even when adjacent touch targets overlap.
+ svg.onclick=e=>{
+  const direct=Array.from(svg.querySelectorAll('circle')).indexOf(e.target);
+  if(direct>=0)return showReading(series,direct,unit);
+  const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  let best=21,idx=-1;
+  series.forEach((p,i)=>{const dist=Math.hypot(pt.x-x(p.day),pt.y-y(p.value));if(dist<best){best=dist;idx=i}});
+  if(idx>=0)showReading(series,idx,unit);
+ };
+ wrap.append(metricNode('small','muted','Tap a dot for daily details'));
  for(const [d,anchor] of [[0,'start'],[29,'end']]){const t=metricSvg('text',{x:x(d),y:77,'text-anchor':anchor,fill:'var(--muted)','font-size':10});t.textContent=fmt(add(parse(end),d-29),{month:'short',day:'numeric'});svg.append(t)}
  wrap.append(svg);if(series.length===1)wrap.append(metricNode('small','muted','One reading in the last 30 days.'));return wrap;
 }

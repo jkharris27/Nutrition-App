@@ -2492,7 +2492,24 @@ function scaleParse(lines){
  }
  return {values,source,day,uncertain,unit:/\d\s*kg\b/i.test(text)?'kg':/\d\s*lbs?\b/i.test(text)?'lb':''};
 }
+function scaleNativeReader(){
+ let pending;
+ return {
+  terminate(){if(pending){pending();pending=null}},
+  recognize(canvas){return new Promise((resolve,reject)=>{
+   const bridge=window.ThriveHealth,prior=bridge.onmessage,id=String(Date.now());
+   pending=()=>{bridge.onmessage=prior;reject(Error('Scan cancelled'))};
+   bridge.onmessage=e=>{
+    let m;try{m=JSON.parse(e.data)}catch{}
+    if(m?.type==='scaleText'&&m.id===id){bridge.onmessage=prior;pending=null;resolve({data:m});return}
+    if(typeof prior==='function')prior.call(bridge,e);
+   };
+   bridge.postMessage(JSON.stringify({action:'readScaleImage',id,jpeg:canvas.toDataURL('image/jpeg',.94).split(',')[1]}));
+  })}
+ };
+}
 async function scaleReader(){
+ if(location.hostname==='appassets.androidplatform.net'&&window.ThriveHealth)return scaleNativeReader();
  const cdn='https://cdn.jsdelivr.net/npm/',base=cdn+'tesseract.js@5.1.1/dist/';
  if(!window.Tesseract)await new Promise((resolve,reject)=>{
   const s=document.createElement('script');s.crossOrigin='anonymous';s.integrity='sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F';

@@ -143,6 +143,43 @@ class MainActivity : ComponentActivity() {
         send(FuelAlarms.status(this))
     }
 
+    private val chooseScaleImages = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        fileCallback?.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
+        fileCallback = null
+    }
+
+    private fun readScaleImage(request: JSONObject) {
+        val response = JSONObject().put("type", "scaleText").put("id", request.optString("id"))
+        val lines = JSONArray()
+        response.put("lines", lines)
+        lifecycleScope.launch {
+            try {
+                val encoded = request.getString("jpeg")
+                val bitmap = withContext(Dispatchers.IO) {
+                    require(encoded.length <= 14000000)
+                    val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    require(bounds.outWidth in 1..1600 && bounds.outHeight in 1..4500)
+                    requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+                }
+                val reader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                reader.process(InputImage.fromBitmap(bitmap, 0)).addOnSuccessListener { result ->
+                    for (block in result.textBlocks) for (line in block.lines) {
+                        val words = JSONArray()
+                        for (word in line.elements) {
+                            val box = word.boundingBox ?: continue
+                            val rect = JSONObject().put("x0", box.left).put("x1", box.right)
+                                .put("y0", box.top).put("y1", box.bottom)
+                            words.put(JSONObject().put("text", word.text).put("bbox", rect).put("confidence", 0))
+                        }
+                        lines.put(JSONObject().put("text", line.text).put("words", words))
+                    }
+                }.addOnCompleteListener { reader.close(); send(response) }
+            } catch (_: Exception) { send(response) }
+        }
+    }
+
     private val chooseFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         fileCallback?.onReceiveValue(uri?.let { arrayOf(it) })
         fileCallback = null
@@ -473,7 +510,9 @@ class MainActivity : ComponentActivity() {
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = callback
-                chooseFile.launch(arrayOf("application/json", "text/plain", "text/csv", "application/csv", "application/octet-stream"))
+                if (params.acceptTypes.any { it.startsWith("image/") }) {
+                    chooseScaleImages.launch(arrayOf("image/*"))
+                } else chooseFile.launch(arrayOf("application/json", "text/plain", "text/csv", "application/csv", "application/octet-stream"))
                 return true
             }
         }
@@ -484,6 +523,7 @@ class MainActivity : ComponentActivity() {
                     try {
                         val request = JSONObject(message.data.orEmpty())
                         when (request.optString("action")) {
+                            "readScaleImage" -> readScaleImage(request)
                             "testVaultRequest" -> testVaultRequest(request)
                             "testVaultDiscover" -> {
                                 val id = request.optString("id")

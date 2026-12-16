@@ -2290,7 +2290,7 @@ function applyHealthResult(data){if(!data||typeof data!=='object')return;$('heal
  routineSave();renderRoutine();
  }
 }
-if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){finishNativeUpdate(msg.status);}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){return}else if(msg.type==='foodScanCapability'||msg.type==='foodScanResult'||msg.type==='foodBarcodeResult'||msg.type==='foodMealEstimate'){applyFoodScan(msg)}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect to sync steps and body metrics.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
+if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){finishNativeUpdate(msg.status);}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){return}else if(msg.type==='foodScanCapability'||msg.type==='foodScanResult'||msg.type==='foodBarcodeResult'||msg.type==='foodMealEstimate'){applyFoodScan(msg)}else {applyHealthResult(msg);if(typeof msg.connected==='boolean')document.dispatchEvent(new CustomEvent('ff-health-read',{detail:msg.connected}))}}catch(err){}};$('healthStatus').textContent='Connect to sync steps and body metrics.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
 $('healthConnect').onclick=()=>requestHealth('connect');$('healthRefresh').onclick=()=>requestHealth('refresh');
 setupComposition();setupMetricPanels();setupManualHealth();wireSectionToggle($('coachExpand'),$('coachDetails'));if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('foodScanCapability');requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
 
@@ -2497,6 +2497,7 @@ if(!window.ThriveHealth){
     if(changed.steps||changed.weight||changed.fat||changed.additional){routineSave();renderRoutine()}
     const d=routine.days[today()],source=d?.stepSource==='Google Health'?d.stepsDataOrigin:d?.stepSource||'not available';
     status('Synced '+new Date().toLocaleTimeString()+'. Steps: '+source+'. '+(payload.preferredSteps===null?'Step source unavailable; saved counts kept. ':'')+(payload.missing?.length?'Unavailable: '+payload.missing.join(', ')+'.':''));
+    return true
    }catch{status('Google Health sync unavailable. Saved records are unchanged.')}
    finally{busy=false}
   }
@@ -2901,7 +2902,7 @@ function mergeRecords(base,local,remote){
  async function syncPair(){
   if(!pair||running)return;
   const p=pair;running=true;const initial=p.out.length;
-  try{await exchange(p)}catch{if(p===pair)pairUI(p.out.length?'Saved locally · Waiting to sync':'Waiting for connection · Will retry')}finally{running=false;if(pair===p&&p.out.length>initial)setTimeout(syncPair,100)}
+  try{await exchange(p);return pair===p&&p.ready&&!p.out.length}catch{if(p===pair)pairUI(p.out.length?'Saved locally · Waiting to sync':'Waiting for connection · Will retry')}finally{running=false;if(pair===p&&p.out.length>initial)setTimeout(syncPair,100)}
  }
  function shareMeal(type){
   if(!pair?.ready)return toast('Pair in Settings to share meals');
@@ -3011,7 +3012,7 @@ function mergeRecords(base,local,remote){
    const r=await nativeCall('communityIssues',{page});
    if(r.status!==200)throw Error();return JSON.parse(r.body)
   }
-  const r=await fetch(path,{credentials:'omit',signal:AbortSignal.timeout(18000)});
+  const r=await fetch(path,{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(18000)});
   if(!r.ok)throw Error();return r.json()
  }
  function boardStatus(row){
@@ -3043,29 +3044,42 @@ function mergeRecords(base,local,remote){
   };
   card.append(label,body);const note=row.body.split('<!-- developer-note -->')[1]?.trim();if(note){const reply=document.createElement('p');reply.textContent='Developer · '+note;card.append(reply)}card.append(button);$('boardRows').append(card)
  }
+ function reviewItems({rows,pending}){
+  const open=rows.filter(row=>row.state==='open'&&boardStatus(row).split(' · ')[0]==='Submitted');
+  return [...pending,...open.map(row=>{
+   if(row.number===1)return 'Optional 2½-hour fueling timer';
+   if(row.number===2)return 'Compact phone widget with quick logging';
+   return row.title.replace(/^\[Suggestion\]\s*/,'')
+  })].map(s=>s.length>60?s.slice(0,57)+'…':s)
+ }
  function showBoot(){
   const splash=$('startupLogo');if(!splash)return;
-  const status=$('startupStatus'),review=$('startupReview');
+  const status=$('startupStatus'),review=$('startupReview'),pause=$('bootPause');
   const key=routineKey+'-review-cache';
-  let timer,closed=false;
+  let closed=false,paused=false,timer=setTimeout(dismiss,4700);
   function dismiss(){closed=true;clearTimeout(timer);splash.remove()}
-  function finish(text,count=0){
+  function finish(items,cached=false){
    if(closed)return;
-   status.textContent=text;review.hidden=!count;
-   clearTimeout(timer);timer=setTimeout(dismiss,count?4100:1350)
+   const count=items.length;
+   status.textContent=(cached?'Last check · ':'')+(count?count+' suggestion'+(count===1?'':'s')+' awaiting review':'No suggestions awaiting review');
+   review.hidden=!count;$('bootIdeas').replaceChildren();
+   for(const text of items.slice(0,3)){const li=document.createElement('li');li.textContent=text;$('bootIdeas').append(li)}
   }
+  pause.onclick=()=>{
+   paused=!paused;splash.classList.toggle('paused',paused);clearTimeout(timer);
+   pause.textContent=paused?'▶':'Ⅱ';pause.setAttribute('aria-label',paused?'Resume startup screen':'Pause startup screen');
+   if(!paused)timer=setTimeout(dismiss,4700)
+  };
   review.onclick=()=>{dismiss();$('settingsOpen').click();board.open=true;board.scrollIntoView({block:'start'})};
   $('startupSkip').onclick=dismiss;
   const previous=read(key);
-  const fallback=()=>finish(previous?'Last check · '+previous.count+' awaiting review':'Suggestions check unavailable',previous?.count);
-  timer=setTimeout(fallback,2600);
+  if(previous?.items)finish(previous.items,true);
   async function check(){
    try{
     if(native&&!window.partnerCameraAvailable)await new Promise(resolve=>setTimeout(resolve,500));
-    const {rows,pending}=await readBoard();
-    const count=pending.length+rows.filter(row=>row.state==='open'&&boardStatus(row).split(' · ')[0]==='Submitted').length;
-    write(key,{count});finish(count?count+' suggestion'+(count===1?'':'s')+' awaiting review':'No suggestions awaiting review',count)
-   }catch{fallback()}
+    const items=reviewItems(await readBoard());
+    finish(items);write(key,{items})
+   }catch{if(!closed&&!previous?.items)status.textContent='Suggestions unavailable'}
   }
   check()
  }
@@ -3117,11 +3131,52 @@ function mergeRecords(base,local,remote){
    }
    $('boardMore').onclick=more;more();
    $('boardInfo').textContent=failed?' Recent posts only':(rows.length+pending.length)?' '+(rows.length+pending.length)+' public suggestions':' No published suggestions yet.'
+   write(routineKey+'-review-cache',{items:reviewItems({rows,pending})});return !failed
   }catch{$('boardInfo').textContent=' Board unavailable. Retry later or check for an Android app update.'}finally{loading=false;if(reloadAfter){reloadAfter=false;loadBoard()}}
  }
  board.addEventListener('toggle',()=>{if(board.open)loadBoard()});
  $('boardReload').onclick=loadBoard;
  addEventListener('online',flushIdeas);setInterval(()=>{if(!document.hidden)flushIdeas()},60000);flushIdeas();
+ // Refresh connected sources without replacing the page or resetting input.
+ async function waitForIdle(isBusy,action){
+  for(let n=0;n<80&&isBusy();n++)await new Promise(resolve=>setTimeout(resolve,150));
+  if(isBusy())return false;
+  return action()
+ }
+ function nativeRefresh(){
+  return new Promise(resolve=>{
+   const timer=setTimeout(()=>done(false),16000);
+   function done(ok){clearTimeout(timer);document.removeEventListener('ff-health-read',handle);resolve(ok)}
+   function handle(e){done(e.detail)}
+   document.addEventListener('ff-health-read',handle);requestHealth('refresh')
+  })
+ }
+ const refreshButton=$('refreshAll');
+ refreshButton.onclick=async()=>{
+  if(refreshButton.disabled)return;
+  refreshButton.disabled=true;refreshButton.setAttribute('aria-busy','true');
+  toast('Refreshing connected data…');
+  const tasks=[['Suggestions',async()=>{
+   await waitForIdle(()=>sending,flushIdeas);
+   return await waitForIdle(()=>loading,loadBoard)&&!(read(outKey)||[]).length
+  }]];
+  if(native)tasks.push(['Health Connect',nativeRefresh]);
+  else if(!$('googleRefresh').hidden&&$('googleRefresh').onclick)tasks.push(['Google Health',()=>$('googleRefresh').onclick()]);
+  if(pair)tasks.push(['Partner',()=>waitForIdle(()=>running,syncPair)]);
+  const missed=[];
+  async function check([label,action]){
+   let timer;
+   try{
+    const ok=await Promise.race([action(),new Promise(resolve=>{timer=setTimeout(()=>resolve(false),20000)})]);
+    if(!ok)missed.push(label)
+   }catch{missed.push(label)}finally{clearTimeout(timer)}
+  }
+  try{
+   if(config)await check(['Records',()=>waitForIdle(()=>busy,()=>sync())]);
+   await Promise.all(tasks.map(check));renderRoutine();fuelTick();
+   toast(missed.length?'Still pending or unavailable · '+missed.join(', '):'✓ Refreshed · '+tasks.map(t=>t[0]).concat(config?['Records']:[]).join(', '))
+  }finally{refreshButton.disabled=false;refreshButton.removeAttribute('aria-busy')}
+ };
  // QRCode by Kazuhiko Arase (MIT), bundled from qrcode-terminal, modified for local browser use.
  function inviteEncoder(){
  const modules={},factories={};
@@ -4465,6 +4520,7 @@ module.exports = QRCode;
    }
    if(!equal(latest,applied))apply(applied,latest);
    write(baseKey,{revision,value:merged});if(config.create){config={code:config.code,create:false};write(configKey,config)}rememberIdentity(config.code);status('Synced automatically '+new Date().toLocaleTimeString());
+   return true
   }catch(e){status('Sync paused: '+String(e.message||'unavailable')+'. Local records retained.')}
   finally{busy=false;controls()}
  }

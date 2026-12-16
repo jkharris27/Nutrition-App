@@ -378,3 +378,26 @@ html:has(#settings[open]),body:has(#settings[open]){overflow:hidden}
 @media (pointer:coarse){
  #settings input:not([type=checkbox]):not([type=range]),#settings select,#settings textarea{font-size:16px}
 }
+#startupLogo{gap:clamp(6px,1.7vh,14px);padding:16px;overflow:auto;justify-content:safe center;background:radial-gradient(ellipse at 50% 15%,#153735,#10191c 68%)}
+#startupLogo.paused{animation:none}
+.bootMark{width:clamp(72px,16vh,122px);aspect-ratio:1;position:relative;flex:none;background:#003331;border-radius:26%;box-shadow:0 0 35px #37ffab17}
+.bootMark svg,.bootMark img{position:absolute;inset:0;width:100%;height:100%}
+.bootMark img{animation:resolveMark 1.65s ease both}
+.bootMark .arrow{transform-origin:250px 250px;animation:flyIn 1.45s cubic-bezier(.32,.05,.18,1) both}
+.bootMark .letter{animation:formF 1.3s ease both}
+.bootMark .orbit{stroke-dasharray:1100;animation:traceRing 1.25s ease-out both}
+@keyframes flyIn{0%{transform:rotate(-360deg) scale(.65);opacity:0}12%{opacity:1}80%{transform:rotate(5deg) scale(1.02)}100%{transform:rotate(0) scale(1)}}
+@keyframes formF{0%,48%{opacity:0}100%{opacity:1}}
+@keyframes traceRing{from{stroke-dashoffset:1100}to{stroke-dashoffset:0}}
+@keyframes resolveMark{0%,78%{opacity:0}100%{opacity:1}}
+.bootList{width:min(100%,350px);text-align:left;line-height:1.36;font-size:14px}
+.bootList h3{color:var(--accent);font-size:14px;margin:12px 0 5px}
+.bootList ul{margin:0;padding-left:18px}
+.bootList li{margin:4px 0;overflow-wrap:anywhere}
+.bootList li::marker{color:#98d988}
+.bootActions{display:flex;align-items:center;justify-content:center;gap:4px;flex-wrap:wrap}
+.bootActions button{font-size:13px;padding:8px 10px;min-height:40px}
+#refreshAll[aria-busy=true] svg{animation:refreshSpin .8s linear infinite}
+@keyframes refreshSpin{to{transform:rotate(360deg)}}
+@media(max-width:380px){main>header h1{font-size:clamp(16px,5vw,19px)!important}.header-actions{gap:3px}}
+@media(prefers-reduced-motion:reduce){.bootMark *,#refreshAll[aria-busy=true] svg{animation:none!important}}

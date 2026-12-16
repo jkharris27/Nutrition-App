@@ -663,6 +663,31 @@ class MainActivity : ComponentActivity() {
                                 runCatching { startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName"))) }
                             }
                             "export" -> export(request)
+                            "supportOpen" -> {
+                                val url = when (request.optString("provider")) {
+                                    "paypal" -> "https://paypal.me/jkharris27"
+                                    "venmo" -> "https://venmo.com/u/harrisj1122"
+                                    "cashapp" -> "https://cash.app/\$harrisj1122"
+                                    else -> null
+                                }
+                                if (url != null) runCatching {
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+                                }.onFailure { Toast.makeText(this, "Could not open payment app. Copy the identifier instead.", Toast.LENGTH_LONG).show() }
+                            }
+                            "supportCopy" -> {
+                                val identifier = when (request.optString("provider")) {
+                                    "paypal" -> "@jkharris27"
+                                    "venmo" -> "@harrisj1122"
+                                    "cashapp" -> "\$harrisj1122"
+                                    "zelle" -> "+1 970-948-2204"
+                                    else -> null
+                                }
+                                if (identifier != null) {
+                                    (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                        .setPrimaryClip(ClipData.newPlainText("Payment identifier", identifier))
+                                    Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                             "copyLink" -> {
                                 (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                                     .setPrimaryClip(ClipData.newPlainText(shareAppName, appLink))

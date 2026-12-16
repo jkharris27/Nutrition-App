@@ -706,3 +706,26 @@ for(const prefix of ['../','../web-test/']){
  }
 }
 console.log('PASS: native and web version suffixes use the running interface.');
+
+
+for(const prefix of ['../','../web-test/']){
+ const source=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
+ const originalSource=source.match(/const original=\[[^\n]+;/)[0];
+ const targetsSource=source.match(/function challengeTargets\(level\)\{[^}]+\}/)[0];
+ const api=new Function(originalSource+targetsSource+';return {original,challengeTargets}')();
+ assert.equal(api.original.length,30);
+ assert.deepEqual(api.challengeTargets(0),[30,10,10,10,10]);
+ assert.deepEqual(api.challengeTargets(1),[30,10,10,10,10]);
+ assert.deepEqual(api.challengeTargets(2),[45,12,11,10,10]);
+ assert.deepEqual(api.challengeTargets(3),[60,14,12,11,15]);
+ assert.deepEqual(api.challengeTargets(29),[300,90,40,18,120]);
+ assert.ok(source.includes('function baseCount(){return original.length}'));
+ assert.ok(source.includes('return challengeTargets(workoutRows()[i]?.level??0)'));
+ const supportHtml=readFileSync(new URL(prefix+'index.html',import.meta.url),'utf8');
+ assert.ok(supportHtml.includes('id="supportOpen"')&&supportHtml.includes('id="supportDialog"'));
+ assert.ok(supportHtml.includes('All contributions are anonymous within Fuel Forward'));
+ for(const method of ['paypal','venmo','cashapp','zelle'])assert.ok(supportHtml.includes('data-support-method="'+method+'"'));
+ const supportCode=supportHtml.slice(supportHtml.lastIndexOf('<script>'),supportHtml.lastIndexOf('</script>'));
+ assert.ok(!/localStorage|sessionStorage|fetch\(|sendBeacon|XMLHttpRequest/.test(supportCode));
+}
+console.log('PASS: fixed 30-stage workout targets and external support options on both web surfaces.');

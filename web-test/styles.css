@@ -346,3 +346,8 @@ dialog.reading-detail{text-align:left;line-height:1.45}
 .reading-detail div{display:flex;gap:8px}
 .reading-detail button{flex:1;padding:10px 4px;min-height:44px}
 .reading-detail button:disabled{opacity:.4}
+
+.metric-panel-title strong{min-width:0;overflow-wrap:anywhere}
+.metric-panel-title .metric-panel-close{flex:none}
+.metric-periods{display:flex;flex:0 0 auto;gap:3px}
+.metric-periods button{width:clamp(30px,9vw,42px);min-height:26px;padding:2px 0;font-size:12px;line-height:1}

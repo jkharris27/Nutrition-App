@@ -1376,16 +1376,15 @@ function renderMetricPanel(){
  panel.style.setProperty('--metric-pointer',((idx%cols+.5)*100/cols)+'%');
  panel.setAttribute('aria-label',label+' details');panel.replaceChildren();
  const title=metricNode('div','row metric-panel-title');title.append(metricNode('strong','',label));const close=metricNode('button','metric-panel-close','×');close.type='button';close.setAttribute('aria-label','Close metric details');close.onclick=()=>{selectedMetric=null;updateMetricSelection();renderMetricPanel();tile.focus({preventScroll:true})};title.append(close);panel.append(title);
- const choices=metricNode('div','');
- choices.style.cssText='display:flex;gap:4px;margin:5px 0';
+ const choices=metricNode('div','metric-periods');
  for(const period of ['7D','30D','1Y','All']){
   const b=metricNode('button',period===metricPeriod?'primary':'',period);
-  b.type='button';b.style.cssText='flex:1;padding:5px;min-height:34px';
+  b.type='button';
   b.setAttribute('aria-pressed',String(period===metricPeriod));
   b.onclick=()=>{metricPeriod=period;renderMetricPanel();panel.querySelector('[aria-pressed=true]')?.focus({preventScroll:true})};
   choices.append(b);
  }
- panel.append(choices);
+ title.insertBefore(choices,close);
  const end=today(),series=metricSeries(metricHistory,key,end);panel.append(makeMetricChart(series,unit,end,metricSpan(metricHistory,key,end)));
  const range=metricRangeModel(key,m,hit?.[0]||today(),hit?.[1]||{});
  if(m){

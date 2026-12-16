@@ -488,6 +488,17 @@ for (const relative of ['../app.js','../web-test/app.js']) {
  const small=waterTimingHistory([{minute:780,oz:8}],64,360,780,minute),large=waterTimingHistory([{minute:780,oz:40}],64,360,780,minute);
  assert.ok(Math.max(...large.map(x=>x.severity))<=Math.max(...small.map(x=>x.severity)));
  const pending=waterTimingHistory([{minute:480,oz:8}],64,360,850,minute);assert.ok(pending.at(-1).severity>0);
+ // Keep the warning peak but allocate a gradual recovery even for small logs.
+ for(const oz of [8,12,20,40,64]){
+  const gapHistory=waterTimingHistory([{minute:840,oz}],64,360,840,minute);
+  const peak=gapHistory.findIndex(x=>x.severity>0);
+  assert.ok(peak>0&&peak<gapHistory.length-1);
+  const rise=gapHistory[peak].position-gapHistory[peak-1].position;
+  const fall=gapHistory[peak+1].position-gapHistory[peak].position;
+  assert.ok(rise>0&&fall>0&&Math.abs(fall/rise-2/3)<1e-8);
+  assert.equal(gapHistory[peak+1].severity,0);
+ }
+
 }
 console.log('PASS: hydration timing, bottle completion, goal recovery and retained gaps.');
 

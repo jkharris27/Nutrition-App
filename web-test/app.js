@@ -1663,7 +1663,9 @@ function waterTimingHistory(entries,goal,wake,through,minuteOf){
   const severity=.46*Math.max(0,Math.min(1,(gap-onset)/(120+relief*.5)));
   if(severity>0){
    points.push({minute:previous+onset,severity:0});
-   points.push({minute:Math.max(previous+onset, e.minute-Math.min(gap*.20,Math.max(15,relief))),severity});
+   // Give the recovery gradient a comparable span to the warning gradient.
+   // This is a visual estimate within the recorded gap, not a new water log.
+   points.push({minute:previous+onset+(gap-onset)*.60,severity});
   }
   points.push({minute:e.minute,severity:0});
   previous=e.minute;

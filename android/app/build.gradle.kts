@@ -9,8 +9,8 @@ android {
         applicationId = "com.thrivestride.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1009009
-        versionName = "1.9.9"
+        versionCode = 1009010
+        versionName = "1.9.10"
     }
     buildTypes {
         getByName("debug") {

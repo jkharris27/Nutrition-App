@@ -8,14 +8,26 @@ for(const path of ['../app.js','../web-test/app.js']){
  const el=()=>({children:[],append(x){this.children.push(x)},replaceChildren(){this.children=[]},remove(){this.removed=true},setAttribute(){},removeAttribute(){},classList:{toggle(){}}});
  const $=id=>nodes[id]??=el();
  const env={$,document:{createElement:el,querySelector:$},native:false,routineKey:'test',read:()=>null,write(){},setTimeout:(cb,n)=>{timers.set(n,cb);return n},clearTimeout:n=>timers.delete(n),boardStatus:r=>r.status,
- readBoard:async()=>({pending:[],rows:[1,2,3].map(number=>({state:'open',number,status:number===3?'Planned':'Submitted'}))})};
+ readBoard:async()=>({pending:[],rows:[
+  ...[1,2,3].map(number=>({state:'open',number,status:number===3?'Planned':'Submitted'})),
+  {number:5,state:'closed',state_reason:'completed',status:'Implemented',closed_at:'2026-12-16T23:00:00Z'},
+  {number:6,state:'closed',state_reason:'not_planned',status:'Declined',title:'[Suggestion] Declined idea'},
+  {number:7,state:'closed',state_reason:'completed',status:'Implemented',title:'[Suggestion] Future completed idea',closed_at:'2026-12-17T00:00:00Z'}
+ ]})};
+ const getStatus=vm.runInNewContext(cut(' function boardStatus(',' function showIdea(')+';boardStatus',env);
+ assert.equal(getStatus({labels:[],state:'closed',state_reason:'completed'}),'Implemented');
+ assert.equal(getStatus({labels:[],state:'closed',state_reason:'not_planned'}),'Declined');
+ assert.equal(getStatus({labels:[{name:'Implemented'}],state:'open'}),'Implemented');
+ assert.equal(getStatus({labels:[],state:'closed'}),'Closed');
  vm.runInNewContext(cut(' function reviewItems(',' function isIdea(')+';showBoot()',env);
  await new Promise(r=>setImmediate(r));
  assert.equal($('startupStatus').textContent,'No suggestions awaiting review');
  assert.equal($('bootIdeas').children.length,0);
+ assert.deepEqual($('bootThanksList').children.map(x=>x.textContent),['Thanks for suggesting: Future completed idea','Tap Refresh to collapse all expanded sections — thanks for the dashboard suggestion!']);
  const html=readFileSync(new URL(path.replace('app.js','index.html'),import.meta.url),'utf8');
  assert.doesNotMatch(html,/bootPause|startupReview/);
  assert.match(html,/Let.s do this!/i);
+ assert.match(html,/id="startupSkip"[^>]*>Let's do this!<\/button><div id="startupVersion"[^>]*>Version 1\.9\.10<\/div>/);
  assert.doesNotMatch(readFileSync(new URL(path.replace('app.js','styles.css'),import.meta.url),'utf8'),/bootExit/);
  assert.equal(timers.size,0);assert.ok(!$('startupLogo').removed);assert.ok($('main').inert);
  $('startupSkip').onclick();assert.ok($('startupLogo').removed);assert.equal($('main').inert,false);

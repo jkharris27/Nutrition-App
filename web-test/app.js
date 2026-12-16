@@ -8,6 +8,7 @@
  if(!base)return;
  const test=badge.classList.contains('web-test-badge');
  version.textContent=base+(native?'.n':'.w');
+ const splashVersion=document.getElementById('startupVersion');if(splashVersion)splashVersion.textContent='Version '+base;
  badge.dataset.surface=native?'native':'web';
  badge.title=(native?'Native Android app':test?'Web test build':'Web app')+' · '+base;
  badge.setAttribute('aria-label',badge.title);
@@ -3131,8 +3132,8 @@ function mergeRecords(base,local,remote){
   if(!r.ok)throw Error();return r.json()
  }
  function boardStatus(row){
-  const tags=row.labels.map(l=>l.name.toLowerCase());
-  const status=['Declined','Implemented','In development','Planned','Under review'].find(s=>tags.includes(s.toLowerCase()))||(row.state==='closed'?(row.state_reason==='not_planned'?'Declined':'Closed'):'Submitted');
+  const tags=(row.labels||[]).map(l=>(typeof l==='string'?l:l.name).toLowerCase());
+  const status=['Declined','Implemented','In development','Planned','Under review'].find(s=>tags.includes(s.toLowerCase()))||(row.state==='closed'?(row.state_reason==='not_planned'?'Declined':row.state_reason==='completed'?'Implemented':'Closed'):'Submitted');
   const version=row.milestone?.title||tags.find(s=>/^v?\d+\.\d+\.\d+$/.test(s));
   return [status,version,row.closed_at?.slice(0,10)].filter(Boolean).join(' · ')
  }
@@ -3167,6 +3168,22 @@ function mergeRecords(base,local,remote){
    return row.title.replace(/^\[Suggestion\]\s*/,'')
   })].map(s=>s.length>60?s.slice(0,57)+'…':s)
  }
+ function thanksItems({rows}){
+  const summaries={
+   1:'Exact 2½-hour fueling timer — thank you for the timing suggestion!',
+   2:'Android quick-log widgets are available; iPhone widget support is still in development. Thanks for the widget idea!',
+   3:'“Let’s do this!” — thanks for suggesting a more encouraging start!',
+   4:'One Submit button — thanks for helping simplify suggestions!',
+   5:'Tap Refresh to collapse all expanded sections — thanks for the dashboard suggestion!'
+  };
+  return rows.filter(row=>boardStatus(row).split(' · ')[0]==='Implemented'&&row.state_reason!=='not_planned')
+   .sort((a,b)=>String(b.closed_at||b.updated_at||'').localeCompare(String(a.closed_at||a.updated_at||''))||b.number-a.number)
+   .slice(0,4).map(row=>{
+    if(summaries[row.number])return summaries[row.number];
+    const title=String(row.title||'').replace(/^\[Suggestion\]\s*/i,'').trim();
+    return 'Thanks for suggesting: '+(title.length>90?title.slice(0,87)+'…':title||'an app improvement');
+   })
+ }
  function showBoot(){
   const splash=$('startupLogo');if(!splash)return;
   const status=$('startupStatus');
@@ -3175,8 +3192,13 @@ function mergeRecords(base,local,remote){
   const dashboard=document.querySelector("main");
   if(dashboard)dashboard.inert=true;
   function dismiss(){closed=true;if(dashboard)dashboard.inert=false;splash.remove()}
-  function finish(items,cached=false){
+  function finish(items,cached=false,thanks){
    if(closed)return;
+   if(Array.isArray(thanks)){
+    $('bootThanksList').replaceChildren();
+    for(const text of thanks){const li=document.createElement('li');li.textContent=text;$('bootThanksList').append(li)}
+    $('bootThanks').hidden=!thanks.length;
+   }
    const count=items.length;
    status.textContent=(cached?'Last check · ':'')+(count?count+' suggestion'+(count===1?'':'s')+' awaiting review':'No suggestions awaiting review');
    $('bootIdeas').replaceChildren();
@@ -3184,12 +3206,14 @@ function mergeRecords(base,local,remote){
   }
   $('startupSkip').onclick=dismiss;
   const previous=read(key);
-  if(previous?.items)finish(previous.items,true);
+  if(previous?.items)finish(previous.items,true,previous.thanks);
   async function check(){
    try{
     if(native&&!window.partnerCameraAvailable)await new Promise(resolve=>setTimeout(resolve,500));
-    const items=reviewItems(await readBoard());
-    finish(items);write(key,{items})
+    const board=await readBoard();
+    if(board.failed){if(!previous?.items){status.textContent='Suggestions unavailable'}return}
+    const items=reviewItems(board),thanks=thanksItems(board);
+    finish(items,false,thanks);write(key,{items,thanks})
    }catch{if(!closed&&!previous?.items)status.textContent='Suggestions unavailable'}
   }
   check()
@@ -3242,7 +3266,7 @@ function mergeRecords(base,local,remote){
    }
    $('boardMore').onclick=more;more();
    $('boardInfo').textContent=failed?' Recent posts only':items.length?' '+items.length+' active suggestions':' No active suggestions.'
-   write(routineKey+'-review-cache',{items:reviewItems({rows,pending})});return !failed
+   if(!failed)write(routineKey+'-review-cache',{items:reviewItems({rows,pending}),thanks:thanksItems({rows})});return !failed
   }catch{$('boardInfo').textContent=' Board unavailable. Retry later or check for an Android app update.'}finally{loading=false;if(reloadAfter){reloadAfter=false;loadBoard()}}
  }
  board.addEventListener('toggle',()=>{if(board.open)loadBoard()});

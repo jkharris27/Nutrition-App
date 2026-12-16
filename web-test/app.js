@@ -3055,23 +3055,17 @@ function mergeRecords(base,local,remote){
  }
  function showBoot(){
   const splash=$('startupLogo');if(!splash)return;
-  const status=$('startupStatus'),review=$('startupReview'),pause=$('bootPause');
+  const status=$('startupStatus');
   const key=routineKey+'-review-cache';
-  let closed=false,paused=false,timer=setTimeout(dismiss,4700);
+  let closed=false,timer=setTimeout(dismiss,6700);
   function dismiss(){closed=true;clearTimeout(timer);splash.remove()}
   function finish(items,cached=false){
    if(closed)return;
    const count=items.length;
    status.textContent=(cached?'Last check · ':'')+(count?count+' suggestion'+(count===1?'':'s')+' awaiting review':'No suggestions awaiting review');
-   review.hidden=!count;$('bootIdeas').replaceChildren();
+   $('bootIdeas').replaceChildren();
    for(const text of items.slice(0,3)){const li=document.createElement('li');li.textContent=text;$('bootIdeas').append(li)}
   }
-  pause.onclick=()=>{
-   paused=!paused;splash.classList.toggle('paused',paused);clearTimeout(timer);
-   pause.textContent=paused?'▶':'Ⅱ';pause.setAttribute('aria-label',paused?'Resume startup screen':'Pause startup screen');
-   if(!paused)timer=setTimeout(dismiss,4700)
-  };
-  review.onclick=()=>{dismiss();$('settingsOpen').click();board.open=true;board.scrollIntoView({block:'start'})};
   $('startupSkip').onclick=dismiss;
   const previous=read(key);
   if(previous?.items)finish(previous.items,true);

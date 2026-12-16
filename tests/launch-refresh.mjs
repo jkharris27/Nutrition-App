@@ -13,8 +13,12 @@ for(const path of ['../app.js','../web-test/app.js']){
  await new Promise(r=>setImmediate(r));
  assert.equal($('startupStatus').textContent,'2 suggestions awaiting review');
  assert.equal($('bootIdeas').children.length,2);
- assert.ok(timers.has(4700));$('bootPause').onclick();assert.equal(timers.size,0);
- $('bootPause').onclick();timers.get(4700)();assert.ok($('startupLogo').removed);
+ const html=readFileSync(new URL(path.replace('app.js','index.html'),import.meta.url),'utf8');
+ assert.doesNotMatch(html,/bootPause|startupReview/);
+ assert.ok(timers.has(6700));timers.get(6700)();assert.ok($('startupLogo').removed);
+ assert.equal(timers.size,0);
+ vm.runInNewContext('showBoot()',env);
+ $('startupSkip').onclick();assert.equal(timers.size,0);
  const run=name=>async()=>{calls.push(name);return true};
  Object.assign(env,{outKey:'queue',config:{},pair:{},busy:false,running:false,sending:false,loading:false,toast:text=>env.message=text,
  sync:run('records'),syncPair:run('partner'),loadBoard:run('board'),flushIdeas:run('queue'),renderRoutine(){},fuelTick(){}});
@@ -33,4 +37,4 @@ for(const path of ['../app.js','../web-test/app.js']){
  env.requestHealth=action=>{calls.push(action);env.callback({detail:true})};
  await refresh();assert.ok(calls.includes('refresh'));
 }
-console.log('PASS launch duration, pause, suggestion filtering, connected refresh and retry reporting')
+console.log('PASS launch duration, Continue, suggestion filtering, connected refresh and retry reporting')

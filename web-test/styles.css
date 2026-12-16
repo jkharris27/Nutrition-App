@@ -421,14 +421,12 @@ main[data-fit=tight] .waterButtons{margin-top:2px}
  main[data-fit] #coaching{grid-area:3/2}
 }
 
-/* Animate both ends of the arrow's gradient while it travels clockwise. */
-.bootMark .arrow{transform-origin:250px 250px;animation:flyIn 2.35s cubic-bezier(.32,.06,.26,1) both}
-.bootMark .orbit{animation-duration:2.15s}
-.bootMark .letter{animation-duration:2.25s}
-.bootMark img{animation:resolveMark 2.7s ease both}
-#bootArrow stop:first-child{animation:tailHue 2.35s ease-in-out both}
-#bootArrow stop:last-child{animation:tipHue 2.35s ease-in-out both}
+/* Rotate a separate layer and blend prepainted gradients using opacity. */
+.bootMark .arrow{position:absolute;inset:0;transform-origin:48.828125% 48.828125%;will-change:transform;animation:flyIn 3.35s cubic-bezier(.36,0,.64,1) both}
+.bootMark .orbit{animation-duration:2.8s}
+.bootMark .letter{animation-duration:3s}
+.bootMark img{animation:resolveMark .45s 3.35s ease-in-out both}
+.bootMark .arrow svg+svg{will-change:opacity;animation:resolveMark 1.675s linear both}
+.bootMark .arrow svg:last-child{animation-delay:1.675s}
 @keyframes flyIn{from{transform:rotate(-405deg)}to{transform:rotate(0deg)}}
-@keyframes tailHue{0%{stop-color:#d51027}26%{stop-color:#ff6713}52%{stop-color:#ffdb00}76%{stop-color:#a7ed00}100%{stop-color:#31cb13}}
-@keyframes tipHue{0%{stop-color:#ff573d}26%{stop-color:#ffad16}52%{stop-color:#fff94d}76%{stop-color:#d4ff32}100%{stop-color:#a7fc21}}
-@keyframes resolveMark{0%,87%{opacity:0}100%{opacity:1}}
+@keyframes resolveMark{from{opacity:0}to{opacity:1}}

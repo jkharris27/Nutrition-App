@@ -30,7 +30,29 @@ internal class WebUpdater(private val context: Context) {
     private val root = File(context.filesDir, "web-updates")
     private val prefs = context.getSharedPreferences("web-updater", Context.MODE_PRIVATE)
     private val nativeVersion = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
-    data class Result(val changed: Boolean, val status: String)
+    data class Result(val changed: Boolean, val status: String, val version: String? = null, val apkUrl: String? = null)
+
+    // Only offer a published, uploaded production APK, not an unbuilt main commit.
+    private fun publishedNativeUpdate(deadline: Long): Result? {
+        val release = JSONObject(fetch("https://api.github.com/repos/jkharris27/Nutrition-App/releases/latest", 256 * 1024, deadline).toString(Charsets.UTF_8))
+        if (release.optBoolean("draft") || release.optBoolean("prerelease")) return null
+        val tag = release.optString("tag_name")
+        val match = Regex("v([0-9]{1,4})\\.([0-9]{1,3})\\.([0-9]{1,3})").matchEntire(tag) ?: return null
+        val (major, minor, patch) = match.destructured
+        val code = major.toLong() * 1000000L + minor.toLong() * 1000L + patch.toLong()
+        if (code <= nativeVersion || code > 2100000000L) return null
+        val version = tag.removePrefix("v")
+        val name = "Fuel-Forward-$version.apk"
+        val expected = "https://github.com/jkharris27/Nutrition-App/releases/download/$tag/$name"
+        val assets = release.optJSONArray("assets") ?: return null
+        for (i in 0 until assets.length()) {
+            val asset = assets.optJSONObject(i) ?: continue
+            if (asset.optString("name") == name && asset.optString("state") == "uploaded" &&
+                asset.optString("browser_download_url") == expected && asset.optLong("size") > 0L)
+                return Result(false, "Fuel Forward $version is available.", version, expected)
+        }
+        return null
+    }
 
     private fun manifest(dir: File) = JSONObject(File(dir, "native-web.json").readText())
     private fun compatible(m: JSONObject): Boolean =
@@ -82,6 +104,7 @@ internal class WebUpdater(private val context: Context) {
         val deadline = android.os.SystemClock.elapsedRealtime() + 8500
         var stage: File? = null
         try {
+            runCatching { publishedNativeUpdate(minOf(deadline, android.os.SystemClock.elapsedRealtime() + 3000L)) }.getOrNull()?.let { return it }
             val ref = JSONObject(fetch(REF_URL, 128 * 1024, deadline).toString(Charsets.UTF_8))
             val sha = ref.getJSONObject("object").getString("sha")
             check(SHA.matches(sha))
@@ -92,7 +115,7 @@ internal class WebUpdater(private val context: Context) {
             val m = JSONObject(manifestBytes.toString(Charsets.UTF_8))
             if (m.optInt("schema") != 1) return Result(false, "Update format is not supported by this app.")
             if (m.optLong("minimumNativeVersion", Long.MAX_VALUE) > nativeVersion)
-                return Result(false, "A new Android installation is needed for this update.")
+                return Result(false, "A new Android installation is needed. No newer published APK could be confirmed yet. Check again later.")
             if (!compatible(m)) return Result(false, "Installed interface is newer than the available update.")
             if (current != null && m.optLong("webVersion") < manifest(current).optLong("webVersion"))
                 return Result(false, "Keeping the newer installed interface.")

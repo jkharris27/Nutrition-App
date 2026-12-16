@@ -773,15 +773,35 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var manualUpdateRequested = false
+
     private fun checkInterfaceUpdate(startup: Boolean) {
+        if (!startup) manualUpdateRequested = true
         if (checkingUpdate) return
         checkingUpdate = true
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { updater.check() }
             checkingUpdate = false
+            val manual = manualUpdateRequested
+            manualUpdateRequested = false
+            if (result.apkUrl != null && result.version != null) {
+                if (manual) send(JSONObject().put("type", "update").put("status", result.status))
+                if (!isFinishing && !isDestroyed) {
+                    val dialog = android.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Update available")
+                        .setMessage(if (isTestBuild) "Fuel Forward ${result.version} is available for production. It is a separate installation from this test build." else "Fuel Forward ${result.version} is ready to install. Install over your existing app to keep your records and settings.")
+                        .setNegativeButton("Later", null)
+                        .setPositiveButton(if (isTestBuild) "Open production download" else "Install Update") { _, _ ->
+                            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(result.apkUrl)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                                .onFailure { Toast.makeText(this@MainActivity, "Could not open the download. Check your browser and try again.", Toast.LENGTH_LONG).show() }
+                        }
+                    dialog.show()
+                }
+                return@launch
+            }
             // Keep the current page stable while the user is entering data.
-            // Automatic downloads become active on the next launch.
-            if (startup) return@launch
+            // Automatic interface downloads become active on the next launch.
+            if (!manual) return@launch
             if (result.changed || updater.activeDirectory() != updateDirectory) {
                 updateDirectory = updater.activeDirectory()
                 reply = null

@@ -3174,6 +3174,9 @@ function mergeRecords(base,local,remote){
  refreshButton.onclick=async()=>{
   if(refreshButton.disabled)return;
   refreshButton.disabled=true;refreshButton.setAttribute('aria-busy','true');
+  // Return to the compact dashboard before updating connected sources.
+  window.dismissFuelForwardDashboard?.();
+  window.scrollTo?.(0,0);
   toast('Refreshing connected data…');
   const tasks=[['Suggestions',async()=>{
    await waitForIdle(()=>sending,flushIdeas);

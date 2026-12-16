@@ -11,15 +11,17 @@ for(const path of ['../app.js','../web-test/app.js']){
  readBoard:async()=>({pending:[],rows:[1,2,3].map(number=>({state:'open',number,status:number===3?'Planned':'Submitted'}))})};
  vm.runInNewContext(cut(' function reviewItems(',' function isIdea(')+';showBoot()',env);
  await new Promise(r=>setImmediate(r));
- assert.equal($('startupStatus').textContent,'2 suggestions awaiting review');
- assert.equal($('bootIdeas').children.length,2);
+ assert.equal($('startupStatus').textContent,'No suggestions awaiting review');
+ assert.equal($('bootIdeas').children.length,0);
  const html=readFileSync(new URL(path.replace('app.js','index.html'),import.meta.url),'utf8');
  assert.doesNotMatch(html,/bootPause|startupReview/);
- assert.match(html,/Ready to fuel/);
+ assert.match(html,/Let.s do this!/i);
  assert.doesNotMatch(readFileSync(new URL(path.replace('app.js','styles.css'),import.meta.url),'utf8'),/bootExit/);
  assert.equal(timers.size,0);assert.ok(!$('startupLogo').removed);assert.ok($('main').inert);
  $('startupSkip').onclick();assert.ok($('startupLogo').removed);assert.equal($('main').inert,false);
  const run=name=>async()=>{calls.push(name);return true};
+ let collapsed=0,scrolled=0;
+ env.window={dismissFuelForwardDashboard(){collapsed++},scrollTo(x,y){assert.equal(x,0);assert.equal(y,0);scrolled++}};
  Object.assign(env,{outKey:'queue',config:{},pair:{},busy:false,running:false,sending:false,loading:false,toast:text=>env.message=text,
  sync:run('records'),syncPair:run('partner'),loadBoard:run('board'),flushIdeas:run('queue'),renderRoutine(){},fuelTick(){}});
  $('googleRefresh').onclick=run('health');
@@ -27,6 +29,7 @@ for(const path of ['../app.js','../web-test/app.js']){
  const refresh=$('refreshAll').onclick;
  await Promise.all([refresh(),refresh()]);
  assert.deepEqual(calls.sort(),['board','health','partner','queue','records']);
+ assert.equal(collapsed,1);assert.equal(scrolled,1);
  assert.match(env.message,/Refreshed/);
  env.syncPair=async()=>false;
  await refresh();assert.match(env.message,/unavailable.*Partner/);

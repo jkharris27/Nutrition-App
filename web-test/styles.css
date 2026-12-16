@@ -436,3 +436,15 @@ main{padding-bottom:0}
 main>header{top:var(--ff-safe-top);padding-top:7px}
 #bootThanks h3{margin-top:8px}#bootThanks li{font-size:clamp(11px,1.55vh,13px)}
 @media(min-width:800px) and (min-height:601px){body{--ff-safe-top:env(safe-area-inset-top,0px)}}
+
+/* Compact multi-select snack and condiment picker; scanner catalog stays unchanged. */
+#snackDialog{width:min(94vw,540px);padding:16px;box-sizing:border-box}
+#snackDialog #snackOptions{display:grid;gap:0;margin:8px 0;max-height:45dvh;overflow:auto}
+#snackDialog .extra-pick-row{display:flex;align-items:center;gap:7px;min-height:42px;border-bottom:1px solid var(--line);min-width:0}
+#snackDialog .extra-pick-label{display:flex;align-items:center;gap:7px;flex:1;min-width:0;min-height:42px;color:inherit;cursor:pointer}
+#snackDialog .extra-pick-label input{margin:0;flex:none}
+#snackDialog .extra-pick-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;font-size:14px}
+#snackDialog .extra-pick-meta{white-space:nowrap;flex:none;font-size:11px;color:var(--muted)}
+#snackDialog .extra-pick-qty{width:64px;min-width:64px;min-height:36px;box-sizing:border-box;padding:4px;text-align:center}
+#snackDialog .extra-pick-qty[hidden]{display:none!important}
+#snackDialog #logSelectedExtras{width:100%;margin:4px 0}

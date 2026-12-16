@@ -770,3 +770,17 @@ const hoursSaved=clone(fresh);hoursSaved.routine.wakingHours={wake:300,bed:1320}
 const hoursMerged=reconcile(hoursSaved,clone(fresh),clone(hoursSaved));assert.deepEqual(hoursMerged.conflicts,[]);assert.deepEqual(hoursMerged.value.routine.wakingHours,{wake:300,bed:1320});
 const hoursAuto=clone(hoursSaved);delete hoursAuto.routine.wakingHours;hoursAuto.routine.wakingHoursEditedAt=300;
 const hoursCleared=reconcile(hoursSaved,hoursAuto,hoursSaved);assert.deepEqual(hoursCleared.conflicts,[]);assert.equal(hoursCleared.value.routine.wakingHours,undefined);
+
+// Extra selection logs all selected foods once, preserving separate quantities and a single refresh.
+for(const relative of ['../app.js','../web-test/app.js']){
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');
+ const start=js.indexOf('function logExtraBatch('),end=js.indexOf('let extraPickerRows=',start);
+ const day={snacks:[],condiments:[]},notice={},counts=new Map(),shared=[],partner={active:()=>null,queueFood:(item,kind)=>{shared.push({item,kind});return true}};
+ let saves=0,renders=0,alerts=0;
+ const batch=new Function('$','routineDay','extraMessages','extraKind','extraSessionCounts','newFoodTime','routineSave','renderRoutine','partnerFood','alertExtras','num','alert',js.slice(start,end)+';return logExtraBatch;')(id=>id==='snackDialog'?{}:notice,()=>day,()=>({over:[]}),'snack',counts,()=>({time:123}),()=>saves++,()=>renders++,partner,()=>alerts++,String,()=>{throw Error('Unexpected alert')});
+ assert.equal(batch([{food:{name:'Gum',grams:1},quantity:3},{food:{name:'Cheese',grams:.5},quantity:1}]),true);
+ assert.deepEqual(day.snacks.map(x=>[x.name,x.quantity]),[['Gum',3],['Cheese',1]]);
+ assert.equal(saves,1);assert.equal(renders,1);assert.equal(alerts,1);assert.equal(day.condiments.length,0);
+ assert.equal(batch([{food:{name:'Gum'},quantity:0}]),false);assert.equal(day.snacks.length,2);
+ assert.ok(js.includes("check.type='checkbox'"));assert.ok(js.includes("selected.map(x=>({food:x.food,quantity:x.qty.valueAsNumber}))"));
+}

@@ -986,12 +986,60 @@ function renderExtraBreakdown(d,l,meter){
 
 // Legacy custom allowance data is preserved but no longer used.
 function alertExtras(before,after){let newly=after.over.filter(x=>!before.over.some(y=>y===x));if(!newly.length)return;try{navigator.vibrate?.([200,100,200]);if('Notification'in window&&Notification.permission==='granted')new Notification('Fuel Forward · Extra limit exceeded',{body:newly.join(' • ')})}catch(e){}}
-function logExtra(food,quantity=1,sharing=$('snackDialog').shareWith){
- if(sharing&&sharing!==partnerFood.active()){alert('Partner disconnected. Reopen to log privately.');return}
- let d=routineDay(),before=extraMessages(d),entries=extraKind==='snack'?d.snacks:d.condiments;const entry={...food,quantity,...newFoodTime()};entries.push(entry);const itemKey=extraKind+':'+food.name.trim().toLowerCase(),total=(extraSessionCounts.get(itemKey)||0)+quantity;extraSessionCounts.set(itemKey,total);routineSave();renderRoutine();const notice=$('extraLogged');if(notice)notice.textContent='Logged '+num(total)+' × '+food.name;if(sharing&&!partnerFood.queueFood(entry,extraKind))notice.textContent='Logged on this phone only';alertExtras(before,extraMessages(d))}
-function openExtra(kind,shared=false){$('snackDialog').shareWith=shared===true?partnerFood.active():null;if(!$('snackDialog').open||extraKind!==kind)extraSessionCounts.clear();extraKind=kind;$('extraLogged').textContent='';$('snackTitle').textContent=kind==='snack'?'Log snack or gum':'Log condiment';if(shared===true)$('snackTitle').textContent+=' · For both';$('snackOptions').replaceChildren();for(let food of routine.extraFoods[kind]){let b=document.createElement('button');b.type='button';b.textContent=food.name+(food.serving?' · '+food.serving:'')+' · '+(food.grams==null?'carbs unknown':(food.estimated?'~':'')+num(food.grams)+' g carbs');b.onclick=()=>logExtra(food);$('snackOptions').append(b)}$('snackCustom').value='';$('extraServing').value='';$('extraGrams').value='';$('extraQuantity').value=1;$('extraDetails').open=!routine.extraFoods[kind].length;if(!$('snackDialog').open)$('snackDialog').showModal()}
+function logExtraBatch(items,sharing=$('snackDialog').shareWith){
+ if(!items.length||items.some(({food,quantity})=>!food?.name||!Number.isFinite(quantity)||quantity<=0))return false;
+ if(sharing&&sharing!==partnerFood.active()){alert('Partner disconnected. Reopen to log privately.');return false}
+ const d=routineDay(),before=extraMessages(d),entries=extraKind==='snack'?d.snacks:d.condiments,added=[];
+ for(const {food,quantity} of items){
+  const entry={...food,quantity,...newFoodTime()};entries.push(entry);added.push(entry);
+  const itemKey=extraKind+':'+food.name.trim().toLowerCase(),total=(extraSessionCounts.get(itemKey)||0)+quantity;extraSessionCounts.set(itemKey,total);
+ }
+ routineSave();renderRoutine();
+ let privateOnly=0;if(sharing)for(const entry of added)if(!partnerFood.queueFood(entry,extraKind))privateOnly++;
+ const notice=$('extraLogged');if(notice)notice.textContent=privateOnly?'Logged locally; '+privateOnly+' item(s) not shared':items.length===1?'Logged '+num(extraSessionCounts.get(extraKind+':'+items[0].food.name.trim().toLowerCase()))+' × '+items[0].food.name:'Logged '+items.length+' items · '+num(items.reduce((n,x)=>n+x.quantity,0))+' servings';
+ alertExtras(before,extraMessages(d));return true;
+}
+function logExtra(food,quantity=1,sharing=$('snackDialog').shareWith){return logExtraBatch([{food,quantity}],sharing)}
+let extraPickerRows=[];
+function updateExtraSelection(){
+ const count=extraPickerRows.filter(x=>x.check.checked).length,b=$('logSelectedExtras');
+ b.disabled=!count;b.textContent=count?'Log selected ('+count+')':'Log selected';
+}
+function renderExtraPicker(kind){
+ const box=$('snackOptions');box.replaceChildren();extraPickerRows=[];
+ for(const food of routine.extraFoods[kind]){
+  const row=document.createElement('div');row.className='extra-pick-row';
+  const label=document.createElement('label');label.className='extra-pick-label';
+  const check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label','Select '+food.name+(food.serving?' ('+food.serving+')':''));
+  const name=document.createElement('span');name.className='extra-pick-name';name.textContent=food.name;
+  const meta=document.createElement('small');meta.className='extra-pick-meta';meta.textContent=food.grams==null?'? g':(food.estimated?'~':'')+num(food.grams)+' g';meta.title=(food.serving||'Serving not specified')+' · '+(food.grams==null?'Carbs unknown':meta.textContent+' carbs');
+  const qty=document.createElement('input');qty.type='number';qty.className='extra-pick-qty';qty.min='0.25';qty.step='0.25';qty.value='1';qty.required=true;qty.hidden=true;qty.setAttribute('aria-label','Servings of '+food.name+(food.serving?' ('+food.serving+')':''));
+  label.title=food.name+(food.serving?' · '+food.serving:'')+' · '+(food.grams==null?'Carbs unknown':meta.textContent+' carbs');
+  label.append(check,name);row.append(label,meta,qty);box.append(row);
+  check.onchange=()=>{qty.hidden=!check.checked;if(!check.checked)qty.value='1';updateExtraSelection()};
+  extraPickerRows.push({food,check,qty});
+ }
+ updateExtraSelection();
+}
+$('logSelectedExtras').onclick=()=>{
+ const selected=extraPickerRows.filter(x=>x.check.checked);
+ if(!selected.length||selected.some(x=>!x.qty.reportValidity()))return;
+ if(logExtraBatch(selected.map(x=>({food:x.food,quantity:x.qty.valueAsNumber})))){
+  for(const x of selected){x.check.checked=false;x.qty.value='1';x.qty.hidden=true}
+  updateExtraSelection();
+ }
+};
+function openExtra(kind,shared=false){
+ $('snackDialog').shareWith=shared===true?partnerFood.active():null;
+ if(!$('snackDialog').open||extraKind!==kind)extraSessionCounts.clear();
+ extraKind=kind;$('extraLogged').textContent='';$('snackTitle').textContent=kind==='snack'?'Log snack or gum':'Log condiment';
+ if(shared===true)$('snackTitle').textContent+=' · For both';
+ renderExtraPicker(kind);
+ $('snackCustom').value='';$('extraServing').value='';$('extraGrams').value='';$('extraQuantity').value=1;$('extraDetails').open=!routine.extraFoods[kind].length;
+ if(!$('snackDialog').open)$('snackDialog').showModal()
+}
 function readExtra(){let name=$('snackCustom').value.trim();if(!name)return null;return {name,serving:$('extraServing').value.trim(),grams:$('extraGrams').value===''?null:$('extraGrams').valueAsNumber}}
-$('snackNow').onclick=()=>openExtra('snack');$('condimentNow').onclick=()=>openExtra('condiment');$('snackClose').onclick=()=>$('snackDialog').close();$('snackForm').onsubmit=e=>{e.preventDefault();let f=readExtra();if(f)logExtra(f,$('extraQuantity').valueAsNumber)};$('snackFavorite').onclick=()=>{if(!$('snackForm').reportValidity())return;let f=readExtra();if(!f)return;let a=routine.extraFoods[extraKind],i=a.findIndex(x=>x.name.toLowerCase()===f.name.toLowerCase());if(i<0)a.push(f);else a[i]=f;routineSave();openExtra(extraKind);$('extraLogged').textContent='Favorite saved.'};
+$('snackNow').onclick=()=>openExtra('snack');$('condimentNow').onclick=()=>openExtra('condiment');$('snackClose').onclick=()=>$('snackDialog').close();$('snackForm').onsubmit=e=>{e.preventDefault();let f=readExtra();if(f)logExtra(f,$('extraQuantity').valueAsNumber)};$('snackFavorite').onclick=()=>{if(!$('snackForm').reportValidity())return;let f=readExtra();if(!f)return;let a=routine.extraFoods[extraKind],i=a.findIndex(x=>x.name.toLowerCase()===f.name.toLowerCase());if(i<0)a.push(f);else a[i]=f;routineSave();renderExtraPicker(extraKind);$('extraLogged').textContent='Favorite saved.'};
 const fuelAlarmStartup=Date.now();
 let nativeFuelAlarms=false,lastFuelAlarmPayload='',webAlarmContext=null,webAlarmTarget=0;
 routine.fuelAlerts={sound:true,vibrate:true,volume:80,...(routine.fuelAlerts||{})};

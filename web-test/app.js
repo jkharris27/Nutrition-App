@@ -5075,16 +5075,21 @@ async function scaleReader(){
   const targetId=control.getAttribute('aria-controls');
   const wasOpen=details?details.open:control.getAttribute('aria-expanded')==='true';
   const request=++revealRequest;
-  if(wasOpen)return;
-  // A frame for the click handler and overview fit; another for final geometry.
-  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  // Run after the click/default action, even when the browser defers animation
+  // frames (for example in a background frame or a web view). Unscale first.
+  setTimeout(()=>{
    if(request!==revealRequest||document.querySelector('dialog[open]'))return;
+   fit();
+   if(wasOpen){
+    if(main.dataset.fit)window.scrollTo({top:0,behavior:'instant'});
+    return;
+   }
    const panel=details||(control.matches('.compositionMetric')?$('metricTrendPanel'):$(targetId));
    if(details&&!details.open)return;
    if(!details&&!control.matches('[data-day-index],.compositionMetric')&&control.getAttribute('aria-expanded')!=='true')return;
    if(control.matches('.compositionMetric')&&control.getAttribute('aria-expanded')!=='true')return;
    reveal(card,panel);
-  }));
+  },0);
  },true);
  function schedule(){if(!frame)frame=requestAnimationFrame(fit)}
  new ResizeObserver(schedule).observe(main);

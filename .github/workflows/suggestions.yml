@@ -1,0 +1,23 @@
+name: Publish Fuel Forward suggestions
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '8,23,38,53 * * * *'
+  push:
+    branches: [main]
+    paths: ['community/**', '.github/workflows/suggestions.yml']
+permissions:
+  contents: read
+  issues: write
+concurrency: fuel-forward-suggestions
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: node community/publish.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}

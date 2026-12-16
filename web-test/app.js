@@ -1182,18 +1182,9 @@ function compositionDay(date,d){
 const scaleLabels={blue:'Below Avg.',green:'Average',orange:'Above Avg.',red:'Over'};
 const bandLabels={blue:'Below range',green:'In range',orange:'Above range',red:'Outside limit',yellow:'Caution',neutral:'No range'};
 function useScaleBands(){
- return routine.exampleScaleRanges??(routine.profile?.sex==='male');
+ return routine.profile?.sex==='male';
 }
 function metricBoundaries(key,m,date,context={}){
- const r=routine.compositionRanges?.[key];
- if(r&&[r.rl,r.gl,r.gh,r.rh].some(Number.isFinite)){
-  return {cuts:[r.rl,r.gl,r.gh,r.rh].filter(Number.isFinite),basis:'Personal reference',level:v=>{
-   if((Number.isFinite(r.rl)&&v<r.rl)||(Number.isFinite(r.rh)&&v>r.rh))return 'red';
-   if(Number.isFinite(r.gl)&&v<r.gl)return 'blue';
-   if(Number.isFinite(r.gh)&&v>r.gh)return 'orange';
-   return 'green';
-  }};
- }
  const age=profileAgeRange(routine.profile?.birthDate,date);
  if(age&&age.low<20)return null;
  const sex=routine.profile?.sex,weight=context.weightLb?.value;
@@ -1442,7 +1433,6 @@ function renderComposition(){
   el.title=m?fmt(parse(hit[0]),{month:'short',day:'numeric'})+' · '+m.source+(m.sourceCount>1?' · Average of '+m.sourceCount+' sources':'')+(classification.basis?' · '+classification.basis:' · No applicable reference range'):'Not available';
  }
  renderProfile();
- if($('exampleScaleRanges'))$('exampleScaleRanges').checked=useScaleBands();
  const secondary=$('compositionExtra');if(secondary){for(const metric of secondary.querySelectorAll('.compositionMetric'))metric.hidden=false;}const box=$('weightHistory');box.replaceChildren();let count=0;
  for(const [date,c] of history){const available=compositionFields().filter(([key])=>Number.isFinite(c[key]?.value));if(!available.length)continue;if(++count>30)break;const item=document.createElement('details'),summary=document.createElement('summary');summary.textContent=fmt(parse(date),{month:'short',day:'numeric',year:'numeric'});item.append(summary);for(const [key,label,unit] of available){const row=document.createElement('div');row.className='row';const name=document.createElement('small');name.textContent=label;const v=document.createElement('span');v.textContent=num(Math.round(c[key].value*10)/10)+(unit==='lb'?' lb':unit);const level=compositionColor(key,c[key],date,c);v.dataset.level=metricHue(key,level);if(level!=='neutral')v.textContent+=' · '+bandLabels[level];row.append(name,v);item.append(row)}box.append(item)}
  if(!count)box.textContent='No measurements yet.';
@@ -1467,11 +1457,6 @@ function setupComposition(){
   routineSave();renderRoutine();status.textContent='Profile saved on this device.';
  };
  renderProfile();
- const preset=$('exampleScaleRanges');preset.checked=useScaleBands();preset.onchange=()=>{routine.exampleScaleRanges=preset.checked;routineSave();renderRoutine();};
- const ids={rl:'referenceRedLow',gl:'referenceGreenLow',gh:'referenceGreenHigh',rh:'referenceRedHigh'};
- function load(){const r=routine.compositionRanges?.[$('referenceMetric').value]||{};for(const [k,id] of Object.entries(ids))$(id).value=Number.isFinite(r[k])?r[k]:'';$('referenceStatus').textContent=''}
- $('referenceMetric').onchange=load;load();
- $('referenceSave').onclick=()=>{const r={};for(const [k,id] of Object.entries(ids)){const e=$(id);if(e.value!==''&&!Number.isFinite(e.valueAsNumber))return;if(e.value!=='')r[k]=e.valueAsNumber}const v=['rl','gl','gh','rh'].filter(k=>Number.isFinite(r[k])).map(k=>r[k]);if(v.some((n,i)=>i>0&&n<v[i-1])){$('referenceStatus').textContent='Reference boundaries must be in increasing order.';return}routine.compositionRanges=routine.compositionRanges||{};routine.compositionRanges[$('referenceMetric').value]=r;routineSave();renderRoutine();$('referenceStatus').textContent='Saved.'};
  $('scaleImport').onchange=importScaleCsv;
 }
 function csvRows(s,delimiter=','){const rows=[];let row=[],cell='',quote=false;for(let i=0;i<s.length;i++){const c=s[i];if(c==='"'){if(quote&&s[i+1]==='"'){cell+='"';i++}else quote=!quote}else if(!quote&&(c===delimiter||c==='\n'||c==='\r')){row.push(cell);cell='';if(c!==delimiter){rows.push(row);row=[];if(c==='\r'&&s[i+1]==='\n')i++}}else cell+=c}if(quote)throw Error('Unclosed CSV quotation');if(cell||row.length){row.push(cell);rows.push(row)}return rows}
@@ -2295,7 +2280,7 @@ function applyHealthResult(data){if(!data||typeof data!=='object')return;$('heal
 }
 if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){finishNativeUpdate(msg.status);}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){return}else if(msg.type==='foodScanCapability'||msg.type==='foodScanResult'||msg.type==='foodBarcodeResult'||msg.type==='foodMealEstimate'){applyFoodScan(msg)}else {applyHealthResult(msg);if(typeof msg.connected==='boolean')document.dispatchEvent(new CustomEvent('ff-health-read',{detail:msg.connected}))}}catch(err){}};$('healthStatus').textContent='Connect to sync steps and body metrics.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
 $('healthConnect').onclick=()=>requestHealth('connect');$('healthRefresh').onclick=()=>requestHealth('refresh');
-setupComposition();setupMetricPanels();setupManualHealth();wireSectionToggle($('coachExpand'),$('coachDetails'));if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('foodScanCapability');requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
+setupComposition();setupMetricPanels();wireSectionToggle($('coachExpand'),$('coachDetails'));if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('foodScanCapability');requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
 
 const shareUrl='https://jkharris27.github.io/Nutrition-App/web-test/';async function copyShareLink(){if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'copyLink'}));return}try{await navigator.clipboard.writeText(shareUrl);$('shareStatus').textContent='Link copied.'}catch(e){prompt('Copy this app link:',shareUrl)}}$('openShare').onclick=()=>{$('shareStatus').textContent='';$('shareDialog').showModal()};$('closeShare').onclick=()=>$('shareDialog').close();$('copyShare').onclick=copyShareLink;$('shareApp').onclick=async()=>{if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'shareLink'}));return}try{if(navigator.share){await navigator.share({title:'Fuel Forward WEB TEST',url:shareUrl});return}await copyShareLink()}catch(e){if(e.name!=='AbortError')await copyShareLink()}};
 $('restoreInput').onchange=async()=>{let file=$('restoreInput').files?.[0];if(!file)return;try{let b=JSON.parse(await file.text());if(b.version!==1||!b.workout?.logs||typeof b.workout.start!=='string'||!b.routine?.days||typeof b.routine.days!=='object'||Array.isArray(b.routine.days))throw Error('Invalid Fuel Forward backup');if(!confirm('Replace the records on this device with this backup? Export current records first if needed.'))return;localStorage.setItem(key,JSON.stringify(b.workout));localStorage.setItem(routineKey,JSON.stringify(b.routine));if(b.suggestions){const restored=normalizeSuggestions(b.suggestions);const merged={items:[...new Map([...restored.items,...suggestionSaved.items].map(x=>[x.id,x])).values()]};persistSuggestions(merged)}location.reload()}catch(e){$('restoreStatus').textContent='Could not restore this backup.'}finally{$('restoreInput').value=''}};
@@ -2609,12 +2594,12 @@ function mergeRecords(base,local,remote){
  return {value:walk(base,local,remote,'records'),conflicts};
 }
 
- const pane=document.createElement('details');pane.innerHTML='<summary>Automatic test sync</summary><p class="muted">Enable once on the installation with your existing history. Other Fuel Forward installations on the same Android device or in the same browser can connect automatically. Keep your records separate from other people. Sync is encrypted and local backups are retained.</p><button type="button" id="vaultCreate" class="wide">Enable automatic test sync</button><button type="button" id="vaultOtherWeb" class="wide" hidden>Connect web on this device</button><details><summary>Connect a different device or browser</summary><p class="muted">Use your private connection link only on your own installations. Never share it with another person.</p><button type="button" id="vaultCopyLink" class="wide" hidden>Copy private connection link</button><label>Private connection link<input id="vaultPairCode" type="password" autocomplete="off" spellcheck="false" autocapitalize="none"></label><button type="button" id="vaultJoin" class="wide">Connect from link</button></details><button type="button" id="vaultSyncNow" class="wide">Sync now</button><button type="button" id="vaultStop" class="wide">Disconnect this installation</button><button type="button" id="vaultRecovery" class="wide" hidden>Download pre-sync recovery backup</button><p id="vaultStatus" class="muted" role="status"></p><button type="button" id="vaultConflictLocal" class="wide" hidden>Keep this installation’s conflicting fields</button><button type="button" id="vaultConflictRemote" class="wide" hidden>Keep shared conflicting fields</button>';
- const anchor=$('settingsBackupGroup');if(!anchor)return;anchor.before(pane);
+ const pane=document.createElement('details');pane.innerHTML='<summary>Device Sync</summary><p class="muted">Sync your own records securely across devices. Start on the device with your existing history.</p><button type="button" id="vaultCreate" class="wide">Enable Device Sync</button><button type="button" id="vaultOtherWeb" class="wide" hidden>Connect web on this device</button><details id="vaultConnectOther"><summary>Connect another device</summary><p class="muted">Keep your private link to yourself.</p><button type="button" id="vaultCopyLink" class="wide" hidden>Copy private connection link</button><label>Private connection link<input id="vaultPairCode" type="password" autocomplete="off" spellcheck="false" autocapitalize="none"></label><button type="button" id="vaultJoin" class="wide">Connect from link</button></details><button type="button" id="vaultSyncNow" class="wide">Sync now</button><button type="button" id="vaultStop" class="wide">Disconnect this installation</button><button type="button" id="vaultRecovery" class="wide" hidden>Download pre-sync recovery backup</button><p id="vaultStatus" class="muted" role="status"></p><button type="button" id="vaultConflictLocal" class="wide" hidden>Keep this installation’s conflicting fields</button><button type="button" id="vaultConflictRemote" class="wide" hidden>Keep shared conflicting fields</button>';
+ const anchor=$('settingsBackupGroup');if(!anchor)return;const health=$('scaleSettings')?.parentElement;if(!health)return;health.after(pane);anchor.append($('vaultRecovery'));
  let config=read(configKey),busy=false,conflict=null,discovering=false;
  const initialKey=recoveryKey+'-initial';
  const status=s=>$('vaultStatus').textContent=s;
- const controls=()=>{$('vaultOtherWeb').hidden=!native||!config||!!config.create;$('vaultCopyLink').hidden=!config||!!config.create;$('vaultSyncNow').disabled=!config||busy;$('vaultStop').disabled=!config||busy;$('vaultCreate').disabled=!!config||busy;$('vaultJoin').disabled=!!config||busy;$('vaultConflictLocal').hidden=$('vaultConflictRemote').hidden=!conflict;$('vaultRecovery').hidden=!read(initialKey)};
+ const controls=()=>{$('vaultOtherWeb').hidden=!native||!config||!!config.create;$('vaultCopyLink').hidden=!config||!!config.create;$('vaultSyncNow').disabled=!config||busy;$('vaultStop').disabled=!config||busy;$('vaultCreate').hidden=!!config;$('vaultCreate').disabled=!!config||busy;$('vaultSyncNow').hidden=$('vaultStop').hidden=!config;$('vaultJoin').disabled=!!config||busy;$('vaultConflictLocal').hidden=$('vaultConflictRemote').hidden=!conflict;$('vaultRecovery').hidden=!read(initialKey)};
  const digest=s=>crypto.subtle.digest('SHA-256',enc.encode(s));
  async function keys(code){return {auth:hex(await digest('fuel-forward-auth-v1:'+code)),aes:await crypto.subtle.importKey('raw',await digest('fuel-forward-encrypt-v1:'+code),'AES-GCM',false,['encrypt','decrypt'])}}
  async function seal(data,aes,revision){const iv=crypto.getRandomValues(new Uint8Array(12));const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode('fuel-forward-records-v1:'+revision)},aes,enc.encode(JSON.stringify(data)));return b64(iv)+'.'+b64(new Uint8Array(cipher))}
@@ -2626,7 +2611,7 @@ function mergeRecords(base,local,remote){
  const token=()=>hex(crypto.getRandomValues(new Uint8Array(16)));
  const partnerPane=document.createElement('details');
  partnerPane.innerHTML=`<summary>Partner Sync</summary>
- <p>Tap for yourself. Hold any food button for both. Shared entries include the food, time, serving and nutrition. Photos and notes stay private. Each person can edit their own log. Open Fuel Forward on both phones to sync.</p>
+ <p>Tap to log for yourself; hold to log for both. Meal details are shared; photos and notes stay private. Open both apps to sync.</p>
  <p id="pairMessage" role="status"></p><div id="pairSetup"><p>1. On one phone, show the invitation.</p><button id="pairStart">Show my QR code</button><p>2. On the other phone, scan it.</p><button id="pairScan">Scan partner’s QR code</button>
  <div id="pairCamera" hidden><video id="pairVideo" autoplay muted playsinline style="width:100%;max-height:32vh"></video><button id="pairCancel">Stop camera</button></div>
  <label id="photoLabel">Or choose a QR photo<input id="pairPhoto" type="file" accept="image/*" style="max-width:100%"></label>
@@ -3117,7 +3102,7 @@ function mergeRecords(base,local,remote){
   try{
    const {rows,pending,failed}=await readBoard();
    $('boardRows').replaceChildren();const votes=new Map();
-   const items=[...pending,...rows.sort((a,b)=>Number(boardStatus(b).startsWith('Submitted'))-Number(boardStatus(a).startsWith('Submitted')))];
+   const active=rows.filter(row=>row.state==='open'&&!/^(Implemented|Declined|Closed)(?: ·|$)/.test(boardStatus(row)));const items=[...pending,...active.sort((a,b)=>Number(boardStatus(b).startsWith('Submitted'))-Number(boardStatus(a).startsWith('Submitted')))];
    let offset=0;
    function more(){
     for(const text of items.slice(offset,offset+4)){
@@ -3128,7 +3113,7 @@ function mergeRecords(base,local,remote){
     offset+=4;$('boardMore').hidden=offset>=items.length
    }
    $('boardMore').onclick=more;more();
-   $('boardInfo').textContent=failed?' Recent posts only':(rows.length+pending.length)?' '+(rows.length+pending.length)+' public suggestions':' No published suggestions yet.'
+   $('boardInfo').textContent=failed?' Recent posts only':items.length?' '+items.length+' active suggestions':' No active suggestions.'
    write(routineKey+'-review-cache',{items:reviewItems({rows,pending})});return !failed
   }catch{$('boardInfo').textContent=' Board unavailable. Retry later or check for an Android app update.'}finally{loading=false;if(reloadAfter){reloadAfter=false;loadBoard()}}
  }
@@ -4517,7 +4502,7 @@ module.exports = QRCode;
     applied=late.value;
    }
    if(!equal(latest,applied))apply(applied,latest);
-   write(baseKey,{revision,value:merged});if(config.create){config={code:config.code,create:false};write(configKey,config)}rememberIdentity(config.code);status('Synced automatically '+new Date().toLocaleTimeString());
+   write(baseKey,{revision,value:merged});if(config.create){config={code:config.code,create:false};write(configKey,config)}rememberIdentity(config.code);status('Last synced: '+new Date().toLocaleTimeString());
    return true
   }catch(e){status('Sync paused: '+String(e.message||'unavailable')+'. Local records retained.')}
   finally{busy=false;controls()}
@@ -4526,7 +4511,7 @@ module.exports = QRCode;
   if(!codeValid(code)){status('Open or paste your private connection link.');return}
   if(config)return;
   try{
-   if(!automatic&&!confirm('Enable encrypted temporary synchronization for your own records? Existing records are saved in a local recovery backup.'))return;
+   if(!automatic&&!confirm('Enable encrypted Device Sync for your own records? A local recovery backup is saved.'))return;
    if(!read(initialKey))write(initialKey,snapshot());
    localStorage.removeItem(baseKey);localStorage.removeItem(disabledKey);write(configKey,{code,create});config={code,create};$('vaultPairCode').value='';controls();sync();
   }catch{status('Unable to save sync configuration; existing records unchanged.')}
@@ -4548,7 +4533,7 @@ module.exports = QRCode;
  // The fragment never goes to the web server. Remove it before storing or using the identity.
  const incoming=!native?parseLink(location.href):null;
  if(incoming){const clean=new URL(location.href);clean.hash='';history.replaceState(history.state,'',clean.href)}
- if(config){if(!config.create)rememberIdentity(config.code);status('Connected to private test records.');sync()}
+ if(config){if(!config.create)rememberIdentity(config.code);status('Connected. Checking for changes…');sync()}
  else if(incoming){if(!codeValid(incoming))status('Invalid private connection link.');else connect(incoming)}
  else{status('Not connected; enable on the installation with your existing history.');discover()}
  controls();setInterval(()=>config?sync():discover(),15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(config)sync();else discover()}});

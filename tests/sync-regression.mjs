@@ -201,13 +201,14 @@ for(const prefix of ['../','../web-test/']){
  assert.match(section,/<summary>Daily goals<\/summary>/);
  assert.match(section,/class="settings-goal"><label>Daily steps<input[^>]*id="stepGoal"[^>]*><\/label><button id="stepGoalSave"/);
  assert.match(section,/class="settings-goal"><label>Daily water \(oz\)<input[^>]*id="waterGoal"[^>]*><\/label><button id="waterGoalSave"/);
- assert.match(section,/<summary>Advanced health settings<\/summary>/);
+ assert.doesNotMatch(section,/<summary>(?:Advanced health settings|Body metric ranges)<\/summary>/);
+ assert.match(section,/<summary>Health &amp; Body Data<\/summary>/);
  assert.ok(!section.includes('Adapted from the supplied Step It Up'));
  assert.ok(!section.includes('Height syncs when available;'));
  assert.ok(css.includes('#settings details>summary::after'));
- for(const id of ['profileSex','profileYear','profileMonth','profileDay','profileFeet','profileInches','compositionHeightSave','healthConnect','healthRefresh','backup','restoreInput','settingsBackupGroup','renphoSettings','manualHealth','referenceSave','scaleImport','settingsVersion'])assert.equal((section.match(new RegExp('id="'+id+'"','g'))||[]).length,1);
+ for(const id of ['profileSex','profileYear','profileMonth','profileDay','profileFeet','profileInches','compositionHeightSave','healthConnect','healthRefresh','backup','restoreInput','settingsBackupGroup','scaleImport','settingsVersion'])assert.equal((section.match(new RegExp('id="'+id+'"','g'))||[]).length,1);
 }
-console.log('PASS: compact settings, preserved controls and separated daily and advanced options.');
+console.log('PASS: simplified settings, preserved automatic health and backup controls.');
 
 for(const prefix of ['../','../web-test/']){
  const html=readFileSync(new URL(prefix+'index.html',import.meta.url),'utf8');
@@ -580,8 +581,8 @@ for(const prefix of ['../','../web-test/']){
    assert.ok(fn.metricRangeModel(key,m,date,context).cuts.length);
   }
  }
- routine.compositionRanges={muscleLb:{gl:130,gh:160}};
- assert.equal(fn.compositionColor('muscleLb',{value:120,scaleLevel:'green'},date,context),'blue');
+ routine.compositionRanges={muscleLb:{gl:130,gh:160}};routine.exampleScaleRanges=false;
+ assert.equal(fn.compositionColor('muscleLb',{value:120,scaleLevel:'green'},date,context),'green');
  routine.profile.sex='female';
  assert.equal(fn.compositionColor('bmr',{value:1800},date,context),'neutral');
  routine.profile.birthDate='2016-01-01';
@@ -666,3 +667,10 @@ for(const prefix of ['../','../web-test/']){
  assert.equal(target('2030-01-01',[{time:17*60000}]),167*60000);
 }
 console.log('PASS: exact fueling mode and single-submit startup interface on both web versions.');
+
+for(const prefix of ['../','../web-test/']){
+ const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
+ assert.match(js,/<summary>Device Sync<\/summary>/);
+ assert.doesNotMatch(js,/Automatic test sync|setupComposition\(\);setupMetricPanels\(\);setupManualHealth\(\)/);
+ assert.match(js,/const active=rows\.filter\(row=>row\.state==='open'/);
+}

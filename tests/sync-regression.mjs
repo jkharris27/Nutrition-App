@@ -679,7 +679,7 @@ console.log('PASS: manual updates restore Settings once, distinguish success and
 for(const prefix of ['../','../web-test/']){
  const html=readFileSync(new URL(prefix+'index.html',import.meta.url),'utf8');
  const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
- assert.match(html,/id="startupSkip"[^>]*>Let's do this!<\/button>/);
+ assert.match(html,/id="startupSkip"[^>]*>Let's do this!<span id="startupVersion"[^>]*>Version \d+\.\d+\.\d+<\/span><\/button>/);
  assert.match(html,/id="suggestionSubmit"[^>]*>Submit<\/button>/);
  assert.match(html,/id="exactFuelTimer"/);
  assert.doesNotMatch(js,/Save privately|suggestionSaved\.draft/);
@@ -795,3 +795,20 @@ for(const relative of ['../app.js','../web-test/app.js']){
  let count=1;for(let i=0;i<9;i++)count=adjust(count,1);assert.equal(count,10);assert.equal(adjust(count,-1),9);assert.equal(adjust(1,-1),0);assert.equal(adjust(.25,-1),0);assert.equal(adjust(.25,1),1.25);
  assert.ok(js.includes('x.controls.hidden=true'));assert.ok(js.includes('if(next===0){check.checked=false'));
 }
+
+for(const prefix of ['../','../web-test/']){
+ const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
+ const css=readFileSync(new URL(prefix+'styles.css',import.meta.url),'utf8');
+ const html=readFileSync(new URL(prefix+'index.html',import.meta.url),'utf8');
+ assert.match(css,/#startupVersion\{[^}]*font-size:13px[^}]*color:#000[^}]*background:none/);
+ assert.match(html,/id="bootRecentUpdates"/);
+ const delta=js.slice(js.indexOf('function versionDelta('),js.indexOf('function setupUpdateCheck('));
+ const src=js.slice(js.indexOf(' function releaseHistoryFromIssues('),js.indexOf(' function showBoot('));
+ const {releaseHistoryFromIssues,recentReleaseItems}=new Function(delta+src+';return {releaseHistoryFromIssues,recentReleaseItems}')();
+ const items=[{version:'1.10.1',summary:'Future'},{version:'1.9.8',summary:'Older'},{version:'1.9.11',summary:'Current'},{version:'1.9.10',summary:'Previous'},{version:'1.9.9',summary:'Third'},{version:'1.9.10',summary:'Duplicate'}];
+ const row={user:{login:'github-actions[bot]'},body:'<!-- ff-release-history-v1 -->\n<!-- ff-release-data:'+JSON.stringify(items)+' -->\n'};
+ assert.deepEqual(releaseHistoryFromIssues([{...row,user:{login:'random'}}]),[]);
+ assert.deepEqual(recentReleaseItems(releaseHistoryFromIssues([row]),'1.9.11').map(x=>x.summary),['Current','Previous','Third']);
+ assert.deepEqual(recentReleaseItems([], '1.9.11'),[]);
+}
+console.log('PASS: recent updates use bot release notes, sort versions, reject future releases and preserve the splash fallback.');

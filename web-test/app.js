@@ -3184,6 +3184,24 @@ function mergeRecords(base,local,remote){
     return 'Thanks for suggesting: '+(title.length>90?title.slice(0,87)+'…':title||'an app improvement');
    })
  }
+ // The release feed is maintained by the repository's GitHub Actions bot, not community submissions.
+ function releaseHistoryFromIssues(rows){
+  for(const row of rows){
+   if(row.user?.login!=='github-actions[bot]'||typeof row.body!=='string'||!row.body.startsWith('<!-- ff-release-history-v1 -->\n'))continue;
+   try{
+    const match=row.body.split('\n')[1]?.match(/^<!-- ff-release-data:(.+) -->$/);
+    const items=JSON.parse(match?.[1]||'null');
+    if(Array.isArray(items))return items.filter(x=>typeof x?.version==='string'&&/^\d+\.\d+\.\d+$/.test(x.version)&&typeof x.summary==='string'&&x.summary.trim()&&x.summary.length<=180).slice(0,30);
+   }catch{}
+  }
+  return []
+ }
+ function recentReleaseItems(history,current){
+  if(!Array.isArray(history)||!current)return [];
+  const seen=new Set();
+  return history.filter(x=>x&&typeof x.version==='string'&&/^\d+\.\d+\.\d+$/.test(x.version)&&typeof x.summary==='string'&&x.summary.trim()&&x.summary.length<=180&&versionDelta(x.version,current)<=0)
+   .sort((a,b)=>versionDelta(b.version,a.version)).filter(x=>!seen.has(x.version)&&seen.add(x.version)).slice(0,3)
+ }
  function showBoot(){
   const splash=$('startupLogo');if(!splash)return;
   const status=$('startupStatus');
@@ -3192,8 +3210,14 @@ function mergeRecords(base,local,remote){
   const dashboard=document.querySelector("main");
   if(dashboard)dashboard.inert=true;
   function dismiss(){closed=true;if(dashboard)dashboard.inert=false;splash.remove()}
-  function finish(items,cached=false,thanks){
+  function finish(items,cached=false,thanks,releaseHistory){
    if(closed)return;
+   const current=updateVersion(document),recent=recentReleaseItems(releaseHistory,current);
+   // Keep the bundled fallback if the release feed has not caught up with this interface.
+   if(recent.length&&recent[0].version===current){
+    const list=$('bootRecentUpdates');list.replaceChildren();
+    for(const item of recent){const li=document.createElement('li');li.textContent=item.summary;list.append(li)}
+   }
    if(Array.isArray(thanks)){
     $('bootThanksList').replaceChildren();
     for(const text of thanks){const li=document.createElement('li');li.textContent=text;$('bootThanksList').append(li)}
@@ -3206,14 +3230,14 @@ function mergeRecords(base,local,remote){
   }
   $('startupSkip').onclick=dismiss;
   const previous=read(key);
-  if(previous?.items)finish(previous.items,true,previous.thanks);
+  if(previous?.items)finish(previous.items,true,previous.thanks,previous.releaseHistory);
   async function check(){
    try{
     if(native&&!window.partnerCameraAvailable)await new Promise(resolve=>setTimeout(resolve,500));
     const board=await readBoard();
     if(board.failed){if(!previous?.items){status.textContent='Suggestions unavailable'}return}
     const items=reviewItems(board),thanks=thanksItems(board);
-    finish(items,false,thanks);write(key,{items,thanks})
+    finish(items,false,thanks,board.releaseHistory);write(key,{items,thanks,releaseHistory:board.releaseHistory})
    }catch{if(!closed&&!previous?.items)status.textContent='Suggestions unavailable'}
   }
   check()
@@ -3235,24 +3259,25 @@ function mergeRecords(base,local,remote){
   return result
  }
  async function readBoard(){
-  const rows=[];
+  const rows=[],releaseHistory=[];
   let failed=false;
   try{
    for(let page=1;page<=10;page++){
     const list=await getIssues(page);
     rows.push(...list.filter(isIdea));
+    if(!releaseHistory.length)releaseHistory.push(...releaseHistoryFromIssues(list));
     if(list.length<50)break
    }
   }catch{failed=true}
   const pending=await pendingIdeas(rows);
   if(failed&&!pending.length&&!rows.length)throw Error();
-  return {rows,pending,failed}
+  return {rows,pending,failed,releaseHistory}
  }
  async function loadBoard(){
   if(loading){reloadAfter=true;return}
   loading=true;$('boardInfo').textContent=' Loading…';
   try{
-   const {rows,pending,failed}=await readBoard();
+   const {rows,pending,failed,releaseHistory}=await readBoard();
    $('boardRows').replaceChildren();const votes=new Map();
    const active=rows.filter(row=>row.state==='open'&&!/^(Implemented|Declined|Closed)(?: ·|$)/.test(boardStatus(row)));const items=[...pending,...active.sort((a,b)=>Number(boardStatus(b).startsWith('Submitted'))-Number(boardStatus(a).startsWith('Submitted')))];
    let offset=0;
@@ -3266,7 +3291,7 @@ function mergeRecords(base,local,remote){
    }
    $('boardMore').onclick=more;more();
    $('boardInfo').textContent=failed?' Recent posts only':items.length?' '+items.length+' active suggestions':' No active suggestions.'
-   if(!failed)write(routineKey+'-review-cache',{items:reviewItems({rows,pending}),thanks:thanksItems({rows})});return !failed
+   if(!failed)write(routineKey+'-review-cache',{items:reviewItems({rows,pending}),thanks:thanksItems({rows}),releaseHistory});return !failed
   }catch{$('boardInfo').textContent=' Board unavailable. Retry later or check for an Android app update.'}finally{loading=false;if(reloadAfter){reloadAfter=false;loadBoard()}}
  }
  board.addEventListener('toggle',()=>{if(board.open)loadBoard()});

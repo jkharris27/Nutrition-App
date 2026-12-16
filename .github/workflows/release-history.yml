@@ -1,0 +1,25 @@
+name: Publish Fuel Forward release history
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: fuel-forward-release-history
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - run: node community/release-history.test.mjs
+      - run: node community/release-history.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}

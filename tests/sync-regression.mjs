@@ -750,8 +750,13 @@ for(const prefix of ['../','../web-test/']){
  const document={readyState:'complete',getElementById:id=>ids[id]};
  new Function('document',supportCode)(document);
  ids.supportOpen.handlers.click();assert.equal(ids.supportDialog.open,true);
- choices[0].handlers.click();assert.equal(ids.supportQR.hidden,false);
- choices[3].handlers.click();assert.equal(ids.supportExternal.hidden,true);
+ for(let i=0;i<choices.length;i++){
+  choices[i].handlers.click();assert.equal(ids.supportQR.hidden,false);
+  const method=choices[i].dataset.supportMethod;
+  const expected=readFileSync(new URL('../support-qr/'+method+'-qr-cropped.webp',import.meta.url)).toString('base64');
+  assert.equal(ids.supportQR.src,'data:image/webp;base64,'+expected);
+  assert.equal(ids.supportExternal.hidden,method==='zelle');
+ }
  ids.supportClose.handlers.click();assert.equal(ids.supportDialog.open,false);
  assert.ok(!/localStorage|sessionStorage|fetch\(|sendBeacon|XMLHttpRequest/.test(supportCode));
 }

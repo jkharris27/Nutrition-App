@@ -336,7 +336,7 @@ function renderFoodHistory(activeDay){
  renderNutritionMeter(d,routine.extraLimits,day,activeDay);
  $('fuelList').replaceChildren();let events=d.fuel.map((x,j)=>({label:'✓ '+mealName(d.fuel,j)+(x.name?' · '+x.name:''),kind:'fuel',item:x,list:d.fuel})).concat(d.snacks.map(x=>({label:'Snack · '+x.name,kind:'snack',item:x,list:d.snacks})),d.condiments.map(x=>({label:'Condiment · '+x.name,kind:'condiment',item:x,list:d.condiments}))).sort((a,b)=>a.item.time-b.item.time);
  for(let event of events){let row=document.createElement('div');row.className='fuelRow'+(event.kind==='fuel'?'':' snackRow');let a=document.createElement('span'),b=document.createElement('small');a.textContent=event.label+((event.item.quantity??1)!==1?' · '+num(event.item.quantity)+' servings':'');b.textContent=originalLabel(event.item)+(event.item.zoneEstimated?' *':'');if(event.item.zoneEstimated)b.title='Original time zone was not recorded; current zone was assumed during update.';row.append(a);
- if(event.item.sharedId){const tag=document.createElement('small');tag.className='syncPill';tag.textContent=event.item.sharePending?'Waiting to sync':'✓ Synced';row.append(tag)}
+ if(event.item.sharedId){const tag=document.createElement('small');tag.className='syncPill';tag.textContent=event.item.sharePending?'Queued':event.item.awaitingPartner?'Sent · Waiting':'✓ Synced';row.append(tag)}
  row.append(b);row.tabIndex=0;row.setAttribute('role','button');row.style.cursor='pointer';row.onclick=()=>editFoodEntry(event.item,event.list,day);row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();row.click()}};$('fuelList').append(row)}
  if(day===activeDay&&!plannedMealsComplete(d.fuel)){for(let j=n;j<meals.length;j++){let row=document.createElement('div');row.className='fuelRow'+(j===n?' current':'');let a=document.createElement('span'),b=document.createElement('small');a.textContent=j===n?'Next '+nextName(d.fuel):meals[j].name;b.textContent=timeLabel(futureMealTarget(target,j-n))+(j===n?' target':' estimated');row.append(a,b);$('fuelList').append(row)}}else if(!events.length){$('fuelList').textContent='No food logged for this date.'}
 }
@@ -350,6 +350,11 @@ function editFoodEntry(item,list,day){
  kind.value=originalKind;date.value=item?(item.localDate||p.date):day;time.value=String(p.h).padStart(2,'0')+':'+String(p.m).padStart(2,'0');zone.value=z;quantity.value=item?.quantity??1;food.value=item?.name||'';grams.value=item?.grams??'';
  for(let tz of [...new Set([z,phoneZone(),...(Intl.supportedValuesOf?Intl.supportedValuesOf('timeZone'):['America/New_York','America/Chicago','America/Denver','America/Los_Angeles','UTC'])])]){let o=document.createElement('option');o.value=tz;dlg.querySelector('datalist').append(o)}
  function fields(){let extra=kind.value==='snack'||kind.value==='condiment';dlg.querySelector('[data-extra]').hidden=!extra;food.required=extra}kind.onchange=fields;fields();dlg.querySelector('[data-delete]').hidden=!item;
+ if(item&&!item.sharedId&&partnerFood?.active()){
+  const share=document.createElement('button');share.type='button';share.className='wide';share.textContent='Share logged entry with partner';
+  share.onclick=()=>{if(list.includes(item)&&confirm('Share the saved entry at '+originalLabel(item)+' with your partner?')&&partnerFood.queueFood(item,originalKind))dlg.close()};
+  form.append(share)
+ }
  form.onsubmit=e=>{e.preventDefault();try{let [h,m]=time.value.split(':').map(Number),tz=zone.value.trim(),unchanged=item&&date.value===(item.localDate||p.date)&&h===p.h&&m===p.m&&tz===z,t=unchanged?item.time:zoneStamp(date.value,h,m,tz);if(t>Date.now()+60000)throw Error('Choose a time that has already occurred.');let destination=item&&date.value===(item.localDate||p.date)?day:date.value,nd=foodDay(destination),k=kind.value,arr=k==='fuel'||k==='lean'?nd.fuel:k==='snack'?nd.snacks:nd.condiments,entry={...(item||{}),time:t,zone:tz,localDate:date.value,quantity:quantity.valueAsNumber};if(!unchanged)delete entry.zoneEstimated;if(k==='fuel'||k==='lean'){entry.type=k;if(!item?.name){delete entry.name;delete entry.grams}}else{delete entry.type;entry.name=food.value.trim();entry.grams=grams.value===''?null:grams.valueAsNumber}if(item&&!list.includes(item))throw Error('This entry was removed. Close and reopen history.');if(item)list.splice(list.indexOf(item),1);arr.push(entry);arr.sort((a,b)=>a.time-b.time);routineSave();historyDate=destination===activeFoodDate()?null:destination;dlg.close();renderRoutine()}catch(err){dlg.querySelector('[data-error]').textContent=err.message}};
  dlg.querySelector('[data-delete]').onclick=()=>{if(item)partnerFood.requestRemoval(item,list,dlg)};dlg.querySelector('[data-close]').onclick=()=>dlg.close();dlg.onclose=()=>dlg.remove();dlg.showModal()
 }
@@ -1732,7 +1737,7 @@ $('waterHistoryOpen').onclick=()=>{const panel=$('waterHistoryDetails'),open=pan
 // Drafts and private items stay local unless explicitly published.
 const suggestionKey='fuel-forward-web-test-suggestions-v1';
 function normalizeSuggestions(v){
- const items=Array.isArray(v?.items)?v.items.filter(x=>x&&typeof x.id==='string'&&typeof x.text==='string'&&x.text.trim()).map(x=>({id:x.id.slice(0,100),text:x.text.slice(0,4000),created:typeof x.created==='string'?x.created:'',publicState:['Queued','Submitted'].includes(x.publicState)?x.publicState:'',reviewed:!!x.reviewed})): [];
+ const items=Array.isArray(v?.items)?v.items.filter(x=>x&&typeof x.id==='string'&&typeof x.text==='string'&&x.text.trim()).map(x=>({id:x.id.slice(0,100),text:x.text.slice(0,4000),created:typeof x.created==='string'?x.created:'',publicState:x.publicState==='Queued'?'Queued':['Submitted','Published'].includes(x.publicState)?'Published':'',reviewed:!!x.reviewed})): [];
  return {draft:typeof v?.draft==='string'?v.draft.slice(0,4000):'',items:[...new Map(items.map(x=>[x.id,x])).values()]};
 }
 let suggestionSaved=normalizeSuggestions(null);
@@ -1752,7 +1757,7 @@ function reviewSuggestion(id,reviewed){
 }
 function renderSuggestions(){
  const pending=suggestionSaved.items.filter(x=>!x.reviewed),reviewed=suggestionSaved.items.filter(x=>x.reviewed);
- $('suggestionCount').textContent='Pending suggestions ('+pending.length+')';$('suggestionCopy').hidden=!pending.length;$('suggestionReviewed').hidden=!reviewed.length;
+ $('suggestionCount').textContent='My suggestions ('+pending.length+')';$('suggestionReviewed').hidden=!reviewed.length;
  function draw(container,items,done){
   container.replaceChildren();
   for(const item of items){const card=document.createElement('div');card.className='suggestion-item';const body=document.createElement('p');body.className='suggestion-body';body.textContent=item.text;const row=document.createElement('div');row.className='row';const status=document.createElement('small');status.textContent=item.publicState||(done?'Reviewed':'Private');const action=document.createElement('button');action.type='button';action.className='smallButton';action.textContent=done?'Return to pending':'Mark reviewed';action.onclick=()=>{if(done||confirm('Mark this suggestion reviewed? It will remain in the app.'))reviewSuggestion(item.id,!done)};row.append(status,action);card.append(body,row);if(!item.publicState){const share=document.createElement("button");share.type="button";share.className="smallButton";share.textContent="Publish publicly";share.dataset.publishId=item.id;card.append(share)}container.append(card)}
@@ -1766,15 +1771,6 @@ $('suggestionForm').onsubmit=e=>{
  if(!persistSuggestions(next)){suggestionStatus('Could not save. Your text has been kept here.');return}
  suggestionSaved=next;$('suggestionText').value='';renderSuggestions();suggestionStatus('Suggestion saved.');
 };
-$('suggestionCopy').onclick=async()=>{
- const text='Fuel Forward — pending suggestions\n\n'+suggestionSaved.items.filter(x=>!x.reviewed).map((x,i)=>(i+1)+'. '+x.text).join('\n\n');
- if(window.ThriveHealth){try{window.ThriveHealth.postMessage(JSON.stringify({action:'copySuggestions',text}));suggestionStatus('If clipboard copying is unavailable, use the selectable list below.')}catch(e){}}
- else try{await navigator.clipboard.writeText(text);suggestionStatus('Pending suggestions copied.');return}catch(e){}
- // Provide a reliable fallback for Android shells that have not yet been updated.
- let field=$('suggestionCopyText');if(!field){field=document.createElement('textarea');field.id='suggestionCopyText';field.readOnly=true;field.rows=5;field.setAttribute('aria-label','Pending suggestions for review');$('suggestionList').after(field)}
- field.value=text;field.focus();field.select();
-};
-function applySuggestionResult(msg){suggestionStatus(msg.copied?'Pending suggestions copied.':'Select and copy the pending suggestions.')}
 renderSuggestions();
 
 const manualHealthFields=[["steps","Steps",0,200000,1],["weightLb","Weight (lb)",1,1500,0.1],["bodyFatPct","Body fat (%)",0,100,0.1],["fatFreeLb","Fat-free body weight (lb)",0,1500,0.1],["subFat","Subcutaneous fat (%)",0,100,0.1],["visceral","Visceral fat score",0,1000,0.1],["waterPct","Body water (%)",0,100,0.1],["skeletal","Skeletal muscle (%)",0,100,0.1],["muscleLb","Muscle mass (lb)",0,1500,0.1],["boneLb","Bone mass (lb)",0,200,0.1],["protein","Protein (%)",0,100,0.1],["bmr","BMR (kcal/day)",1,15000,1],["metAge","Metabolic age",1,150,1]];
@@ -2292,7 +2288,7 @@ function applyHealthResult(data){if(!data||typeof data!=='object')return;$('heal
  routineSave();renderRoutine();
  }
 }
-if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){finishNativeUpdate(msg.status);}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){applySuggestionResult(msg)}else if(msg.type==='foodScanCapability'||msg.type==='foodScanResult'||msg.type==='foodBarcodeResult'||msg.type==='foodMealEstimate'){applyFoodScan(msg)}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect to sync steps and body metrics.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
+if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){finishNativeUpdate(msg.status);}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){return}else if(msg.type==='foodScanCapability'||msg.type==='foodScanResult'||msg.type==='foodBarcodeResult'||msg.type==='foodMealEstimate'){applyFoodScan(msg)}else applyHealthResult(msg)}catch(err){}};$('healthStatus').textContent='Connect to sync steps and body metrics.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
 $('healthConnect').onclick=()=>requestHealth('connect');$('healthRefresh').onclick=()=>requestHealth('refresh');
 setupComposition();setupMetricPanels();setupManualHealth();wireSectionToggle($('coachExpand'),$('coachDetails'));if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('foodScanCapability');requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
 
@@ -2630,7 +2626,7 @@ function mergeRecords(base,local,remote){
  <label id="photoLabel">Or choose a QR photo<input id="pairPhoto" type="file" accept="image/*" style="max-width:100%"></label>
  <label>Partner invitation<input autocomplete="off" spellcheck="false" id="pairInput" placeholder="FFP1-…" style="width:100%"></label><button id="pairJoin">Join partner</button></div>
  <div id="pairInvite" hidden><p>Have your partner scan this private code within 15 minutes. Anyone with it can join until paired.</p><div id="pairQr"></div><code id="pairText" style="overflow-wrap:anywhere;user-select:all"></code></div>
- <button id="pairRefresh">Sync now</button> <button id="pairStop">Disconnect</button>`;
+ <div id="partnerMissing"></div><button id="pairRefresh">Sync now</button> <button id="pairStop">Disconnect</button>`;
  $('suggestionsSettings').before(partnerPane);
  const notice=document.createElement('div');notice.setAttribute('role','status');notice.hidden=true;
  notice.style.cssText='position:fixed;bottom:12vh;left:50%;transform:translateX(-50%);background:#e1fff4;color:#10352f;padding:12px 16px;border-radius:16px;z-index:200;width:max-content;max-width:88vw;box-shadow:0 3px 18px #0006';
@@ -2641,7 +2637,7 @@ function mergeRecords(base,local,remote){
   clearTimeout(noticeTimer);notice.textContent=s;notice.hidden=false;noticeTimer=setTimeout(()=>notice.hidden=true,4700)}
  function pairUI(s){
   $('pairMessage').textContent=s;
-  $('pairSetup').hidden=!!pair;
+  $('pairSetup').hidden=!!pair;if(!pair?.ready)$('partnerMissing').replaceChildren();
   $('pairRefresh').hidden=$('pairStop').hidden=!pair;
   const show=pair?.host&&!pair.ready&&pair.expires>Date.now()&&pair.created;
   $('pairInvite').hidden=!show;
@@ -2669,7 +2665,7 @@ function mergeRecords(base,local,remote){
  }
  $('pairStart').onclick=()=>startPair(null);
  $('pairJoin').onclick=()=>startPair($('pairInput').value.trim());
- $('pairRefresh').onclick=()=>syncPair();
+ $('pairRefresh').onclick=()=>{pairUI('Syncing…');syncPair()};
  // iOS can read frames from the camera even without BarcodeDetector.
  let readerLoad,camera,cycle=0;
  function reader(){
@@ -2769,7 +2765,7 @@ function mergeRecords(base,local,remote){
    }
    list.splice(index,1);routineSave();dlg.close();renderRoutine();
    if(both){toast('Removed here · Partner deletion queued');syncPair()}
-   else if(item.sharedId)toast('Removed from your log only')
+   else if(item.sharedId){if(p){p.ignored=[...(p.ignored||[]),item.sharedId].slice(-300);write(pairKey,p)}toast('Removed from your log only')}
   };
   if(!item.sharedId){if(confirm('Delete this food entry?'))remove(false);return}
   const panel=document.createElement('dialog');
@@ -2791,6 +2787,39 @@ function mergeRecords(base,local,remote){
   routineSave();renderRoutine();toast('✓ '+foodLabel(item)+' logged here · Waiting to sync');syncPair();return true
  }
  partnerFood={requestRemoval,queueFood,active:()=>pair?.ready?pair.id:null};
+ function destinationFor(meal){
+  const zone=phoneZone(),localDate=zoneParts(meal.time,zone).date;
+  const d=foodDay(localDate===today()?activeFoodDate():localDate);
+  const list=isMain(meal.type)?d.fuel:meal.type==='snack'?d.snacks:d.condiments;
+  return {zone,localDate,list}
+ }
+ function addIncoming(meal,manual=false){
+  if(findShared(meal.id))return true;
+  const {zone,localDate,list}=destinationFor(meal);
+  const nearby=list.find(x=>sameMeal(x,meal));
+  if(nearby&&!manual)return false;
+  if(nearby&&!nearby.sharedId&&confirm('Link your existing '+foodLabel(nearby)+' at '+originalLabel(nearby)+' to this shared entry? Cancel to keep it separate.')){
+   nearby.sharedId=meal.id;return true
+  }
+  if(nearby&&!confirm('A similar entry is already logged. Add another?'))return false;
+  list.push({...foodFields(meal),time:meal.time,...(isMain(meal.type)?{type:meal.type}:{}),zone,localDate,sharedId:meal.id});
+  list.sort((a,b)=>a.time-b.time);return true
+ }
+ function showMissing(p,room){
+  const box=$('partnerMissing');box.replaceChildren();
+  for(const meal of room.meals.slice().reverse()){
+   if(meal.by===p.id||findShared(meal.id)||!p.seen.includes(meal.id)||p.ignored?.includes(meal.id))continue;
+   const row=document.createElement('div'),label=document.createElement('p'),add=document.createElement('button'),hide=document.createElement('button');
+   label.textContent=foodLabel(meal)+' · '+new Date(meal.time).toLocaleString()+' · Missing from your log';
+   add.textContent='Add to my log';hide.textContent='Dismiss';
+   add.onclick=()=>{
+    if(p!==pair||!p.ready||!addIncoming(meal,true))return;
+    routineSave();renderRoutine();row.remove();toast('✓ Partner entry synced');syncPair()
+   };
+   hide.onclick=()=>{p.ignored=[...(p.ignored||[]),meal.id].slice(-300);write(pairKey,p);row.remove()};
+   row.append(label,add,hide);box.append(row)
+  }
+ }
  async function exchange(p,stop=false){
   const {auth,aes}=await keys('meal-pair-v1:'+p.secret);
   const res=await api('GET',auth);if(!res.ok)throw Error();
@@ -2819,7 +2848,11 @@ function mergeRecords(base,local,remote){
    }
    room.meals=room.meals.slice(-300)
   }
-  if(stop||!payload||joining||batch.length){
+  let acknowledge=false;
+  if(!stop)for(const meal of room.meals){
+   if(meal.by!==p.id&&!meal.received&&findShared(meal.id)){meal.received=true;acknowledge=true}
+  }
+  if(stop||!payload||joining||batch.length||acknowledge){
    const encrypted=await seal(room,aes,revision+1);
    if(!stop&&pair!==p)return;
    const put=await api('PUT',auth,{expected:revision,payload:encrypted});
@@ -2831,7 +2864,7 @@ function mergeRecords(base,local,remote){
   for(const x of batch){
    if(x.type==='remove')continue;
    const entry=findShared(x.id)?.item;
-   if(entry){entry.sharedId=aliases.get(x.id)||x.id;delete entry.sharePending;changed=true}
+   if(entry){entry.sharedId=aliases.get(x.id)||x.id;delete entry.sharePending;entry.awaitingPartner=true;changed=true}
   }
   for(const op of room.removed||[]){
    if(p.seen.includes(op.id))continue;
@@ -2842,28 +2875,29 @@ function mergeRecords(base,local,remote){
   for(const meal of room.meals){
    if(p.seen.includes(meal.id)||!['lean','fuel','snack','condiment'].includes(meal.type)||!Number.isSafeInteger(meal.time)||meal.time>Date.now()+300000)continue;
    if(meal.by!==p.id&&!findShared(meal.id)){
-    const zone=phoneZone(),localDate=zoneParts(meal.time,zone).date;
-    const d=foodDay(localDate===today()?activeFoodDate():localDate);
-    const list=isMain(meal.type)?d.fuel:meal.type==='snack'?d.snacks:d.condiments;
-    if(!list.some(x=>sameMeal(x,meal))){
-     list.push({...foodFields(meal),time:meal.time,...(isMain(meal.type)?{type:meal.type}:{}),zone,localDate,sharedId:meal.id});
-     list.sort((a,b)=>a.time-b.time);changed=true;received=foodLabel(meal)
-    }
+    if(addIncoming(meal)){changed=true;received=foodLabel(meal)}
+    else toast('Similar meal found · Check Settings → Partner Sync')
    }
    p.seen.push(meal.id)
   }
+  for(const meal of room.meals){
+   if(meal.by!==p.id)continue;
+   const mine=findShared(meal.id)?.item;
+   if(mine&&mine.awaitingPartner&&meal.received){delete mine.awaitingPartner;changed=true;toast('✓ '+foodLabel(mine)+' synced on both phones')}
+  }
   if(changed){routineSave();renderRoutine()}
+  showMissing(p,room);
   if(received)toast('✓ '+received+' logged from partner');
   else if(deleted)toast('✓ Partner removed a synced entry');
   p.seen=p.seen.slice(-1200);p.out=p.out.filter(x=>!batch.includes(x));write(pairKey,p);
   pairUI(!p.ready?'Waiting for your partner to scan…':p.out.length?'Paired · Sending…':'✓ Connected · Last sync '+new Date().toLocaleTimeString());
   if(p.ready&&!wasReady)toast('✓ Connected! Hold a food button to share.');
-  if(batch.length&&!p.out.length)toast(deletions.length?'✓ Deletion synced for both':'✓ '+foodLabel(batch.at(-1))+' logged & synced for both')
+  if(batch.length&&!p.out.length)toast(deletions.length?'✓ Removal sent to partner':'✓ '+foodLabel(batch.at(-1))+' logged · Sent to partner')
  }
  async function syncPair(){
   if(!pair||running)return;
-  const p=pair;running=true;
-  try{await exchange(p)}catch{if(p===pair)pairUI(p.out.length?'Saved locally · Waiting to sync':'Waiting for connection · Will retry')}finally{running=false}
+  const p=pair;running=true;const initial=p.out.length;
+  try{await exchange(p)}catch{if(p===pair)pairUI(p.out.length?'Saved locally · Waiting to sync':'Waiting for connection · Will retry')}finally{running=false;if(pair===p&&p.out.length>initial)setTimeout(syncPair,100)}
  }
  function shareMeal(type){
   if(!pair?.ready)return toast('Pair in Settings to share meals');
@@ -2879,30 +2913,35 @@ function mergeRecords(base,local,remote){
  }
  for(const [id,type] of [['fuelNow','fuel'],['leanNow','lean'],['snackNow','snack'],['condimentNow','condiment'],['openFoodScanner','scan']]){
   const b=$(id);let press=null,skip=false;
-  b.style.touchAction='manipulation';b.style.userSelect='none';b.style.webkitTouchCallout='none';
+  b.style.touchAction='manipulation';b.style.userSelect='none';b.style.webkitTouchCallout='none';b.style.webkitUserSelect='none';
   b.addEventListener('contextmenu',e=>{if(pair?.ready)e.preventDefault()});
   b.addEventListener('pointerdown',e=>{
    if(!e.isPrimary||e.button!==0)return;
    skip=false;press=pair?.ready?{x:e.clientX,y:e.clientY,t:performance.now()}:null
   });
+  b.addEventListener('pointerdown',()=>{const current=press;if(!current)return;setTimeout(()=>{
+   if(press===current){b.style.outline='3px solid var(--accent)';toast('Release to share with partner')}
+  },550)});
+  for(const action of ['pointerup','pointercancel','pointerleave','pointermove'])b.addEventListener(action,()=>{if(action!=='pointermove'||!press)b.style.outline=''});
   b.addEventListener('pointermove',e=>{if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>14){press=null;skip=true}});
   for(const event of ['pointerleave','pointercancel'])b.addEventListener(event,()=>{press=null});
-  b.addEventListener('pointerup',()=>{const held=press&&performance.now()-press.t>=550;press=null;if(held){skip=true;shareMeal(type)}});
+  b.addEventListener('pointerup',()=>{const held=press&&performance.now()-press.t>=550;press=null;if(held){skip=true;notice.hidden=true;shareMeal(type)}});
   b.addEventListener('click',e=>{if(skip&&e.detail!==0){e.preventDefault();e.stopImmediatePropagation()}skip=false},true)
  }
  pairUI(pair?'Connecting…':'Pair once to share individual meals.');
- setInterval(()=>{if(pair?.ready&&!document.hidden)syncPair()},15000);setInterval(()=>{if(pair&&!pair.ready&&!document.hidden&&pair.expires>Date.now())syncPair()},3000);
+ setInterval(()=>{if(pair?.ready&&!document.hidden)syncPair()},6000);setInterval(()=>{if(pair&&!pair.ready&&!document.hidden&&pair.expires>Date.now())syncPair()},3000);
  addEventListener('online',syncPair);document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncPair()});
+ addEventListener('pageshow',()=>{if(pair)syncPair()});
  if(pair)syncPair();
  // Only explicit public submissions leave the device. The public staging
  // feed is untrusted. Status and release information come from GitHub.
  const board=$('suggestionsSettings'),box=document.createElement('section');
- box.innerHTML=`<h3>Community suggestions</h3><p>Publishing shares the text publicly on GitHub. Leave out names and health details. Suggestions appear after processing. Votes are anonymous and approximate.</p>
+ box.innerHTML=`<h3>Community suggestions</h3>
  <button id="boardReload" class="smallButton">Refresh board</button>
  <small id="boardInfo" role="status"></small><div id="boardRows" style="max-height:45dvh;overflow:auto"></div>`;
  board.querySelector('summary').after(box);
  $('suggestionSubmit').textContent='Save privately';
- const publish=document.createElement('button');publish.type='button';publish.className='primary';publish.textContent='Submit publicly';$('suggestionForm').append(publish);
+ const publish=document.createElement('button');publish.type='button';publish.className='primary';publish.textContent='Publish publicly';$('suggestionForm').append(publish);
  const outKey=routineKey+'-public-outbox',votesKey=routineKey+'-public-votes';
  let sending=false,loading=false;
  const hashText=async s=>hex(await digest(s));
@@ -2915,7 +2954,7 @@ function mergeRecords(base,local,remote){
    const items=payload?JSON.parse(dec.decode(unb64(payload.split('.')[1]))):[];
    if(!Array.isArray(items))throw Error();
    if(!change||!change(items))return items;
-   const data=b64(enc.encode(JSON.stringify(items)));
+   const data=b64(enc.encode(JSON.stringify(items).padEnd(36,' ')));
    if(data.length>100000)throw Error();
    const put=await api('PUT',auth,{expected:revision,payload:'public.'+data});
    if(put.ok)return items;
@@ -2938,11 +2977,11 @@ function mergeRecords(base,local,remote){
       if(items.length>=100)throw Error();
       items.push({text:item.text});return true
      });
-     stamp(item,'Submitted');suggestionStatus('Submitted for public posting. Check the board later.')
+     stamp(item,'Published');suggestionStatus('Published');if(board.open)loadBoard()
     }
     write(outKey,(read(outKey)||[]).filter(x=>x.id!==entry.id))
    }
-  }catch{suggestionStatus('Queued on this device. Will retry when the app is open.')}finally{sending=false}
+  }catch{suggestionStatus('Queued · Waiting for connection')}finally{sending=false}
  }
  function submitIdea(item){
   if(item.publicState)return;
@@ -2952,11 +2991,11 @@ function mergeRecords(base,local,remote){
  }
  board.addEventListener('click',e=>{
   const item=suggestionSaved.items.find(x=>x.id===e.target.dataset?.publishId);
-  if(item&&confirm('Publish this suggestion publicly on GitHub? Remove personal or health details first.'))submitIdea(item)
+  if(item)submitIdea(item)
  });
  publish.onclick=()=>{
   const text=$('suggestionText').value.trim();
-  if(!text||!confirm('Publish this text publicly on GitHub? Remove personal or health details first.'))return;
+  if(!text)return;
   const before=suggestionSaved.items.length;
   $('suggestionForm').requestSubmit();
   if(suggestionSaved.items.length>before)submitIdea(suggestionSaved.items.at(-1))
@@ -2979,7 +3018,7 @@ function mergeRecords(base,local,remote){
  }
  function showIdea(row,votes){
   const card=document.createElement('article');card.className='suggestion-item';
-  const label=document.createElement('small');label.textContent='#'+row.number+' · '+boardStatus(row);
+  const label=document.createElement('small');label.textContent='#'+row.number+' · '+boardStatus(row).replace(/^Submitted/,'Published');
   const body=document.createElement('p');body.className='suggestion-body';body.textContent=row.body.split('<!-- developer-note -->')[0].split('\n').slice(2).map(s=>s.replace(/^    /,'')).join('\n').trim();
   const button=document.createElement('button');button.className='smallButton';
   const key='ff-public-votes-v1:'+Math.floor(row.number/50);
@@ -3019,12 +3058,8 @@ function mergeRecords(base,local,remote){
   async function check(){
    try{
     if(native&&!window.partnerCameraAvailable)await new Promise(resolve=>setTimeout(resolve,500));
-    let count=0;
-    for(let page=1;page<=10;page++){
-     const list=await getIssues(page);
-     count+=list.filter(row=>isIdea(row)&&row.state==='open'&&boardStatus(row).split(' · ')[0]==='Submitted').length;
-     if(list.length<50)break
-    }
+    const {rows,pending}=await readBoard();
+    const count=pending.length+rows.filter(row=>row.state==='open'&&boardStatus(row).split(' · ')[0]==='Submitted').length;
     write(key,{count});finish(count?count+' suggestion'+(count===1?'':'s')+' awaiting review':'No suggestions awaiting review',count)
    }catch{fallback()}
   }
@@ -3032,20 +3067,47 @@ function mergeRecords(base,local,remote){
  }
  function isIdea(row){return row.user?.login==='github-actions[bot]'&&/^<!-- ff-idea-[a-f0-9]{64} -->/.test(row.body)}
  showBoot();
- async function loadBoard(){
-  if(loading)return;
-  loading=true;$('boardInfo').textContent=' Loading…';
+ // Show public submissions while the scheduled GitHub publisher catches up.
+ // Only GitHub supplies developer statuses. Queue text is rendered as plain text.
+ async function pendingIdeas(rows){
+  const known=new Set(rows.map(x=>x.body.split('\n')[0])),result=[];
+  const days=await Promise.all([0,1].map(back=>publicList('ff-public-ideas-v1:'+new Date(Date.now()-back*86400000).toISOString().slice(0,10)).catch(()=>[])));
+  for(const item of days.flat().slice(0,200)){
+   if(typeof item?.text!=='string'||item.text.length>4000)continue;
+   const text=item.text.trim().normalize('NFC').replace(/\r\n?/g,'\n');
+   const key='<!-- ff-idea-'+await hashText(text)+' -->';
+   if(!text||known.has(key))continue;
+   known.add(key);result.push(text)
+  }
+  return result
+ }
+ async function readBoard(){
+  const rows=[];
+  let failed=false;
   try{
-   const rows=[];
    for(let page=1;page<=10;page++){
     const list=await getIssues(page);
     rows.push(...list.filter(isIdea));
     if(list.length<50)break
    }
+  }catch{failed=true}
+  const pending=await pendingIdeas(rows);
+  if(failed&&!pending.length&&!rows.length)throw Error();
+  return {rows,pending,failed}
+ }
+ async function loadBoard(){
+  if(loading)return;
+  loading=true;$('boardInfo').textContent=' Loading…';
+  try{
+   const {rows,pending,failed}=await readBoard();
    $('boardRows').replaceChildren();const votes=new Map();
+   for(const text of pending){
+    const card=document.createElement('article'),label=document.createElement('small'),body=document.createElement('p');
+    card.className='suggestion-item';label.textContent='Published';body.className='suggestion-body';body.textContent=text;card.append(label,body);$('boardRows').append(card)
+   }
    rows.sort((a,b)=>Number(boardStatus(b).startsWith('Submitted'))-Number(boardStatus(a).startsWith('Submitted')));
    for(const row of rows)showIdea(row,votes);
-   $('boardInfo').textContent=rows.length?' '+rows.length+' public suggestions':' No published suggestions yet.'
+   $('boardInfo').textContent=failed?' Recent posts only':(rows.length+pending.length)?' '+(rows.length+pending.length)+' public suggestions':' No published suggestions yet.'
   }catch{$('boardInfo').textContent=' Board unavailable. Retry later or check for an Android app update.'}finally{loading=false}
  }
  board.addEventListener('toggle',()=>{if(board.open)loadBoard()});

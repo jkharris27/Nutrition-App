@@ -35,7 +35,7 @@ b.day.fuel.length=0;await b.syncPair();assert.equal(b.day.fuel.length,0);
 assert.ok(!JSON.stringify([...records.values()]).includes('lean'));
 const item={id:'one',text:'Improve the chart',private:'never send'};
 a.env.suggestionSaved.items.push(item);a.submitIdea(item);await settle();
-assert.equal(item.publicState,'Submitted');
+assert.equal(item.publicState,'Published');
 const payload=[...records.values()].at(-1).payload;
 assert.deepEqual(JSON.parse(Buffer.from(payload.split('.')[1],'base64url').toString()),[{text:item.text}]);
 assert.equal(a.boardStatus({state:'closed',labels:[{name:'Implemented'}],milestone:{title:'v1.8.3'},closed_at:'2026-12-15T01:00Z'}),'Implemented · v1.8.3 · 2026-12-15');
@@ -75,3 +75,14 @@ for(let y=0;y<n*7;y++)for(let x=0;x<n*7;x++)if(qr.isDark(Math.floor(y/7),Math.fl
 }
 assert.equal(decode(data,width,width).data,code);
 console.log('PASS repeated servings, private fields, delete both offline, cancel, local delete and browser QR roundtrip')
+const c=phone(),d=phone();
+c.startPair(null);await settle();d.startPair(c.dom.pairText.textContent);await settle();await c.syncPair();
+c.shareMeal('fuel');await settle();
+assert.equal(c.day.fuel[0].awaitingPartner,true);
+await d.syncPair();await d.syncPair();await c.syncPair();
+assert.equal(d.day.fuel.length,1);assert.equal(c.day.fuel[0].awaitingPartner,undefined);
+assert.equal(c.day.fuel[0].sharedId,d.day.fuel[0].sharedId);
+const snack={name:'Snack',time:Date.now(),quantity:1};d.day.snacks.push(snack);
+d.partnerFood.queueFood(snack,'snack');await settle();await c.syncPair();
+assert.equal(c.day.snacks.length,1);
+console.log('PASS partner acknowledgement, reverse-direction snack');

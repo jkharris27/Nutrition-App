@@ -15,10 +15,10 @@ async function fetch(url,options){
  records.set(key,{revision:expected+1,payload});return Response.json({})
 }
 function phone(){
- const dom={},store=new Map(),day={fuel:[]};
+ const dom={},store=new Map(),day={fuel:[],snacks:[],condiments:[]};
  const element=()=>({style:{},dataset:{},append(){},after(){},before(){},addEventListener(){},setAttribute(){},replaceChildren(){},querySelector:element,getContext:()=>({fillRect(){}})});
- const env={fetch,crypto,JSON,TextEncoder,TextDecoder,Response,AbortSignal,atob,btoa,document:{body:element(),createElement:element,addEventListener(){}},window:{},routineKey:'fake',addEventListener(){},setTimeout(){},setInterval(){},clearTimeout(){},$:id=>dom[id]??=element(),localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},confirm:()=>true,phoneZone:()=>'UTC',zoneParts:()=>({date:'2026-12-15'}),today:()=> '2026-12-15',activeFoodDate:()=> '2026-12-15',foodDay:()=>day,routineDay:()=>day,mealCounts:()=>({lean:0,fuel:0}),optionalLongDayFueling:()=>false,routineSave(){},renderRoutine(){},newFoodTime:()=>({time:Date.now()}),persistSuggestions(){},renderSuggestions(){},suggestionStatus(){},suggestionSaved:{items:[]}};
- const api=vm.runInNewContext(block('function recordMeal(','\n')+'\n'+block(" const endpoint='https://fuel-forward-record-sync"," const clone=x=>")+block(' const digest=s=>crypto.subtle.digest',' function apply(value,before)')+';({startPair,shareMeal,syncPair,get:()=>pair,submitIdea,boardStatus})',env);
+ const env={routine:{days:{today:day}},fetch,crypto,JSON,TextEncoder,TextDecoder,Response,AbortSignal,atob,btoa,document:{body:element(),createElement:element,addEventListener(){}},window:{},routineKey:'fake',addEventListener(){},setTimeout(){},setInterval(){},clearTimeout(){},$:id=>id==='startupLogo'?null:dom[id]??=element(),localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},confirm:()=>true,phoneZone:()=>'UTC',zoneParts:()=>({date:'2026-12-15'}),today:()=> '2026-12-15',activeFoodDate:()=> '2026-12-15',foodDay:()=>day,routineDay:()=>day,mealCounts:()=>({lean:0,fuel:0}),optionalLongDayFueling:()=>false,routineSave(){},renderRoutine(){},newFoodTime:()=>({time:Date.now()}),persistSuggestions(){},renderSuggestions(){},suggestionStatus(){},suggestionSaved:{items:[]}};
+ const api=vm.runInNewContext(block('function recordMeal(','\n')+'\n'+block(" const endpoint='https://fuel-forward-record-sync"," const clone=x=>")+block(' const digest=s=>crypto.subtle.digest',' function apply(value,before)')+';({partnerFood,startPair,shareMeal,syncPair,get:()=>pair,submitIdea,boardStatus})',env);
  return {...api,day,dom,env}
 }
 const settle=()=>new Promise(r=>setTimeout(r,60));
@@ -40,3 +40,38 @@ const payload=[...records.values()].at(-1).payload;
 assert.deepEqual(JSON.parse(Buffer.from(payload.split('.')[1],'base64url').toString()),[{text:item.text}]);
 assert.equal(a.boardStatus({state:'closed',labels:[{name:'Implemented'}],milestone:{title:'v1.8.3'},closed_at:'2026-12-15T01:00Z'}),'Implemented · v1.8.3 · 2026-12-15');
 console.log('PASS pairing, privacy, offline retry, independent removal, deduplication, board payload and status');
+const extra={name:'Dressing',quantity:2,grams:3,notes:'secret',photo:'private',time:Date.now()};
+for(let i=0;i<2;i++){
+ const entry={...extra};a.day.condiments.push(entry);
+ a.partnerFood.queueFood(entry,'condiment');await settle();await b.syncPair()
+}
+assert.equal(b.day.condiments.length,2);
+assert.equal(b.day.condiments[0].quantity,2);
+assert.equal(b.day.condiments[0].grams,3);
+assert.equal(b.day.condiments[0].notes,undefined);
+assert.equal(b.day.condiments[0].photo,undefined);
+function remove(phone,list,index,button){
+ const buttons=[{style:{}},{style:{}},{style:{}}];
+ phone.env.document.createElement=()=>({querySelectorAll:()=>buttons,querySelector:()=>({}),showModal(){},close(){}});
+ phone.env.originalLabel=()=> 'today';
+ phone.partnerFood.requestRemoval(list[index],list,{close(){}});
+ assert.equal(buttons[1].disabled,false);
+ buttons[button].onclick()
+}
+remove(b,b.day.condiments,0,2);assert.equal(b.day.condiments.length,2);
+offline=true;remove(b,b.day.condiments,0,1);await settle();assert.equal(b.day.condiments.length,1);
+offline=false;await b.syncPair();await a.syncPair();
+assert.equal(a.day.condiments.length,1);assert.equal(a.day.condiments[0].sharedId,b.day.condiments[0].sharedId);
+remove(a,a.day.condiments,0,0);await a.syncPair();await b.syncPair();
+assert.equal(a.day.condiments.length,0);assert.equal(b.day.condiments.length,1);
+const qrLib=readFileSync(new URL('../vendor/jsQR.js',import.meta.url),'utf8');
+const decode=vm.runInNewContext(qrLib+';this.jsQR');
+const QR=vm.runInNewContext(block(' function inviteEncoder(){',' function apply(value,before)')+';inviteEncoder()');
+const qr=new QR(0,1),code='FFP1-0123456789abcdef0123456789abcdef';
+qr.addData(code);qr.make();
+const n=qr.getModuleCount(),width=(n+8)*7,data=new Uint8ClampedArray(width*width*4).fill(255);
+for(let y=0;y<n*7;y++)for(let x=0;x<n*7;x++)if(qr.isDark(Math.floor(y/7),Math.floor(x/7))){
+ const i=((y+28)*width+x+28)*4;data.fill(0,i,i+3)
+}
+assert.equal(decode(data,width,width).data,code);
+console.log('PASS repeated servings, private fields, delete both offline, cancel, local delete and browser QR roundtrip')

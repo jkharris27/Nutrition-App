@@ -484,11 +484,12 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) acceptWidgetIntent(intent)
         web = WebView(this)
         if (savedInstanceState == null) acceptScaleShare(intent)
-        val splash = android.widget.TextView(this).apply {
-            text = "Fuel Forward"
-            textSize = 26f
-            gravity = android.view.Gravity.CENTER
-            setTextColor(android.graphics.Color.WHITE)
+        val splash = android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.fuel_forward_icon)
+            contentDescription = "Fuel Forward"
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            val padding = ((resources.displayMetrics.widthPixels - 112 * resources.displayMetrics.density) / 2).toInt().coerceAtLeast(0)
+            setPadding(padding, 0, padding, 0)
             setBackgroundColor(android.graphics.Color.rgb(16, 25, 28))
         }
         val rootLayout = android.widget.FrameLayout(this)

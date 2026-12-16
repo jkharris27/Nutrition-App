@@ -120,6 +120,7 @@ let timer=null,interval=null;function closeTimer(){clearInterval(interval);inter
 function download(name,type,text){if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'export',name,mime:type,text}));return}let u=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};const stamp=(d,t)=>iso(d).replaceAll('-','')+'T'+t.replace(':','')+'00';$('calendar').onclick=()=>{let s=$('remind').value||state.remind;if(!s)return;state.remind=s;save();let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Fuel Forward//Workout Reminder//EN','CALSCALE:GREGORIAN'];for(let i=0;i<count();i++){let d=dateAt(i),t=targets(i),desc=names.map((n,j)=>n+' '+(timed[j]?duration(t[j]):t[j]+' reps')).join(' / ');let dt=stamp(d,s);lines.push('BEGIN:VEVENT',`UID:step-it-up-${state.start}-${i}@local`,`DTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'')}`,`DTSTART:${dt}`,'DURATION:PT15M',`SUMMARY:Fuel Forward - Day ${challengeDayNumber(workoutRows()[i])}`,`DESCRIPTION:${desc}`,'BEGIN:VALARM','TRIGGER:PT0M','ACTION:DISPLAY','DESCRIPTION:Time for your daily workout','END:VALARM','END:VEVENT')}lines.push('END:VCALENDAR');let folded=lines.map(l=>l.match(/.{1,73}/g).join('\r\n ')).join('\r\n')+'\r\n';download('step-it-up-reminders.ics','text/calendar',folded)};$('csv').onclick=()=>{let rows=[['Date','Day','Status',...names.map(n=>n+' target'),...names.map(n=>n+' completed'),...names.map(n=>n+' session 1'),...names.map(n=>n+' session 2')]];for(let i=0;i<count();i++){let l=log(i);rows.push([iso(dateAt(i)),challengeDayNumber(workoutRows()[i]),l.rest?'Rest':workoutComplete(l)?'Complete':workoutHasChecks(l)?'Partial':'Not completed',...targets(i),...workoutChecks(l).map(x=>x?'Yes':'No'),...l.checks.map(x=>x?'Yes':'No'),...l.checks2.map(x=>x?'Yes':'No')])}download('step-it-up-log.csv','text/csv',rows.map(r=>r.join(',')).join('\r\n'))};render();save();
 
 // Daily routine, independent of workout start and reset.
+let partnerFood;
 const routineKey='step-it-up-routine-v1';
 let routine={days:{},goal:8000,waterGoal:64,notified:{},snackFavorites:["String cheese","Small bag of nuts"]};try{let r=JSON.parse(localStorage.getItem(routineKey));if(r&&r.days)routine={...routine,...r}}catch(e){}
 routine.extraLimits=routine.extraLimits||{snack:null,condiment:null,carb:null};routine.extraFoods=routine.extraFoods||{snack:[...new Set([...routine.snackFavorites,"Gum"])].map(name=>({name,serving:"",grams:null})),condiment:[]};
@@ -334,7 +335,9 @@ function renderFoodHistory(activeDay){
  let day=historyDate||activeDay,d=foodDay(day),c=mealCounts(d.fuel),target=nextFuel(day,d.fuel,d.snacks),n=Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2));$('foodHistoryDate').max=today()>activeDay?today():activeDay;$('foodHistoryDate').value=day;
  renderNutritionMeter(d,routine.extraLimits,day,activeDay);
  $('fuelList').replaceChildren();let events=d.fuel.map((x,j)=>({label:'✓ '+mealName(d.fuel,j)+(x.name?' · '+x.name:''),kind:'fuel',item:x,list:d.fuel})).concat(d.snacks.map(x=>({label:'Snack · '+x.name,kind:'snack',item:x,list:d.snacks})),d.condiments.map(x=>({label:'Condiment · '+x.name,kind:'condiment',item:x,list:d.condiments}))).sort((a,b)=>a.item.time-b.item.time);
- for(let event of events){let row=document.createElement('div');row.className='fuelRow'+(event.kind==='fuel'?'':' snackRow');let a=document.createElement('span'),b=document.createElement('small');a.textContent=event.label+((event.item.quantity??1)!==1?' · '+num(event.item.quantity)+' servings':'');b.textContent=originalLabel(event.item)+(event.item.zoneEstimated?' *':'');if(event.item.zoneEstimated)b.title='Original time zone was not recorded; current zone was assumed during update.';row.append(a,b);row.tabIndex=0;row.setAttribute('role','button');row.style.cursor='pointer';row.onclick=()=>editFoodEntry(event.item,event.list,day);row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();row.click()}};$('fuelList').append(row)}
+ for(let event of events){let row=document.createElement('div');row.className='fuelRow'+(event.kind==='fuel'?'':' snackRow');let a=document.createElement('span'),b=document.createElement('small');a.textContent=event.label+((event.item.quantity??1)!==1?' · '+num(event.item.quantity)+' servings':'');b.textContent=originalLabel(event.item)+(event.item.zoneEstimated?' *':'');if(event.item.zoneEstimated)b.title='Original time zone was not recorded; current zone was assumed during update.';row.append(a);
+ if(event.item.sharedId){const tag=document.createElement('small');tag.className='syncPill';tag.textContent=event.item.sharePending?'Waiting to sync':'✓ Synced';row.append(tag)}
+ row.append(b);row.tabIndex=0;row.setAttribute('role','button');row.style.cursor='pointer';row.onclick=()=>editFoodEntry(event.item,event.list,day);row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();row.click()}};$('fuelList').append(row)}
  if(day===activeDay&&!plannedMealsComplete(d.fuel)){for(let j=n;j<meals.length;j++){let row=document.createElement('div');row.className='fuelRow'+(j===n?' current':'');let a=document.createElement('span'),b=document.createElement('small');a.textContent=j===n?'Next '+nextName(d.fuel):meals[j].name;b.textContent=timeLabel(futureMealTarget(target,j-n))+(j===n?' target':' estimated');row.append(a,b);$('fuelList').append(row)}}else if(!events.length){$('fuelList').textContent='No food logged for this date.'}
 }
 let lastMeterMinute=-1;
@@ -347,8 +350,8 @@ function editFoodEntry(item,list,day){
  kind.value=originalKind;date.value=item?(item.localDate||p.date):day;time.value=String(p.h).padStart(2,'0')+':'+String(p.m).padStart(2,'0');zone.value=z;quantity.value=item?.quantity??1;food.value=item?.name||'';grams.value=item?.grams??'';
  for(let tz of [...new Set([z,phoneZone(),...(Intl.supportedValuesOf?Intl.supportedValuesOf('timeZone'):['America/New_York','America/Chicago','America/Denver','America/Los_Angeles','UTC'])])]){let o=document.createElement('option');o.value=tz;dlg.querySelector('datalist').append(o)}
  function fields(){let extra=kind.value==='snack'||kind.value==='condiment';dlg.querySelector('[data-extra]').hidden=!extra;food.required=extra}kind.onchange=fields;fields();dlg.querySelector('[data-delete]').hidden=!item;
- form.onsubmit=e=>{e.preventDefault();try{let [h,m]=time.value.split(':').map(Number),tz=zone.value.trim(),unchanged=item&&date.value===(item.localDate||p.date)&&h===p.h&&m===p.m&&tz===z,t=unchanged?item.time:zoneStamp(date.value,h,m,tz);if(t>Date.now()+60000)throw Error('Choose a time that has already occurred.');let destination=item&&date.value===(item.localDate||p.date)?day:date.value,nd=foodDay(destination),k=kind.value,arr=k==='fuel'||k==='lean'?nd.fuel:k==='snack'?nd.snacks:nd.condiments,entry={...(item||{}),time:t,zone:tz,localDate:date.value,quantity:quantity.valueAsNumber};if(!unchanged)delete entry.zoneEstimated;if(k==='fuel'||k==='lean'){entry.type=k;if(!item?.name){delete entry.name;delete entry.grams}}else{delete entry.type;entry.name=food.value.trim();entry.grams=grams.value===''?null:grams.valueAsNumber}if(item&&list.includes(item))list.splice(list.indexOf(item),1);arr.push(entry);arr.sort((a,b)=>a.time-b.time);routineSave();historyDate=destination===activeFoodDate()?null:destination;dlg.close();renderRoutine()}catch(err){dlg.querySelector('[data-error]').textContent=err.message}};
- dlg.querySelector('[data-delete]').onclick=()=>{if(item&&confirm('Delete this food entry?')){list.splice(list.indexOf(item),1);routineSave();dlg.close();renderRoutine()}};dlg.querySelector('[data-close]').onclick=()=>dlg.close();dlg.onclose=()=>dlg.remove();dlg.showModal()
+ form.onsubmit=e=>{e.preventDefault();try{let [h,m]=time.value.split(':').map(Number),tz=zone.value.trim(),unchanged=item&&date.value===(item.localDate||p.date)&&h===p.h&&m===p.m&&tz===z,t=unchanged?item.time:zoneStamp(date.value,h,m,tz);if(t>Date.now()+60000)throw Error('Choose a time that has already occurred.');let destination=item&&date.value===(item.localDate||p.date)?day:date.value,nd=foodDay(destination),k=kind.value,arr=k==='fuel'||k==='lean'?nd.fuel:k==='snack'?nd.snacks:nd.condiments,entry={...(item||{}),time:t,zone:tz,localDate:date.value,quantity:quantity.valueAsNumber};if(!unchanged)delete entry.zoneEstimated;if(k==='fuel'||k==='lean'){entry.type=k;if(!item?.name){delete entry.name;delete entry.grams}}else{delete entry.type;entry.name=food.value.trim();entry.grams=grams.value===''?null:grams.valueAsNumber}if(item&&!list.includes(item))throw Error('This entry was removed. Close and reopen history.');if(item)list.splice(list.indexOf(item),1);arr.push(entry);arr.sort((a,b)=>a.time-b.time);routineSave();historyDate=destination===activeFoodDate()?null:destination;dlg.close();renderRoutine()}catch(err){dlg.querySelector('[data-error]').textContent=err.message}};
+ dlg.querySelector('[data-delete]').onclick=()=>{if(item)partnerFood.requestRemoval(item,list,dlg)};dlg.querySelector('[data-close]').onclick=()=>dlg.close();dlg.onclose=()=>dlg.remove();dlg.showModal()
 }
 let extraKind='snack',extraSessionCounts=new Map();const limitFields={snack:'snackLimit',condiment:'condimentLimit',carb:'carbLimit'};
 function extraStats(d){let all=[...d.snacks,...d.condiments],sum=a=>a.reduce((n,x)=>n+(x.quantity??1),0);return {snack:sum(d.snacks),condiment:sum(d.condiments),carb:all.reduce((n,x)=>n+(x.grams??0)*(x.quantity??1),0),unknown:all.filter(x=>x.grams==null).length}}
@@ -973,8 +976,10 @@ function renderExtraBreakdown(d,l,meter){
 
 // Legacy custom allowance data is preserved but no longer used.
 function alertExtras(before,after){let newly=after.over.filter(x=>!before.over.some(y=>y===x));if(!newly.length)return;try{navigator.vibrate?.([200,100,200]);if('Notification'in window&&Notification.permission==='granted')new Notification('Fuel Forward · Extra limit exceeded',{body:newly.join(' • ')})}catch(e){}}
-function logExtra(food,quantity=1){let d=routineDay(),before=extraMessages(d),entries=extraKind==='snack'?d.snacks:d.condiments;entries.push({...food,quantity,...newFoodTime()});const itemKey=extraKind+':'+food.name.trim().toLowerCase(),total=(extraSessionCounts.get(itemKey)||0)+quantity;extraSessionCounts.set(itemKey,total);routineSave();renderRoutine();const notice=$('extraLogged');if(notice)notice.textContent='Logged '+num(total)+' × '+food.name;alertExtras(before,extraMessages(d))}
-function openExtra(kind){if(!$('snackDialog').open||extraKind!==kind)extraSessionCounts.clear();extraKind=kind;$('extraLogged').textContent='';$('snackTitle').textContent=kind==='snack'?'Log snack or gum':'Log condiment';$('snackOptions').replaceChildren();for(let food of routine.extraFoods[kind]){let b=document.createElement('button');b.type='button';b.textContent=food.name+(food.serving?' · '+food.serving:'')+' · '+(food.grams==null?'carbs unknown':(food.estimated?'~':'')+num(food.grams)+' g carbs');b.onclick=()=>logExtra(food);$('snackOptions').append(b)}$('snackCustom').value='';$('extraServing').value='';$('extraGrams').value='';$('extraQuantity').value=1;$('extraDetails').open=!routine.extraFoods[kind].length;if(!$('snackDialog').open)$('snackDialog').showModal()}
+function logExtra(food,quantity=1,sharing=$('snackDialog').shareWith){
+ if(sharing&&sharing!==partnerFood.active()){alert('Partner disconnected. Reopen to log privately.');return}
+ let d=routineDay(),before=extraMessages(d),entries=extraKind==='snack'?d.snacks:d.condiments;const entry={...food,quantity,...newFoodTime()};entries.push(entry);const itemKey=extraKind+':'+food.name.trim().toLowerCase(),total=(extraSessionCounts.get(itemKey)||0)+quantity;extraSessionCounts.set(itemKey,total);routineSave();renderRoutine();const notice=$('extraLogged');if(notice)notice.textContent='Logged '+num(total)+' × '+food.name;if(sharing&&!partnerFood.queueFood(entry,extraKind))notice.textContent='Logged on this phone only';alertExtras(before,extraMessages(d))}
+function openExtra(kind,shared=false){$('snackDialog').shareWith=shared===true?partnerFood.active():null;if(!$('snackDialog').open||extraKind!==kind)extraSessionCounts.clear();extraKind=kind;$('extraLogged').textContent='';$('snackTitle').textContent=kind==='snack'?'Log snack or gum':'Log condiment';if(shared===true)$('snackTitle').textContent+=' · For both';$('snackOptions').replaceChildren();for(let food of routine.extraFoods[kind]){let b=document.createElement('button');b.type='button';b.textContent=food.name+(food.serving?' · '+food.serving:'')+' · '+(food.grams==null?'carbs unknown':(food.estimated?'~':'')+num(food.grams)+' g carbs');b.onclick=()=>logExtra(food);$('snackOptions').append(b)}$('snackCustom').value='';$('extraServing').value='';$('extraGrams').value='';$('extraQuantity').value=1;$('extraDetails').open=!routine.extraFoods[kind].length;if(!$('snackDialog').open)$('snackDialog').showModal()}
 function readExtra(){let name=$('snackCustom').value.trim();if(!name)return null;return {name,serving:$('extraServing').value.trim(),grams:$('extraGrams').value===''?null:$('extraGrams').valueAsNumber}}
 $('snackNow').onclick=()=>openExtra('snack');$('condimentNow').onclick=()=>openExtra('condiment');$('snackClose').onclick=()=>$('snackDialog').close();$('snackForm').onsubmit=e=>{e.preventDefault();let f=readExtra();if(f)logExtra(f,$('extraQuantity').valueAsNumber)};$('snackFavorite').onclick=()=>{if(!$('snackForm').reportValidity())return;let f=readExtra();if(!f)return;let a=routine.extraFoods[extraKind],i=a.findIndex(x=>x.name.toLowerCase()===f.name.toLowerCase());if(i<0)a.push(f);else a[i]=f;routineSave();openExtra(extraKind);$('extraLogged').textContent='Favorite saved.'};
 const fuelAlarmStartup=Date.now();
@@ -1958,8 +1963,13 @@ function scanControls(){
  $('mealRecalculate').disabled=busy||!$('mealCorrection').value.trim();
  for(const id of ['scanLog','scanSave','scanBoth'])$(id).disabled=busy||editing;
 }
-function openFoodScanner(){
- if($('scanFoodDialog').open)return;$('scanFoodForm').reset();$('scanSaved').replaceChildren();$('scanBarcode').value='';$('scanMealNotes').value='';$('scanBarcodeState').textContent='';$('scanFallback').open=true;$('scanMealSection').open=false;$('scanMealEstimate').hidden=true;$('scanMealEstimate').textContent='';$('scanFrontText').textContent='';$('scanFrontDetails').hidden=true;$('scanFrontDetails').open=false;$('scanRawDetails').open=false;$('scanNameChoices').replaceChildren();$('scanFrontState').textContent='';$('scanLabelState').textContent='';scanPending=null;scanMeta={};scanLabel={};for(const k of scanFields)setScanField(k,'','unknown');clearMealPhoto();
+function openFoodScanner(shared=false){
+ if($('scanFoodDialog').open)return;
+ $('scanFoodDialog').shareWith=shared===true?partnerFood.active():null;
+ $('scanFoodTitle').textContent=shared===true?'Scan food · For both':'Scan food';
+ $('scanLog').textContent=shared===true?'Log for both':'Log now';
+ $('scanBoth').textContent=shared===true?'Log for both + save':'Log + save';
+ $('scanFoodForm').reset();$('scanSaved').replaceChildren();$('scanBarcode').value='';$('scanMealNotes').value='';$('scanBarcodeState').textContent='';$('scanFallback').open=true;$('scanMealSection').open=false;$('scanMealEstimate').hidden=true;$('scanMealEstimate').textContent='';$('scanFrontText').textContent='';$('scanFrontDetails').hidden=true;$('scanFrontDetails').open=false;$('scanRawDetails').open=false;$('scanNameChoices').replaceChildren();$('scanFrontState').textContent='';$('scanLabelState').textContent='';scanPending=null;scanMeta={};scanLabel={};for(const k of scanFields)setScanField(k,'','unknown');clearMealPhoto();
  const last=routine.lastScanDiagnostics;$('scanRawText').textContent=last?'Previous scan (not applied to this food):\n'+last.text:'';$('scanRawDetails').hidden=!last;
  $('scanStatus').textContent=scanBarcodeSupported?'Choose a barcode, nutrition label, or meal photo.':window.ThriveHealth?'Install the latest Android APK for barcode and meal scanning.':'Look up UPC digits or choose a barcode photo on supported browsers. Photograph the label or enter values manually.';
  $('scanFoodDialog').showModal();scanControls();
@@ -2199,8 +2209,12 @@ function finishFoodScan(mode){
  if(food.grams===null&&!confirm(food.gramsUpperBound!=null?'Less-than carbs will be saved as a bound. Continue?':'Total carbs are unknown. Continue without guessing?'))return;
  if(mode!=='log'){const list=scanCatalog(kind),idx=scanCatalogIndex(list,food);if(idx>=0&&!confirm('Replace the matching saved item?'))return;}
  if(mode!=='save'){
-  if(kind==='fuel'||kind==='lean'){if(!recordMeal(kind,food,quantity))return}
-  else{const previous=extraKind;extraKind=kind;try{logExtra(food,quantity)}finally{extraKind=previous}}
+  const sharing=$('scanFoodDialog').shareWith;
+  if(sharing&&sharing!==partnerFood.active()){$('scanStatus').textContent='Partner disconnected. Reopen to log privately.';return}
+  if(kind==='fuel'||kind==='lean'){const id=sharing?crypto.randomUUID():null;
+   if(!recordMeal(kind,food,quantity,id))return;
+   if(sharing){const entry=routineDay().fuel.find(x=>x.sharedId===id);delete entry.sharedId;if(!partnerFood.queueFood(entry,kind)){routineSave();renderRoutine()}}}
+  else{const previous=extraKind;extraKind=kind;try{logExtra(food,quantity,sharing)}finally{extraKind=previous}}
  }
  if(mode!=='log'){const list=scanCatalog(kind),idx=scanCatalogIndex(list,food);if(idx<0)list.push(food);else list[idx]=food;routineSave();renderScanCatalog()}
  $('scanStatus').textContent=mode==='save'?'Saved to catalog.':mode==='log'?'Food logged.':'Food logged and saved to catalog.';
@@ -2609,18 +2623,23 @@ function mergeRecords(base,local,remote){
  const token=()=>hex(crypto.getRandomValues(new Uint8Array(16)));
  const partnerPane=document.createElement('details');
  partnerPane.innerHTML=`<summary>Partner Sync</summary>
- <p>Tap for yourself. Hold Fueling or Lean &amp; Green to share just that meal type and time. Each person can edit their own log. Open Fuel Forward on both phones to sync.</p>
- <div id="pairSetup"><button id="pairStart">Create invitation</button> <button id="pairScan">Scan QR</button>
+ <p>Tap for yourself. Hold any food button for both. Shared entries include the food, time, serving and nutrition. Photos and notes stay private. Each person can edit their own log. Open Fuel Forward on both phones to sync.</p>
+ <p id="pairMessage" role="status"></p><div id="pairSetup"><p>1. On one phone, show the invitation.</p><button id="pairStart">Show my QR code</button><p>2. On the other phone, scan it.</p><button id="pairScan">Scan partner’s QR code</button>
+ <div id="pairCamera" hidden><video id="pairVideo" autoplay muted playsinline style="width:100%;max-height:32vh"></video><button id="pairCancel">Stop camera</button></div>
+ <label id="photoLabel">Or choose a QR photo<input id="pairPhoto" type="file" accept="image/*" style="max-width:100%"></label>
  <label>Partner invitation<input autocomplete="off" spellcheck="false" id="pairInput" placeholder="FFP1-…" style="width:100%"></label><button id="pairJoin">Join partner</button></div>
  <div id="pairInvite" hidden><p>Have your partner scan this private code within 15 minutes. Anyone with it can join until paired.</p><div id="pairQr"></div><code id="pairText" style="overflow-wrap:anywhere;user-select:all"></code></div>
- <p id="pairStatus" role="status"></p><button id="pairRefresh">Sync now</button> <button id="pairStop">Disconnect</button>`;
+ <button id="pairRefresh">Sync now</button> <button id="pairStop">Disconnect</button>`;
  $('suggestionsSettings').before(partnerPane);
  const notice=document.createElement('div');notice.setAttribute('role','status');notice.hidden=true;
  notice.style.cssText='position:fixed;bottom:12vh;left:50%;transform:translateX(-50%);background:#e1fff4;color:#10352f;padding:12px 16px;border-radius:16px;z-index:200;width:max-content;max-width:88vw;box-shadow:0 3px 18px #0006';
  document.body.append(notice);
- function toast(s){clearTimeout(noticeTimer);notice.textContent=s;notice.hidden=false;noticeTimer=setTimeout(()=>notice.hidden=true,3400)}
+ function toast(s){
+  if($('snackDialog').open&&$('snackDialog').shareWith)$('extraLogged').textContent=s;
+  if($('settings').open&&partnerPane.open)$('pairMessage').textContent=s;
+  clearTimeout(noticeTimer);notice.textContent=s;notice.hidden=false;noticeTimer=setTimeout(()=>notice.hidden=true,4700)}
  function pairUI(s){
-  $('pairStatus').textContent=s;
+  $('pairMessage').textContent=s;
   $('pairSetup').hidden=!!pair;
   $('pairRefresh').hidden=$('pairStop').hidden=!pair;
   const show=pair?.host&&!pair.ready&&pair.expires>Date.now()&&pair.created;
@@ -2642,32 +2661,135 @@ function mergeRecords(base,local,remote){
  }
  function startPair(code){
   if(pair)return;
+  stopCamera();
   if(code!==null&&!/^FFP1-[a-f0-9]{32}$/.test(code))return pairUI('Use a Partner Sync invitation, not a personal backup code.');
   const p={host:code===null,id:token(),secret:code===null?token():code.slice(5),expires:Date.now()+900000,out:[],seen:[]};
-  write(pairKey,p);pair=p;$('pairInput').value='';pairUI('Connecting…');syncPair()
+  write(pairKey,p);pair=p;$('pairInput').value='';pairUI(code===null?'Creating private invitation…':'Code received · Connecting both phones…');syncPair()
  }
  $('pairStart').onclick=()=>startPair(null);
  $('pairJoin').onclick=()=>startPair($('pairInput').value.trim());
  $('pairRefresh').onclick=()=>syncPair();
+ // iOS can read frames from the camera even without BarcodeDetector.
+ let readerLoad,camera,cycle=0;
+ function reader(){
+  if(!readerLoad)readerLoad=new Promise((resolve,reject)=>{
+   const script=document.createElement('script');script.src=location.pathname.includes('/web-test/')?'../vendor/jsQR.js':'vendor/jsQR.js';
+   script.onload=()=>resolve(window.jsQR);script.onerror=()=>{readerLoad=null;reject(Error('QR reader unavailable'))};
+   document.head.append(script)
+  });
+  return readerLoad
+ }
+ function stopCamera(){
+  cycle++;camera?.getTracks().forEach(t=>t.stop());camera=null;
+  $('pairVideo').srcObject=null;$('pairCamera').hidden=true
+ }
+ function decodeInvite(img,w,h,decode){
+  if(!w||!h)return null;
+  const canvas=document.createElement('canvas'),scale=Math.min(1,960/Math.max(w,h));
+  canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
+  const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,canvas.width,canvas.height);
+  const hit=decode(ctx.getImageData(0,0,canvas.width,canvas.height).data,canvas.width,canvas.height,{inversionAttempts:'dontInvert'});
+  return /^FFP1-[a-f0-9]{32}$/.test(hit?.data)?hit.data:null
+ }
+ $('pairCancel').onclick=()=>{stopCamera();pairUI('Scan stopped. You can also use a photo or paste the code.')};
+ $('photoLabel').hidden=native;
+ $('pairPhoto').onchange=async e=>{
+  stopCamera();const input=e.target,file=input.files[0];if(!file)return;
+  const url=URL.createObjectURL(file);
+  try{
+   pairUI('Reading invitation…');const img=new Image();img.src=url;await img.decode();
+   const code=decodeInvite(img,img.naturalWidth,img.naturalHeight,await reader());
+   if(!code)throw Error();startPair(code)
+  }catch{pairUI('No partner QR found. Try a closer photo or paste the code.')}
+  finally{URL.revokeObjectURL(url);input.value=''}
+ };
+ partnerPane.addEventListener('toggle',()=>{if(!partnerPane.open)stopCamera()});
+ $('settings').addEventListener('close',stopCamera);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&camera)stopCamera()});
  $('pairScan').onclick=async()=>{
-  if(native&&!window.partnerCameraAvailable)return pairUI('Install Android 1.8.3 to scan here, or paste the invitation.');
-  if(native){pairUI('Take a photo of the partner QR. If unavailable, paste the invitation.');nativeNotify('scanFoodCamera',{id:987654321,target:'partner'});return}
-  if(!globalThis.BarcodeDetector)return pairUI('Use your phone camera to copy the QR text and paste the invitation here.');
-  const file=document.createElement('input');file.type='file';file.accept='image/*';file.setAttribute('capture','environment');
-  file.onchange=async()=>{try{const img=await createImageBitmap(file.files[0]);const [hit]=await new BarcodeDetector({formats:['qr_code']}).detect(img);img.close();startPair(hit.rawValue)}catch{pairUI('Could not read QR. Paste the invitation instead.')}};
-  file.click()
+  if(native&&!window.partnerCameraAvailable)return pairUI('Install Android 1.8.3 or later to scan here, or paste the invitation.');
+  if(native){pairUI('Take a photo of the partner QR.');nativeNotify('scanFoodCamera',{id:987654321,target:'partner'});return}
+  stopCamera();const current=cycle;
+  pairUI('Allow camera access, then point at your partner’s QR code.');
+  try{
+   const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+   if(current!==cycle||pair){stream.getTracks().forEach(t=>t.stop());return}
+   camera=stream;$('pairCamera').hidden=false;const video=$('pairVideo');
+   video.muted=true;video.playsInline=true;video.srcObject=stream;await video.play();
+   const decode=await reader();
+   function frame(){
+    if(current!==cycle)return;
+    let code;
+    try{code=decodeInvite(video,video.videoWidth,video.videoHeight,decode)}catch{}
+    if(code){stopCamera();startPair(code);return}
+    setTimeout(frame,260)
+   }
+   frame()
+  }catch{if(current===cycle){stopCamera();pairUI('Camera unavailable. Choose a QR photo below or paste the invitation.')}}
  };
  $('pairStop').onclick=()=>{
   if(!confirm('Disconnect this device? Queued shares will stop. Your own meal log stays.'))return;
   const old=pair;pair=null;localStorage.removeItem(pairKey);pairUI('Disconnected on this device.');
   if(old?.ready)exchange(old,true).catch(()=>pairUI('Disconnected locally. Your partner may need to disconnect too.'))
  };
- function sameMeal(a,b){return a.type===b.type&&Math.abs(a.time-b.time)<600000}
- function combineMeals(existing,added,now){
-  const result=existing.filter(x=>x.time>now-30*86400000);
-  for(const item of added)if(!result.some(x=>x.id===item.id||sameMeal(x,item)))result.push(item);
-  return result.slice(-300)
+ function isMain(type){return type==='fuel'||type==='lean'}
+ function sameMeal(a,b){return isMain(a.type)&&a.type===b.type&&Math.abs(a.time-b.time)<600000}
+ function foodFields(x){
+  const result={};
+  for(const field of ['name','serving'])if(typeof x[field]==='string')result[field]=x[field].slice(0,200);
+  for(const key of ['quantity','calories','grams','fiber','sugar','protein','fat','sugarAlcohol']){
+   for(const field of [key,key+'UpperBound'])if(x[field]===null||Number.isFinite(x[field]))result[field]=x[field]
+  }
+  if(x.estimated===true)result.estimated=true;
+  return result
  }
+ function foodLabel(x){return x.name||({fuel:'Fueling',lean:'Lean & Green',condiment:'Condiment',snack:'Snack'})[x.type]||'Food'}
+ function findShared(id){
+  for(const d of Object.values(routine.days)){
+   for(const list of [d.fuel,d.snacks,d.condiments]){
+    const item=list?.find(x=>x?.sharedId===id);
+    if(item)return {list,item}
+   }
+  }
+ }
+ function enqueue(p,event){
+  p.out.push(event);
+  try{write(pairKey,p)}catch{p.out.pop();alert('Unable to save the sync request. Check device storage.');return false}
+  return true
+ }
+ function requestRemoval(item,list,dlg){
+  const p=pair;
+  const remove=both=>{
+   const index=list.indexOf(item);
+   if(index<0){dlg.close();return}
+   if(both){
+    if(!p?.ready||pair!==p)return alert('Partner disconnected. No changes made.');
+    if(!enqueue(p,{id:token(),by:p.id,type:'remove',target:item.sharedId,time:Date.now()}))return
+   }
+   list.splice(index,1);routineSave();dlg.close();renderRoutine();
+   if(both){toast('Removed here · Partner deletion queued');syncPair()}
+   else if(item.sharedId)toast('Removed from your log only')
+  };
+  if(!item.sharedId){if(confirm('Delete this food entry?'))remove(false);return}
+  const panel=document.createElement('dialog');
+  panel.innerHTML='<h2>Delete synced food?</h2><p></p><button class="wide">Delete just for me</button><button class="wide">Delete for both</button><button class="wide">Cancel</button>';
+  const [mine,both,cancel]=panel.querySelectorAll('button');
+  const linked=p?.ready&&(p.seen.includes(item.sharedId)||p.out.some(x=>x.id===item.sharedId));
+  both.disabled=!linked;
+  panel.querySelector('p').textContent=foodLabel(item)+' · '+originalLabel(item)+(linked?' — Deleting for both also removes your partner’s copy when they sync.':' — This entry is not linked to the current partner.');
+  for(const button of [mine,both,cancel])button.style.marginTop='8px';
+  mine.onclick=()=>{panel.close();remove(false)};
+  both.onclick=()=>{panel.close();remove(true)};
+  cancel.onclick=()=>panel.close();panel.onclose=()=>panel.remove();document.body.append(panel);panel.showModal()
+ }
+ function queueFood(item,type){
+  const p=pair;if(!p?.ready)return false;
+  const id=token();
+  if(!enqueue(p,{id,by:p.id,type,time:item.time,...foodFields(item)}))return false;
+  item.sharedId=id;item.sharePending=true;
+  routineSave();renderRoutine();toast('✓ '+foodLabel(item)+' logged here · Waiting to sync');syncPair();return true
+ }
+ partnerFood={requestRemoval,queueFood,active:()=>pair?.ready?pair.id:null};
  async function exchange(p,stop=false){
   const {auth,aes}=await keys('meal-pair-v1:'+p.secret);
   const res=await api('GET',auth);if(!res.ok)throw Error();
@@ -2681,9 +2803,21 @@ function mergeRecords(base,local,remote){
   }
   const joining=!p.host&&!room.guest;
   if(joining)room.guest=p.id;
-  const batch=p.out.slice();
+  const batch=p.out.slice(),now=Date.now();
+  const aliases=new Map(),deletions=batch.filter(x=>x.type==='remove');
   if(stop)room={closed:true};
-  else room.meals=combineMeals(room.meals,batch,Date.now());
+  else{
+   room.removed=(room.removed||[]).filter(x=>x.time>now-30*86400000);
+   for(const op of deletions)if(!room.removed.some(x=>x.target===op.target))room.removed.push(op);
+   const removed=new Set(room.removed.map(x=>x.target));
+   room.meals=room.meals.filter(x=>x.time>now-30*86400000&&!removed.has(x.id));
+   for(const event of batch){
+    if(event.type==='remove'||removed.has(event.id))continue;
+    const existing=room.meals.find(x=>x.id===event.id||sameMeal(x,event));
+    if(existing)aliases.set(event.id,existing.id);else room.meals.push(event)
+   }
+   room.meals=room.meals.slice(-300)
+  }
   if(stop||!payload||joining||batch.length){
    const encrypted=await seal(room,aes,revision+1);
    if(!stop&&pair!==p)return;
@@ -2692,24 +2826,38 @@ function mergeRecords(base,local,remote){
   }
   if(stop||p!==pair)return;
   const wasReady=p.ready;p.created=true;p.ready=!!room.guest;
-  let changed=false;
+  let changed=false,received='',deleted=false;
+  for(const x of batch){
+   if(x.type==='remove')continue;
+   const entry=findShared(x.id)?.item;
+   if(entry){entry.sharedId=aliases.get(x.id)||x.id;delete entry.sharePending;changed=true}
+  }
+  for(const op of room.removed||[]){
+   if(p.seen.includes(op.id))continue;
+   const hit=findShared(op.target);
+   if(hit){hit.list.splice(hit.list.indexOf(hit.item),1);deleted=true;changed=true}
+   p.seen.push(op.id)
+  }
   for(const meal of room.meals){
-   if(p.seen.includes(meal.id)||!['lean','fuel'].includes(meal.type)||!Number.isSafeInteger(meal.time)||meal.time>Date.now()+300000)continue;
-   if(meal.by!==p.id){
+   if(p.seen.includes(meal.id)||!['lean','fuel','snack','condiment'].includes(meal.type)||!Number.isSafeInteger(meal.time)||meal.time>Date.now()+300000)continue;
+   if(meal.by!==p.id&&!findShared(meal.id)){
     const zone=phoneZone(),localDate=zoneParts(meal.time,zone).date;
     const d=foodDay(localDate===today()?activeFoodDate():localDate);
-    if(!d.fuel.some(x=>sameMeal(x,meal)||x.sharedId===meal.id)){
-     d.fuel.push({time:meal.time,type:meal.type,zone,localDate,sharedId:meal.id});
-     d.fuel.sort((a,b)=>a.time-b.time);changed=true
+    const list=isMain(meal.type)?d.fuel:meal.type==='snack'?d.snacks:d.condiments;
+    if(!list.some(x=>sameMeal(x,meal))){
+     list.push({...foodFields(meal),time:meal.time,...(isMain(meal.type)?{type:meal.type}:{}),zone,localDate,sharedId:meal.id});
+     list.sort((a,b)=>a.time-b.time);changed=true;received=foodLabel(meal)
     }
    }
    p.seen.push(meal.id)
   }
-  if(changed){routineSave();renderRoutine();toast('Partner meal added ✓')}
-  p.seen=p.seen.slice(-600);p.out=p.out.filter(x=>!batch.includes(x));write(pairKey,p);
-  pairUI(!p.ready?'Waiting for partner…':p.out.length?'Paired · Sending…':'Paired · Synced '+new Date().toLocaleTimeString());
-  if(p.ready&&!wasReady)toast('Partner connected ✓');
-  if(batch.length)toast('Shared meal synced ✓')
+  if(changed){routineSave();renderRoutine()}
+  if(received)toast('✓ '+received+' logged from partner');
+  else if(deleted)toast('✓ Partner removed a synced entry');
+  p.seen=p.seen.slice(-1200);p.out=p.out.filter(x=>!batch.includes(x));write(pairKey,p);
+  pairUI(!p.ready?'Waiting for your partner to scan…':p.out.length?'Paired · Sending…':'✓ Connected · Last sync '+new Date().toLocaleTimeString());
+  if(p.ready&&!wasReady)toast('✓ Connected! Hold a food button to share.');
+  if(batch.length&&!p.out.length)toast(deletions.length?'✓ Deletion synced for both':'✓ '+foodLabel(batch.at(-1))+' logged & synced for both')
  }
  async function syncPair(){
   if(!pair||running)return;
@@ -2717,19 +2865,20 @@ function mergeRecords(base,local,remote){
   try{await exchange(p)}catch{if(p===pair)pairUI(p.out.length?'Saved locally · Waiting to sync':'Waiting for connection · Will retry')}finally{running=false}
  }
  function shareMeal(type){
-  const p=pair;if(!p?.ready)return toast('Pair in Settings to share meals');
+  if(!pair?.ready)return toast('Pair in Settings to share meals');
+  if(type==='scan')return openFoodScanner(true);
+  if(!isMain(type))return openExtra(type,true);
   const d=routineDay();
   if(d.fuel.some(m=>sameMeal(m,{type,time:Date.now()})))return toast('Already logged within 10 minutes');
   const id=token();
   if(!recordMeal(type,null,1,id))return;
   const meal=d.fuel.find(x=>x.sharedId===id);
-  p.out.push({id,by:p.id,type,time:meal.time});
-  try{write(pairKey,p)}catch{toast('Saved locally · Keep app open to sync')}
-  toast('Logged here · Sending to partner…');syncPair()
+  delete meal.sharedId;
+  if(!queueFood(meal,type)){routineSave();renderRoutine();toast('Logged only on this phone')}
  }
- for(const [id,type] of [['fuelNow','fuel'],['leanNow','lean']]){
+ for(const [id,type] of [['fuelNow','fuel'],['leanNow','lean'],['snackNow','snack'],['condimentNow','condiment'],['openFoodScanner','scan']]){
   const b=$(id);let press=null,skip=false;
-  b.style.touchAction='manipulation';b.style.userSelect='none';
+  b.style.touchAction='manipulation';b.style.userSelect='none';b.style.webkitTouchCallout='none';
   b.addEventListener('contextmenu',e=>{if(pair?.ready)e.preventDefault()});
   b.addEventListener('pointerdown',e=>{
    if(!e.isPrimary||e.button!==0)return;
@@ -2741,7 +2890,7 @@ function mergeRecords(base,local,remote){
   b.addEventListener('click',e=>{if(skip&&e.detail!==0){e.preventDefault();e.stopImmediatePropagation()}skip=false},true)
  }
  pairUI(pair?'Connecting…':'Pair once to share individual meals.');
- setInterval(()=>{if(pair&&!document.hidden)syncPair()},15000);
+ setInterval(()=>{if(pair?.ready&&!document.hidden)syncPair()},15000);setInterval(()=>{if(pair&&!pair.ready&&!document.hidden&&pair.expires>Date.now())syncPair()},3000);
  addEventListener('online',syncPair);document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncPair()});
  if(pair)syncPair();
  // Only explicit public submissions leave the device. The public staging
@@ -2850,6 +2999,38 @@ function mergeRecords(base,local,remote){
   };
   card.append(label,body);const note=row.body.split('<!-- developer-note -->')[1]?.trim();if(note){const reply=document.createElement('p');reply.textContent='Developer · '+note;card.append(reply)}card.append(button);$('boardRows').append(card)
  }
+ function showBoot(){
+  const splash=$('startupLogo');if(!splash)return;
+  const status=$('startupStatus'),review=$('startupReview');
+  const key=routineKey+'-review-cache';
+  let timer,closed=false;
+  function dismiss(){closed=true;clearTimeout(timer);splash.remove()}
+  function finish(text,count=0){
+   if(closed)return;
+   status.textContent=text;review.hidden=!count;
+   clearTimeout(timer);timer=setTimeout(dismiss,count?4100:1350)
+  }
+  review.onclick=()=>{dismiss();$('settingsOpen').click();board.open=true;board.scrollIntoView({block:'start'})};
+  $('startupSkip').onclick=dismiss;
+  const previous=read(key);
+  const fallback=()=>finish(previous?'Last check · '+previous.count+' awaiting review':'Suggestions check unavailable',previous?.count);
+  timer=setTimeout(fallback,2600);
+  async function check(){
+   try{
+    if(native&&!window.partnerCameraAvailable)await new Promise(resolve=>setTimeout(resolve,500));
+    let count=0;
+    for(let page=1;page<=10;page++){
+     const list=await getIssues(page);
+     count+=list.filter(row=>isIdea(row)&&row.state==='open'&&boardStatus(row).split(' · ')[0]==='Submitted').length;
+     if(list.length<50)break
+    }
+    write(key,{count});finish(count?count+' suggestion'+(count===1?'':'s')+' awaiting review':'No suggestions awaiting review',count)
+   }catch{fallback()}
+  }
+  check()
+ }
+ function isIdea(row){return row.user?.login==='github-actions[bot]'&&/^<!-- ff-idea-[a-f0-9]{64} -->/.test(row.body)}
+ showBoot();
  async function loadBoard(){
   if(loading)return;
   loading=true;$('boardInfo').textContent=' Loading…';
@@ -2857,10 +3038,11 @@ function mergeRecords(base,local,remote){
    const rows=[];
    for(let page=1;page<=10;page++){
     const list=await getIssues(page);
-    rows.push(...list.filter(x=>x.user?.login==='github-actions[bot]'&&/^<!-- ff-idea-[a-f0-9]{64} -->/.test(x.body)));
+    rows.push(...list.filter(isIdea));
     if(list.length<50)break
    }
    $('boardRows').replaceChildren();const votes=new Map();
+   rows.sort((a,b)=>Number(boardStatus(b).startsWith('Submitted'))-Number(boardStatus(a).startsWith('Submitted')));
    for(const row of rows)showIdea(row,votes);
    $('boardInfo').textContent=rows.length?' '+rows.length+' public suggestions':' No published suggestions yet.'
   }catch{$('boardInfo').textContent=' Board unavailable. Retry later or check for an Android app update.'}finally{loading=false}

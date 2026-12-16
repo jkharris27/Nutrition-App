@@ -68,6 +68,8 @@ internal object FuelAlarms {
         val changed = p.getLong("target", 0L) != target || p.getString("kind", "meal") != kind
         val edit = p.edit().putLong("target", target)
             .putString("kind", kind)
+            .putString("checkin", message.optString("checkin", "").take(600))
+            .putString("fallbackCheckin", message.optString("fallbackCheckin", "").take(600))
             .putLong("fallbackTarget", message.optLong("fallbackTarget", 0L))
             .putBoolean("sound", message.optBoolean("sound", true))
             .putBoolean("vibrate", message.optBoolean("vibrate", true))
@@ -84,7 +86,7 @@ internal object FuelAlarms {
         val p = prefs(c)
         val fallback = p.getLong("fallbackTarget", 0L)
         p.edit().putLong("lastOptional", target).putLong("target", fallback)
-            .putString("kind", "meal").putInt("delivered", 0).putLong("snooze", 0L).apply()
+            .putString("kind", "meal").putString("checkin", p.getString("fallbackCheckin", "") ?: "").putInt("delivered", 0).putLong("snooze", 0L).apply()
         restore(c)
     }
     fun restore(c: Context) {
@@ -146,11 +148,13 @@ internal object FuelAlarms {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val snooze = PendingIntent.getBroadcast(c, 981, Intent(c, FuelAlarmReceiver::class.java)
             .setAction(SNOOZE).putExtra("target", target), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val text = if (optional) "Consider another fueling if you expect to stay awake." else if (strong) "Your next $kind is due." else "Your next $kind is due in about 15 minutes."
+        val base = if (optional) "Consider another fueling if you expect to stay awake." else if (strong) "Your next $kind is due." else "Your next $kind is due in about 15 minutes."
+        val checkin = if (strong && !optional) p.getString("checkin", "").orEmpty() else ""
+        val text = listOf(base, checkin).filter { it.isNotBlank() }.joinToString(" ")
         val n = Notification.Builder(c, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(if (optional) "Still awake?" else if (strong) "Time to fuel!" else "Fueling coming up")
-            .setContentText(text).setContentIntent(open).setAutoCancel(true)
+            .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_REMINDER)
             .addAction(Notification.Action.Builder(null, "Open app", open).build())
             .apply { if (!optional) addAction(Notification.Action.Builder(null, "Snooze 10 min", snooze).build()) }

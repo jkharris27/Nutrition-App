@@ -16,7 +16,7 @@
 
 // The 30-stage challenge adds an introductory workout before the 29 original workouts.
 const original=[ [30,10,10,10,10],[30,10,10,10,10],[45,12,11,10,10],[60,14,12,11,15],[60,16,13,11,15],[60,20,14,12,20],[60,22,15,12,20],[60,24,16,13,25],[120,26,17,13,25],[120,30,18,13,30],[120,32,19,13,35],[120,34,20,14,40],[120,40,21,14,45],[120,42,22,15,50],[120,45,23,15,50],[180,48,24,16,50],[180,50,25,16,60],[180,55,26,16,60],[180,58,27,17,60],[180,60,28,17,60],[180,65,29,17,60],[180,68,30,17,60],[240,70,31,18,90],[240,75,32,18,90],[240,77,33,18,90],[240,80,34,18,90],[240,82,35,18,90],[240,84,36,18,90],[240,88,37,18,90],[300,90,40,18,120] ];
-const names=['Jumping jacks','Crunches','Push-ups','Donkey kicks','Plank'];const timed=[true,false,false,false,true];const $=id=>document.getElementById(id);const key='step-it-up-v1';const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;const parse=s=>{let [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d,12)};const add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n,12);const utc=d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());const diff=(a,b)=>Math.round((utc(a)-utc(b))/86400000);const fmt=(d,opts={month:'short',day:'numeric',year:'numeric'})=>d.toLocaleDateString(undefined,opts);const today=()=>iso(new Date());let state={start:today(),remind:'20:00',logs:{}};try{let s=JSON.parse(localStorage.getItem(key));if(s&&s.start&&s.logs)state=s}catch(e){};function save(){try{localStorage.setItem(key,JSON.stringify(state))}catch(e){$('storageWarning').hidden=false}};function monthEnd(){let d=parse(state.start),last=new Date(d.getFullYear(),d.getMonth()+2,0,12).getDate();return new Date(d.getFullYear(),d.getMonth()+1,Math.min(d.getDate(),last),12)};function baseCount(){return original.length}
+const names=['Jumping jacks','Crunches','Push-ups','Donkey kicks','Plank'];const timed=[true,false,false,false,true];const $=id=>document.getElementById(id);const key='step-it-up-v1';const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;const parse=s=>{let [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d,12)};const add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n,12);const utc=d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());const diff=(a,b)=>Math.round((utc(a)-utc(b))/86400000);const fmt=(d,opts={month:'short',day:'numeric',year:'numeric'})=>d.toLocaleDateString(undefined,opts);const today=()=>iso(new Date());let state={start:today(),remind:'20:00',logs:{}};try{let s=JSON.parse(localStorage.getItem(key));if(s&&s.start&&s.logs)state=s}catch(e){};function save(){try{localStorage.setItem(key,JSON.stringify(state))}catch(e){$('storageWarning').hidden=false}window.ffRefreshFuelCheckin?.()};function monthEnd(){let d=parse(state.start),last=new Date(d.getFullYear(),d.getMonth()+2,0,12).getDate();return new Date(d.getFullYear(),d.getMonth()+1,Math.min(d.getDate(),last),12)};function baseCount(){return original.length}
 // Two independent sessions; either checkbox satisfies its exercise for the daily challenge.
 function workoutChecks(entry){return [0,1,2,3,4].map(j=>!!(entry?.checks?.[j]||entry?.checks2?.[j]))}
 function workoutComplete(entry){return workoutChecks(entry).every(Boolean)}
@@ -346,7 +346,7 @@ function renderFoodHistory(activeDay){
  if(day===activeDay&&!plannedMealsComplete(d.fuel)){for(let j=n;j<meals.length;j++){let row=document.createElement('div');row.className='fuelRow'+(j===n?' current':'');let a=document.createElement('span'),b=document.createElement('small');a.textContent=j===n?'Next '+nextName(d.fuel):meals[j].name;b.textContent=timeLabel(futureMealTarget(target,j-n))+(j===n?' target':' estimated');row.append(a,b);$('fuelList').append(row)}}else if(!events.length){$('fuelList').textContent='No food logged for this date.'}
 }
 let lastMeterMinute=-1;
-function fuelTick(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel,d.snacks),now=Date.now();if(lastRoutineDate!==today()||lastFoodDate!==activeFoodDate()||lastZone!==phoneZone())renderRoutine();let minute=Math.floor(now/60000);if(lastMeterMinute!==minute){lastMeterMinute=minute;const shown=historyDate||day;renderNutritionMeter(foodDay(shown),routine.extraLimits,shown,day);renderStepMeter(foodDay(today()),today(),now);renderWaterMeter(foodDay(today()),today(),now);publishHomeWidget(day,d,target,now)}if(target===null)return;$('fuelCountdown').textContent=now>=target?(optionalLongDayFueling(d.fuel)?'Optional':'Due now'):countdown(target-now);if(!nativeFuelAlarms&&Date.now()-fuelAlarmStartup>2000)browserFuelAlarm(target,now,d);}
+function fuelTick(){let day=activeFoodDate(),d=foodDay(day),i=d.fuel.length,target=nextFuel(day,d.fuel,d.snacks),now=Date.now();if(lastRoutineDate!==today()||lastFoodDate!==activeFoodDate()||lastZone!==phoneZone())renderRoutine();let minute=Math.floor(now/60000);if(lastMeterMinute!==minute){lastMeterMinute=minute;syncFuelAlarm();const shown=historyDate||day;renderNutritionMeter(foodDay(shown),routine.extraLimits,shown,day);renderStepMeter(foodDay(today()),today(),now);renderWaterMeter(foodDay(today()),today(),now);publishHomeWidget(day,d,target,now)}if(target===null)return;$('fuelCountdown').textContent=now>=target?(optionalLongDayFueling(d.fuel)?'Optional':'Due now'):countdown(target-now);if(!nativeFuelAlarms&&Date.now()-fuelAlarmStartup>2000)browserFuelAlarm(target,now,d);}
 function recordMeal(type,food=null,quantity=1,sharedId=null){let d=routineDay(),c=mealCounts(d.fuel);if((type==='fuel'?(!optionalLongDayFueling(d.fuel)&&(c.fuel>=5||c.lean>=2&&c.fuel>=4)):c.lean>=2||c.fuel>=5&&c.lean>=1)&&!confirm('This is beyond your planned daily meals. Record it anyway?'))return;if(d.fuel.length&&Date.now()-d.fuel.at(-1).time<60000&&!confirm("Another meal was logged within the last minute. Log this meal too?"))return;d.fuel.push({...(sharedId?{sharedId}:{}),...(food||{}),...(food?{quantity}:{}),...newFoodTime(),type});d.fuel.sort((a,b)=>a.time-b.time);routineSave();renderRoutine();return true}$('fuelNow').onclick=()=>recordMeal('fuel');$('leanNow').onclick=()=>recordMeal('lean');
 function editFoodEntry(item,list,day){
  let dlg=document.createElement('dialog'),z=item?entryZone(item):phoneZone(),p=zoneParts(item?.time??Date.now(),z),originalKind=item?(list===foodDay(day).fuel?item.type:list===foodDay(day).snacks?'snack':'condiment'):'fuel';
@@ -998,16 +998,38 @@ routine.fuelAlerts={sound:true,vibrate:true,volume:80,...(routine.fuelAlerts||{}
 function alarmBridge(action,extra={}){
  try{window.ThriveHealth?.postMessage(JSON.stringify({action,...extra}))}catch(e){}
 }
+// First and final planned meal check-ins use only local progress; optional extra fuelings are excluded.
+function fuelCheckinText(day,logs,first=false){
+ const counts=mealCounts(logs),entry=state.logs[day],index=diff(parse(day),parse(state.start)),scheduled=index>=0&&index<workoutRows().length;
+ const pending=scheduled&&!entry?.rest&&!workoutComplete(entry);
+ if(first||logs.length===0)return pending?'Would you like to do your daily exercise challenge this morning?':'';
+ const planned=Math.max(Math.min(counts.fuel,5)+Math.min(counts.lean,1),Math.min(counts.fuel,4)+Math.min(counts.lean,2));
+ if(planned!==5||plannedMealsComplete(logs))return '';
+ const d=foodDay(day),parts=[],goal=Number.isFinite(routine.goal)&&routine.goal>0?routine.goal:8000;
+ const steps=Number.isFinite(d.steps)&&d.stepSource?Math.max(0,Math.round(d.steps)):null;
+ const wg=Number.isFinite(routine.waterGoal)&&routine.waterGoal>=0?routine.waterGoal:64;
+ const oz=Math.round((d.water||[]).reduce((n,x)=>n+(Number.isFinite(x.oz)?Math.max(0,x.oz):0),0)*10)/10;
+ if(steps===null)parts.push('Steps: sync to see progress.');
+ else parts.push('Steps: '+steps.toLocaleString()+'/'+goal.toLocaleString()+(steps>=goal?' — goal reached!': ' ('+(goal-steps).toLocaleString()+' left).'));
+ if(wg>0)parts.push('Water: '+oz+'/'+wg+' oz'+(oz>=wg?' — goal reached!':' ('+Math.round((wg-oz)*10)/10+' oz left).'));
+ if(pending)parts.push('Take a little time for your daily exercise challenge.');
+ else if(scheduled&&entry?.rest)parts.push('Enjoy your rest day.');
+ else if(scheduled&&workoutComplete(entry))parts.push('Exercise challenge complete!');
+ if(steps!==null&&steps>=goal&&(wg===0||oz>=wg)&&!pending)parts.push('Great work today!');
+ return parts.join(' ');
+}
 function syncFuelAlarm(force=false){
  const day=activeFoodDate(),d=foodDay(day),next=nextFuel(day,d.fuel,d.snacks),now=Date.now();
  // Stop old alerts after the meal is recorded; after the final meal schedule tomorrow's first reminder.
  const tomorrow=iso(add(parse(today()),1));
  const target=next===null||next<now-40*60000?dayTime(tomorrow,preferredForDay(tomorrow)[0]):next;
  const kind=target===next?(optionalLongDayFueling(d.fuel)?'optional':' '+nextName(d.fuel)).trim():'meal';
- const p={target,kind,fallbackTarget:kind==='optional'?dayTime(tomorrow,preferredForDay(tomorrow)[0]):0,sound:!!routine.fuelAlerts.sound,vibrate:!!routine.fuelAlerts.vibrate,volume:Math.min(100,Math.max(10,Number(routine.fuelAlerts.volume)||80))};
+ const checkin=kind==='optional'?'':target===next?fuelCheckinText(day,d.fuel):fuelCheckinText(tomorrow,[],true);
+ const p={target,kind,checkin,fallbackCheckin:fuelCheckinText(tomorrow,[],true),fallbackTarget:kind==='optional'?dayTime(tomorrow,preferredForDay(tomorrow)[0]):0,sound:!!routine.fuelAlerts.sound,vibrate:!!routine.fuelAlerts.vibrate,volume:Math.min(100,Math.max(10,Number(routine.fuelAlerts.volume)||80))};
  if(webAlarmTarget&&webAlarmTarget!==next){if($('fuelAlarmDialog').open)$('fuelAlarmDialog').close();webAlarmTarget=0}
  if(nativeFuelAlarms){const key=JSON.stringify(p);if(force||key!==lastFuelAlarmPayload){lastFuelAlarmPayload=key;alarmBridge('scheduleFuelAlarm',p)}}
 }
+window.ffRefreshFuelCheckin=()=>syncFuelAlarm();
 function applyFuelAlarmStatus(msg){
  nativeFuelAlarms=true;
  $('fuelNotifyStatus').textContent=msg.allowed?(msg.exact?'Notifications enabled.':'Notifications enabled. Android may delay alarms.'):'Enable notifications to receive reminders when the app is closed.';
@@ -1042,7 +1064,7 @@ function browserFuelAlarm(target,now,d){
  const key='fuel-'+target+'-'+stage;
  if(routine.notified[key]||(stage==='pre'&&routine.notified['target-'+target]))return;
  routine.notified[key]=true;routineSave();
- const strong=stage!=='pre',title=strong?'Time to fuel!':'Fueling coming up',body=strong?'Your next '+nextName(d.fuel)+' is due.':'Your target is '+timeLabel(target)+'.';
+ const strong=stage!=='pre',title=strong?'Time to fuel!':'Fueling coming up',base=strong?'Your next '+nextName(d.fuel)+' is due.':'Your target is '+timeLabel(target)+'.',checkin=strong?fuelCheckinText(activeFoodDate(),d.fuel):'',body=[base,checkin].filter(Boolean).join(' ');
  if(routine.fuelAlerts.vibrate)try{navigator.vibrate?.(strong?[500,200,500,200,700]:[200,100,200])}catch(e){}
  webAlarmSound(strong);
  if('Notification'in window&&Notification.permission==='granted')try{

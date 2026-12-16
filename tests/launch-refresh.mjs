@@ -7,7 +7,7 @@ for(const path of ['../app.js','../web-test/app.js']){
  const nodes={},calls=[],timers=new Map();
  const el=()=>({children:[],append(x){this.children.push(x)},replaceChildren(){this.children=[]},remove(){this.removed=true},setAttribute(){},removeAttribute(){},classList:{toggle(){}}});
  const $=id=>nodes[id]??=el();
- const env={$,updateVersion:()=> '1.9.12',document:{createElement:el,querySelector:$},native:false,routineKey:'test',read:()=>null,write(){},setTimeout:(cb,n)=>{timers.set(n,cb);return n},clearTimeout:n=>timers.delete(n),boardStatus:r=>r.status,
+ const env={$,updateVersion:()=> '1.9.13',document:{createElement:el,querySelector:$},native:false,routineKey:'test',read:()=>null,write(){},setTimeout:(cb,n)=>{timers.set(n,cb);return n},clearTimeout:n=>timers.delete(n),boardStatus:r=>r.status,
  readBoard:async()=>({pending:[],rows:[
   ...[1,2,3].map(number=>({state:'open',number,status:number===3?'Planned':'Submitted'})),
   {number:5,state:'closed',state_reason:'completed',status:'Implemented',closed_at:'2026-12-16T23:00:00Z'},
@@ -27,7 +27,7 @@ for(const path of ['../app.js','../web-test/app.js']){
  const html=readFileSync(new URL(path.replace('app.js','index.html'),import.meta.url),'utf8');
  assert.doesNotMatch(html,/bootPause|startupReview/);
  assert.match(html,/Let.s do this!/i);
- assert.match(html,/id="startupSkip"[^>]*>Let's do this!<span id="startupVersion"[^>]*>Version 1\.9\.12<\/span><\/button>/);
+ assert.match(html,/id="startupSkip"[^>]*>Let's do this!<\/button><span id="startupVersion"[^>]*>Version 1\.9\.13<\/span>/);
  assert.doesNotMatch(readFileSync(new URL(path.replace('app.js','styles.css'),import.meta.url),'utf8'),/bootExit/);
  assert.equal(timers.size,0);assert.ok(!$('startupLogo').removed);assert.ok($('main').inert);
  $('startupSkip').onclick();assert.ok($('startupLogo').removed);assert.equal($('main').inert,false);

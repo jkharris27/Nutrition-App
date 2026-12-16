@@ -679,7 +679,7 @@ console.log('PASS: manual updates restore Settings once, distinguish success and
 for(const prefix of ['../','../web-test/']){
  const html=readFileSync(new URL(prefix+'index.html',import.meta.url),'utf8');
  const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
- assert.match(html,/id="startupSkip"[^>]*>Let's do this!<span id="startupVersion"[^>]*>Version \d+\.\d+\.\d+<\/span><\/button>/);
+ assert.match(html,/id="startupSkip"[^>]*>Let's do this!<\/button><span id="startupVersion"[^>]*>Version \d+\.\d+\.\d+<\/span>/);
  assert.match(html,/id="suggestionSubmit"[^>]*>Submit<\/button>/);
  assert.match(html,/id="exactFuelTimer"/);
  assert.doesNotMatch(js,/Save privately|suggestionSaved\.draft/);

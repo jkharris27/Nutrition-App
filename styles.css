@@ -445,3 +445,10 @@ main>header{top:var(--ff-safe-top);padding-top:7px}
 #snackDialog .extra-pick-qty{width:64px;min-width:64px;min-height:36px;box-sizing:border-box;padding:4px;text-align:center}
 #snackDialog .extra-pick-qty[hidden]{display:none!important}
 #snackDialog #logSelectedExtras{width:100%;margin:4px 0}
+
+#snackDialog .extra-pick-controls{display:flex;align-items:center;gap:2px;flex:none}
+#snackDialog .extra-pick-controls[hidden]{display:none!important}
+#snackDialog .extra-pick-controls button{padding:0;width:31px;min-width:31px;height:36px;min-height:36px;font-size:20px;line-height:1}
+#snackDialog .extra-pick-controls .extra-pick-qty{width:43px;min-width:43px;padding:2px;font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
+#snackDialog .extra-pick-qty::-webkit-inner-spin-button,#snackDialog .extra-pick-qty::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+@media(max-width:390px){#snackDialog{padding:12px}#snackDialog .extra-pick-row,#snackDialog .extra-pick-label{gap:4px}#snackDialog .extra-pick-controls button{width:29px;min-width:29px}}

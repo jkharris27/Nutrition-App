@@ -1001,6 +1001,7 @@ function logExtraBatch(items,sharing=$('snackDialog').shareWith){
 }
 function logExtra(food,quantity=1,sharing=$('snackDialog').shareWith){return logExtraBatch([{food,quantity}],sharing)}
 let extraPickerRows=[];
+function extraAdjustedQuantity(value,delta){return Math.max(0,Math.round(((Number.isFinite(value)&&value>0?value:0)+delta)*100)/100)}
 function updateExtraSelection(){
  const count=extraPickerRows.filter(x=>x.check.checked).length,b=$('logSelectedExtras');
  b.disabled=!count;b.textContent=count?'Log selected ('+count+')':'Log selected';
@@ -1013,11 +1014,15 @@ function renderExtraPicker(kind){
   const check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label','Select '+food.name+(food.serving?' ('+food.serving+')':''));
   const name=document.createElement('span');name.className='extra-pick-name';name.textContent=food.name;
   const meta=document.createElement('small');meta.className='extra-pick-meta';meta.textContent=food.grams==null?'? g':(food.estimated?'~':'')+num(food.grams)+' g';meta.title=(food.serving||'Serving not specified')+' · '+(food.grams==null?'Carbs unknown':meta.textContent+' carbs');
-  const qty=document.createElement('input');qty.type='number';qty.className='extra-pick-qty';qty.min='0.25';qty.step='0.25';qty.value='1';qty.required=true;qty.hidden=true;qty.setAttribute('aria-label','Servings of '+food.name+(food.serving?' ('+food.serving+')':''));
+  const qty=document.createElement('input');qty.type='number';qty.className='extra-pick-qty';qty.min='0.25';qty.step='0.25';qty.value='1';qty.required=true;qty.setAttribute('aria-label','Servings of '+food.name+(food.serving?' ('+food.serving+')':''));
   label.title=food.name+(food.serving?' · '+food.serving:'')+' · '+(food.grams==null?'Carbs unknown':meta.textContent+' carbs');
-  label.append(check,name);row.append(label,meta,qty);box.append(row);
-  check.onchange=()=>{qty.hidden=!check.checked;if(!check.checked)qty.value='1';updateExtraSelection()};
-  extraPickerRows.push({food,check,qty});
+  const controls=document.createElement('div');controls.className='extra-pick-controls';controls.hidden=true;
+  const minus=document.createElement('button'),plus=document.createElement('button');minus.type=plus.type='button';minus.textContent='−';plus.textContent='+';minus.setAttribute('aria-label','Remove one serving of '+food.name);plus.setAttribute('aria-label','Add one serving of '+food.name);
+  const adjust=delta=>{const next=extraAdjustedQuantity(qty.valueAsNumber,delta);if(next===0){check.checked=false;controls.hidden=true;qty.value='1';updateExtraSelection()}else qty.value=String(next)};
+  minus.onclick=()=>adjust(-1);plus.onclick=()=>adjust(1);controls.append(minus,qty,plus);
+  label.append(check,name);row.append(label,meta,controls);box.append(row);
+  check.onchange=()=>{controls.hidden=!check.checked;if(!check.checked)qty.value='1';updateExtraSelection()};
+  extraPickerRows.push({food,check,qty,controls});
  }
  updateExtraSelection();
 }
@@ -1025,7 +1030,7 @@ $('logSelectedExtras').onclick=()=>{
  const selected=extraPickerRows.filter(x=>x.check.checked);
  if(!selected.length||selected.some(x=>!x.qty.reportValidity()))return;
  if(logExtraBatch(selected.map(x=>({food:x.food,quantity:x.qty.valueAsNumber})))){
-  for(const x of selected){x.check.checked=false;x.qty.value='1';x.qty.hidden=true}
+  for(const x of selected){x.check.checked=false;x.qty.value='1';x.controls.hidden=true}
   updateExtraSelection();
  }
 };

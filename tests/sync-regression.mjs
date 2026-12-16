@@ -784,3 +784,12 @@ for(const relative of ['../app.js','../web-test/app.js']){
  assert.equal(batch([{food:{name:'Gum'},quantity:0}]),false);assert.equal(day.snacks.length,2);
  assert.ok(js.includes("check.type='checkbox'"));assert.ok(js.includes("selected.map(x=>({food:x.food,quantity:x.qty.valueAsNumber}))"));
 }
+
+// Quantity stepper: one serving per tap, zero deselects; fractional manual servings remain supported.
+for(const relative of ['../app.js','../web-test/app.js']){
+ const js=readFileSync(new URL(relative,import.meta.url),'utf8');
+ const start=js.indexOf('function extraAdjustedQuantity('),end=js.indexOf('function updateExtraSelection(',start);
+ const adjust=new Function(js.slice(start,end)+';return extraAdjustedQuantity')();
+ let count=1;for(let i=0;i<9;i++)count=adjust(count,1);assert.equal(count,10);assert.equal(adjust(count,-1),9);assert.equal(adjust(1,-1),0);assert.equal(adjust(.25,-1),0);assert.equal(adjust(.25,1),1.25);
+ assert.ok(js.includes('x.controls.hidden=true'));assert.ok(js.includes('if(next===0){check.checked=false'));
+}

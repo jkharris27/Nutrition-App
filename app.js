@@ -1756,8 +1756,10 @@ function reviewSuggestion(id,reviewed){
  suggestionSaved=next;renderSuggestions();suggestionStatus('');
 }
 function renderSuggestions(){
- const pending=suggestionSaved.items.filter(x=>!x.reviewed),reviewed=suggestionSaved.items.filter(x=>x.reviewed);
- $('suggestionCount').textContent='My suggestions ('+pending.length+')';$('suggestionReviewed').hidden=!reviewed.length;
+ const local=suggestionSaved.items.filter(x=>!['Submitted','Published'].includes(x.publicState));
+ const pending=local.filter(x=>!x.reviewed),reviewed=local.filter(x=>x.reviewed);
+ $('suggestionCount').hidden=!pending.length;
+ $('suggestionCount').textContent='Private and queued ('+pending.length+')';$('suggestionReviewed').hidden=!reviewed.length;
  function draw(container,items,done){
   container.replaceChildren();
   for(const item of items){const card=document.createElement('div');card.className='suggestion-item';const body=document.createElement('p');body.className='suggestion-body';body.textContent=item.text;const row=document.createElement('div');row.className='row';const status=document.createElement('small');status.textContent=item.publicState||(done?'Reviewed':'Private');const action=document.createElement('button');action.type='button';action.className='smallButton';action.textContent=done?'Return to pending':'Mark reviewed';action.onclick=()=>{if(done||confirm('Mark this suggestion reviewed? It will remain in the app.'))reviewSuggestion(item.id,!done)};row.append(status,action);card.append(body,row);if(!item.publicState){const share=document.createElement("button");share.type="button";share.className="smallButton";share.textContent="Publish publicly";share.dataset.publishId=item.id;card.append(share)}container.append(card)}
@@ -2636,7 +2638,7 @@ function mergeRecords(base,local,remote){
   clearTimeout(noticeTimer);notice.textContent=s;notice.hidden=false;noticeTimer=setTimeout(()=>notice.hidden=true,4700)}
  function pairUI(s){
   $('pairMessage').textContent=s;
-  $('pairSetup').hidden=!!pair;if(!pair?.ready)$('partnerMissing').replaceChildren();
+  $('pairSetup').hidden=!!pair;if(!pair?.ready){$('partnerMissing').replaceChildren();delete $('partnerMissing').dataset.entries}
   $('pairRefresh').hidden=$('pairStop').hidden=!pair;
   const show=pair?.host&&!pair.ready&&pair.expires>Date.now()&&pair.created;
   $('pairInvite').hidden=!show;
@@ -2805,9 +2807,12 @@ function mergeRecords(base,local,remote){
   list.sort((a,b)=>a.time-b.time);return true
  }
  function showMissing(p,room){
-  const box=$('partnerMissing');box.replaceChildren();
-  for(const meal of room.meals.slice().reverse()){
-   if(meal.by===p.id||findShared(meal.id)||!p.seen.includes(meal.id)||p.ignored?.includes(meal.id))continue;
+  const box=$('partnerMissing');
+  const missing=room.meals.filter(meal=>meal.by!==p.id&&!findShared(meal.id)&&p.seen.includes(meal.id)&&!p.ignored?.includes(meal.id));
+  const signature=missing.map(meal=>meal.id).join(',');
+  if(box.dataset.entries===signature)return;
+  box.dataset.entries=signature;box.replaceChildren();
+  for(const meal of missing.reverse()){
    const row=document.createElement('div'),label=document.createElement('p'),add=document.createElement('button'),hide=document.createElement('button');
    label.textContent=foodLabel(meal)+' · '+new Date(meal.time).toLocaleString()+' · Missing from your log';
    add.textContent='Add to my log';hide.textContent='Dismiss';
@@ -2937,12 +2942,12 @@ function mergeRecords(base,local,remote){
  const board=$('suggestionsSettings'),box=document.createElement('section');
  box.innerHTML=`<h3>Community suggestions</h3>
  <button id="boardReload" class="smallButton">Refresh board</button>
- <small id="boardInfo" role="status"></small><div id="boardRows" style="max-height:45dvh;overflow:auto"></div>`;
+ <small id="boardInfo" role="status"></small><div id="boardRows"></div><button type="button" id="boardMore" hidden>Show more suggestions</button>`;
  board.querySelector('summary').after(box);
  $('suggestionSubmit').textContent='Save privately';
  const publish=document.createElement('button');publish.type='button';publish.className='primary';publish.textContent='Publish publicly';$('suggestionForm').append(publish);
  const outKey=routineKey+'-public-outbox',votesKey=routineKey+'-public-votes';
- let sending=false,loading=false;
+ let sending=false,loading=false,reloadAfter=false;
  const hashText=async s=>hex(await digest(s));
  const dayUTC=()=>new Date().toISOString().slice(0,10);
  async function publicList(key,change){
@@ -3095,19 +3100,24 @@ function mergeRecords(base,local,remote){
   return {rows,pending,failed}
  }
  async function loadBoard(){
-  if(loading)return;
+  if(loading){reloadAfter=true;return}
   loading=true;$('boardInfo').textContent=' Loading…';
   try{
    const {rows,pending,failed}=await readBoard();
    $('boardRows').replaceChildren();const votes=new Map();
-   for(const text of pending){
+   const items=[...pending,...rows.sort((a,b)=>Number(boardStatus(b).startsWith('Submitted'))-Number(boardStatus(a).startsWith('Submitted')))];
+   let offset=0;
+   function more(){
+    for(const text of items.slice(offset,offset+4)){
+     if(typeof text!=='string'){showIdea(text,votes);continue}
     const card=document.createElement('article'),label=document.createElement('small'),body=document.createElement('p');
     card.className='suggestion-item';label.textContent='Published';body.className='suggestion-body';body.textContent=text;card.append(label,body);$('boardRows').append(card)
    }
-   rows.sort((a,b)=>Number(boardStatus(b).startsWith('Submitted'))-Number(boardStatus(a).startsWith('Submitted')));
-   for(const row of rows)showIdea(row,votes);
+    offset+=4;$('boardMore').hidden=offset>=items.length
+   }
+   $('boardMore').onclick=more;more();
    $('boardInfo').textContent=failed?' Recent posts only':(rows.length+pending.length)?' '+(rows.length+pending.length)+' public suggestions':' No published suggestions yet.'
-  }catch{$('boardInfo').textContent=' Board unavailable. Retry later or check for an Android app update.'}finally{loading=false}
+  }catch{$('boardInfo').textContent=' Board unavailable. Retry later or check for an Android app update.'}finally{loading=false;if(reloadAfter){reloadAfter=false;loadBoard()}}
  }
  board.addEventListener('toggle',()=>{if(board.open)loadBoard()});
  $('boardReload').onclick=loadBoard;

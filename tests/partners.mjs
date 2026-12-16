@@ -86,3 +86,17 @@ const snack={name:'Snack',time:Date.now(),quantity:1};d.day.snacks.push(snack);
 d.partnerFood.queueFood(snack,'snack');await settle();await c.syncPair();
 assert.equal(c.day.snacks.length,1);
 console.log('PASS partner acknowledgement, reverse-direction snack');
+for (const path of ['../app.js','../web-test/app.js']){
+ const js=readFileSync(new URL(path,import.meta.url),'utf8');
+ const nodes={};
+ const element=()=>({children:[],dataset:{},append(...items){this.children.push(...items)},replaceChildren(){this.children=[]}});
+ const view={document:{createElement:element},$:key=>nodes[key]??=element(),suggestionSaved:{items:['Submitted','Published','Queued',''].map((publicState,id)=>({id:String(id),text:String(id),publicState}))}};
+ vm.runInNewContext(js.slice(js.indexOf('function renderSuggestions(){'),js.indexOf("$('suggestionForm').onsubmit"))+';renderSuggestions()',view);
+ assert.equal(nodes.suggestionList.children.length,2);
+ assert.deepEqual(nodes.suggestionList.children.map(card=>card.children[0].textContent),['2','3']);
+ view.suggestionSaved.items.splice(2);vm.runInNewContext('renderSuggestions()',view);
+ assert.equal(nodes.suggestionCount.hidden,true);
+ assert.equal(nodes.suggestionList.children.length,0);
+ assert.ok(!js.includes('max-height:45dvh;overflow:auto'));
+}
+console.log('PASS private queue hides existing and newly published items on both builds')

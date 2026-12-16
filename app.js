@@ -5007,6 +5007,45 @@ async function scaleReader(){
    if(scale===.45)break
   }
  }
+ // Reveal user-opened content only after the collapsed overview has unscaled.
+ // Do not move the page on background data refreshes or when a panel closes.
+ let revealRequest=0;
+ function reveal(card,panel){
+  if(!card.isConnected||!panel||panel.closest('[hidden]'))return;
+  const root=document.documentElement,bodyStyle=getComputedStyle(document.body);
+  const header=main.querySelector(':scope>header');
+  const safeTop=parseFloat(bodyStyle.paddingTop)||0,safeBottom=parseFloat(bodyStyle.paddingBottom)||0;
+  const top=Math.max(safeTop,header.getBoundingClientRect().height+safeTop)+4;
+  const bottom=Math.min(root.clientHeight,window.visualViewport?.height||root.clientHeight)-safeBottom-4;
+  const available=Math.max(1,bottom-top);
+  let rect=card.getBoundingClientRect();
+  // Prefer the complete section. If it is taller than the available screen,
+  // prioritize the content the user just requested, without shrinking text.
+  if(rect.height>available)rect=panel.getBoundingClientRect();
+  if(rect.top>=top-1&&rect.bottom<=bottom+1)return;
+  const delta=rect.height>available?rect.top-top:rect.bottom>bottom?rect.bottom-bottom:rect.top-top;
+  window.scrollTo({top:Math.max(0,window.scrollY+delta),behavior:'instant'});
+ }
+ main.addEventListener('click',event=>{
+  const control=event.target.closest('.section-expand,[data-day-index],.compositionMetric[role=button],details>summary');
+  if(!control||control.closest('dialog'))return;
+  const card=control.closest('.card');
+  if(!card||card.parentElement!==main)return;
+  const details=control.matches('summary')?control.parentElement:null;
+  const targetId=control.getAttribute('aria-controls');
+  const wasOpen=details?details.open:control.getAttribute('aria-expanded')==='true';
+  const request=++revealRequest;
+  if(wasOpen)return;
+  // A frame for the click handler and overview fit; another for final geometry.
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+   if(request!==revealRequest||document.querySelector('dialog[open]'))return;
+   const panel=details||(control.matches('.compositionMetric')?$('metricTrendPanel'):$(targetId));
+   if(details&&!details.open)return;
+   if(!details&&!control.matches('[data-day-index],.compositionMetric')&&control.getAttribute('aria-expanded')!=='true')return;
+   if(control.matches('.compositionMetric')&&control.getAttribute('aria-expanded')!=='true')return;
+   reveal(card,panel);
+  }));
+ },true);
  function schedule(){if(!frame)frame=requestAnimationFrame(fit)}
  new ResizeObserver(schedule).observe(main);
  new MutationObserver(schedule).observe(main,{subtree:true,attributes:true,attributeFilter:['aria-expanded','hidden','open']});

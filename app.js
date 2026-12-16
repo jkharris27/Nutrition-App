@@ -4980,3 +4980,40 @@ async function scaleReader(){
   };
  }
 })();
+
+// Measure the overview only. Expanded panels retain their normal reading size.
+(function fitOverview(){
+ const main=document.querySelector('main');
+ let frame=0;
+ function fit(){
+  frame=0;
+  const expanded=main.querySelector('[aria-expanded="true"].section-expand,details[open]')||
+    !$('workoutDay').hidden||!$('timerCard').hidden;
+  main.style.removeProperty('zoom');
+  delete main.dataset.fit;
+  if(expanded)return;
+  const height=document.documentElement.clientHeight-2;
+  const size=()=>main.getBoundingClientRect().height;
+  const fits=()=>size()<=height&&main.scrollWidth<=main.clientWidth+1;
+  main.dataset.fit='normal';
+  if(fits())return;
+  main.dataset.fit='compact';
+  if(fits())return;
+  main.dataset.fit='tight';
+  // Recheck after reflow because changing the available width can wrap labels.
+  let scale=1;
+  for(let count=0;count<4&&!fits();count++){
+   const ratio=Math.min(height/size(),main.clientWidth/main.scrollWidth);
+   scale=Math.max(.68,Math.floor(scale*ratio*1000)/1000);
+   main.style.zoom=String(scale);
+   if(scale===.68)break
+  }
+ }
+ function schedule(){if(!frame)frame=requestAnimationFrame(fit)}
+ new ResizeObserver(schedule).observe(main);
+ new MutationObserver(schedule).observe(main,{subtree:true,attributes:true,attributeFilter:['aria-expanded','hidden','open']});
+ window.addEventListener('resize',schedule);
+ window.visualViewport?.addEventListener('resize',schedule);
+ document.fonts?.ready.then(schedule);
+ fit()
+})();

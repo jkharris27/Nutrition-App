@@ -379,14 +379,10 @@ html:has(#settings[open]),body:has(#settings[open]){overflow:hidden}
 #startupLogo.paused{animation:none}
 .bootMark{width:clamp(72px,16vh,122px);aspect-ratio:1;position:relative;flex:none;background:#003331;border-radius:26%;box-shadow:0 0 35px #37ffab17}
 .bootMark svg,.bootMark img{position:absolute;inset:0;width:100%;height:100%}
-.bootMark img{animation:resolveMark 1.65s ease both}
-.bootMark .arrow{transform-origin:250px 250px;animation:flyIn 1.45s cubic-bezier(.32,.05,.18,1) both}
 .bootMark .letter{animation:formF 1.3s ease both}
 .bootMark .orbit{stroke-dasharray:1100;animation:traceRing 1.25s ease-out both}
-@keyframes flyIn{0%{transform:rotate(-360deg) scale(.65);opacity:0}12%{opacity:1}80%{transform:rotate(5deg) scale(1.02)}100%{transform:rotate(0) scale(1)}}
 @keyframes formF{0%,48%{opacity:0}100%{opacity:1}}
 @keyframes traceRing{from{stroke-dashoffset:1100}to{stroke-dashoffset:0}}
-@keyframes resolveMark{0%,78%{opacity:0}100%{opacity:1}}
 .bootList{width:min(100%,350px);text-align:left;line-height:1.36;font-size:14px}
 .bootList h3{color:var(--accent);font-size:14px;margin:12px 0 5px}
 .bootList ul{margin:0;padding-left:18px}
@@ -398,3 +394,38 @@ html:has(#settings[open]),body:has(#settings[open]){overflow:hidden}
 @keyframes refreshSpin{to{transform:rotate(360deg)}}
 @media(max-width:380px){main>header h1{font-size:clamp(16px,5vw,19px)!important}.header-actions{gap:3px}}
 @media(prefers-reduced-motion:reduce){.bootMark *,#refreshAll[aria-busy=true] svg{animation:none!important}}
+
+/* Preserve the phone's safe area while fitting the overview. */
+main[data-fit]{display:flow-root}
+main[data-fit]>header{padding-top:calc(env(safe-area-inset-top,0px) + 7px);padding-bottom:5px}
+main[data-fit] #coaching{margin-bottom:0}
+main:is([data-fit=compact],[data-fit=tight])>.card:is(#fueling,#workout,#steps,#coaching){padding-block:4px;margin-block:3px}
+main:is([data-fit=compact],[data-fit=tight]) :is(#fueling>.workout-subsection,.exercise-steps){margin-top:3px;padding-top:3px}
+main:is([data-fit=compact],[data-fit=tight]) .dashboard-heading{margin-block:0!important}
+main:is([data-fit=compact],[data-fit=tight]) .metric-chart svg{max-height:73px}
+main[data-fit=tight] .metric-chart svg{max-height:64px}
+main[data-fit=tight] :is(.dashboard-heading,.meter-heading) h2{font-size:18px;margin-block:1px}
+main[data-fit=tight] #compositionGrid .compositionMetric{min-height:44px;padding-block:2px}
+main[data-fit=tight] #workout .days .day{min-height:40px}
+main[data-fit=tight] .fuel-next,main[data-fit=tight] #compositionGrid{margin-block:1px}
+main[data-fit=tight] .waterButtons{margin-top:2px}
+@media(min-aspect-ratio: 3/2) and (max-height:600px){
+ main[data-fit]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:1100px;column-gap:8px;align-content:start}
+ main[data-fit]>header,main[data-fit]>:not(.card){grid-column:1/-1}
+ main[data-fit] #fueling{grid-area:2/1}
+ main[data-fit] #steps{grid-area:2/2}
+ main[data-fit] #workout{grid-area:3/1}
+ main[data-fit] #coaching{grid-area:3/2}
+}
+
+/* Animate both ends of the arrow's gradient while it travels clockwise. */
+.bootMark .arrow{transform-origin:250px 250px;animation:flyIn 2.35s cubic-bezier(.32,.06,.26,1) both}
+.bootMark .orbit{animation-duration:2.15s}
+.bootMark .letter{animation-duration:2.25s}
+.bootMark img{animation:resolveMark 2.7s ease both}
+#bootArrow stop:first-child{animation:tailHue 2.35s ease-in-out both}
+#bootArrow stop:last-child{animation:tipHue 2.35s ease-in-out both}
+@keyframes flyIn{from{transform:rotate(-405deg)}to{transform:rotate(0deg)}}
+@keyframes tailHue{0%{stop-color:#d51027}26%{stop-color:#ff6713}52%{stop-color:#ffdb00}76%{stop-color:#a7ed00}100%{stop-color:#31cb13}}
+@keyframes tipHue{0%{stop-color:#ff573d}26%{stop-color:#ffad16}52%{stop-color:#fff94d}76%{stop-color:#d4ff32}100%{stop-color:#a7fc21}}
+@keyframes resolveMark{0%,87%{opacity:0}100%{opacity:1}}

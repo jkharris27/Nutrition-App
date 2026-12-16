@@ -1,0 +1,16 @@
+name: Dashboard phone layout
+on:
+  workflow_dispatch:
+  push:
+    paths: ['index.html', 'app.js', 'styles.css', 'tests/dashboard-fit.mjs', '.github/workflows/dashboard-fit.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: node tests/dashboard-fit.mjs

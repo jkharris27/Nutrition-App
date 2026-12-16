@@ -290,7 +290,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         scanId = id
-        scanMode = mode.takeIf { it in setOf("barcode", "nutrition", "front", "meal") } ?: "nutrition"
+        scanMode = mode.takeIf { it in setOf("barcode", "nutrition", "front", "meal", "partner") } ?: "nutrition"
         try {
             if (camera) {
                 val dir = java.io.File(cacheDir, "nutrition-labels").apply { mkdirs() }
@@ -321,7 +321,15 @@ class MainActivity : ComponentActivity() {
                         finishLabelScan(id, null, "Could not read label text.", codes)
                     }.addOnCompleteListener { recognizer.close() }
                 }
-                if (scanMode == "barcode") {
+                if (scanMode == "partner") {
+                    val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
+                    scanner.process(image).addOnCompleteListener { task ->
+                        val codes = JSONArray()
+                        if (task.isSuccessful) task.result?.mapNotNull { it.rawValue }?.filter { it.matches(Regex("FFP1-[a-f0-9]{32}")) }?.forEach { codes.put(it) }
+                        scanner.close()
+                        finishLabelScan(id, null, "Partner invitation", codes)
+                    }
+                } else if (scanMode == "barcode") {
                     val opts = BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_UPC_A, Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8).build()
                     val scanner = BarcodeScanning.getClient(opts)
                     scanner.process(image).addOnCompleteListener { task ->
@@ -611,6 +619,7 @@ class MainActivity : ComponentActivity() {
                         when (request.optString("action")) {
                             "readScaleImage" -> readScaleImage(request)
                             "testVaultRequest" -> testVaultRequest(request)
+                            "communityIssues" -> testVaultRequest(request, true)
                             "testVaultDiscover" -> {
                                 val id = request.optString("id")
                                 val code = TestSyncIdentityProvider.discover(this)
@@ -625,7 +634,7 @@ class MainActivity : ComponentActivity() {
                             "connect" -> refresh(true)
                             "refresh" -> refresh(false)
                             "checkUpdate" -> checkInterfaceUpdate(false)
-                            "foodScanCapability" -> send(JSONObject().put("type", "foodScanCapability").put("available", true).put("barcode", true).put("meal", true).put("mealRevision", true).put("mealVision", mealVisionUrl.startsWith("https://")))
+                            "foodScanCapability" -> send(JSONObject().put("type", "foodScanCapability").put("partnerQR", true).put("available", true).put("barcode", true).put("meal", true).put("mealRevision", true).put("mealVision", mealVisionUrl.startsWith("https://")))
                             "analyzeMealPhoto" -> analyzeMealPhoto(request.getInt("id"), request.optString("photo"), request.optString("notes"), if (request.has("correcting")) request.optBoolean("correcting") else null, request.optString("previousMeal"))
                             "scanFoodCamera" -> startLabelScan(request.getInt("id"), true, request.optString("target"))
                             "scanFoodGallery" -> startLabelScan(request.getInt("id"), false, request.optString("target"))
@@ -686,12 +695,12 @@ class MainActivity : ComponentActivity() {
 
 
     // The WebView remains network-blocked. Only this fixed encrypted vault API is proxied.
-    private fun testVaultRequest(request: JSONObject) {
+    private fun testVaultRequest(request: JSONObject, issues: Boolean = false) {
         val id = request.optString("id")
-        val method = request.optString("method")
+        val method = if (issues) "GET" else request.optString("method")
         val auth = request.optString("auth")
         val body = request.optString("body")
-        if (!Regex("^[a-f0-9]{64}$").matches(auth) || method !in setOf("GET", "PUT") || body.length > 2_000_000) {
+        if ((!issues && !Regex("^[a-f0-9]{64}$").matches(auth)) || method !in setOf("GET", "PUT") || body.length > 2_000_000) {
             send(JSONObject().put("type", "testVaultResponse").put("id", id).put("status", 400).put("body", "{}"))
             return
         }
@@ -699,14 +708,17 @@ class MainActivity : ComponentActivity() {
             val response = withContext(Dispatchers.IO) {
                 var conn: HttpURLConnection? = null
                 try {
-                    val c = URL("https://fuel-forward-record-sync.harrisj1122.workers.dev/v1/vault").openConnection() as HttpURLConnection
+                    val page = request.optInt("page", 1).coerceIn(1, 10)
+                    val address = if (issues) "https://api.github.com/repos/jkharris27/Nutrition-App/issues?state=all&per_page=50&creator=github-actions%5Bbot%5D&page=$page"
+                        else "https://fuel-forward-record-sync.harrisj1122.workers.dev/v1/vault"
+                    val c = URL(address).openConnection() as HttpURLConnection
                     conn = c
                     c.instanceFollowRedirects = false
                     c.connectTimeout = 15000
                     c.readTimeout = 15000
                     c.requestMethod = method
                     c.setRequestProperty("Origin", origin)
-                    c.setRequestProperty("Authorization", "Bearer " + auth)
+                    if (issues) c.setRequestProperty("User-Agent", "Fuel-Forward") else c.setRequestProperty("Authorization", "Bearer " + auth)
                     c.setRequestProperty("Cache-Control", "no-store")
                     if (method == "PUT") {
                         c.doOutput = true

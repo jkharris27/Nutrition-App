@@ -2,7 +2,7 @@ name: Publish Fuel Forward suggestions
 on:
   workflow_dispatch:
   schedule:
-    - cron: '8,23,38,53 * * * *'
+    - cron: '3-58/5 * * * *'
   push:
     branches: [main]
     paths: ['community/**', '.github/workflows/suggestions.yml']

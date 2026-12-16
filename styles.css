@@ -259,7 +259,7 @@ main:has(#metricTrendPanel) #compositionExtra .compositionMetric{min-height:50px
 #settings{padding:0 15px 16px;font-size:14px;line-height:1.4}
 #settings .settings-header{position:sticky;top:0;z-index:3;background:var(--card);padding:12px 0 10px;gap:8px;border-bottom:1px solid var(--line)}
 #settings #settingsTitle{font-size:21px;line-height:1.2;margin:0;display:flex;align-items:baseline;gap:7px;flex-wrap:wrap}
-#settings #settingsVersion{font-size:12px;font-weight:600;color:var(--muted);white-space:nowrap}
+main>header h1{font-size:clamp(19px,5.5vw,28px);white-space:nowrap}main>header #platformBadge{display:inline-block;vertical-align:middle;margin-left:3px;padding:3px 5px;border-radius:5px;background:#91d3ff;color:#112a3b;font-size:11px;font-weight:800;letter-spacing:0;line-height:1.2;white-space:nowrap}main>header #platformBadge[data-surface=native]{background:#a8e4a8;color:#13321b}main>header #platformBadge.web-test-badge,main>header h1:has(#nativeTestBadge) #platformBadge{background:#ffcf70;color:#302000}main>header #nativeTestBadge{display:none!important}@media(max-width:380px){main>header #platformBadge{font-size:10px;padding:3px 4px;margin-left:2px}}
 #settings .settings-body{display:grid;gap:0;padding-top:10px}
 #settings .settings-update{margin:0 0 10px}
 #settings .settings-update p:empty,#settings p[role=status]:empty,#settings #profileAge:empty,#settings #profileHeightStatus:empty,#settings #referenceStatus:empty{display:none}

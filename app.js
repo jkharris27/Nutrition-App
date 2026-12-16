@@ -1,20 +1,17 @@
-// Identify the installed surface without changing storage or health permissions.
+// Display the running interface version and platform without changing storage or permissions.
+// Keep the settingsVersion element ID for compatibility with older update checkers.
 (function(){
- const native = location.origin === 'https://appassets.androidplatform.net';
- const title = document.querySelector('main > header h1');
- if(!title || document.getElementById('platformBadge')) return;
- const badge = document.createElement('span');
- badge.id='platformBadge';
- badge.textContent=native?'NATIVE':'WEB';
- badge.setAttribute('aria-label',native?'Native Android app':'Web app');
- badge.style.cssText='display:inline-block;vertical-align:middle;margin-left:6px;padding:3px 6px;border-radius:5px;background:'+(native?'#a8e4a8;color:#13321b':'#91d3ff;color:#112a3b')+';font-size:11px;font-weight:800;letter-spacing:0;line-height:1.2;';
- title.style.fontSize='clamp(19px, 5.5vw, 28px)';
- title.style.whiteSpace='nowrap';
- title.appendChild(badge);
- document.title=native?'Fuel Forward':'Fuel Forward Web';
- const style=document.createElement('style');
- style.textContent='h1:has(#nativeTestBadge) #platformBadge{display:none!important}';
- document.head.appendChild(style);
+ const native=location.origin==='https://appassets.androidplatform.net';
+ const badge=document.getElementById('platformBadge'),version=document.getElementById('settingsVersion');
+ if(!badge||!version)return;
+ const base=version.textContent.match(/\b\d+\.\d+\.\d+\b/)?.[0];
+ if(!base)return;
+ const test=badge.classList.contains('web-test-badge');
+ version.textContent=base+(native?'.n':'.w');
+ badge.dataset.surface=native?'native':'web';
+ badge.title=(native?'Native Android app':test?'Web test build':'Web app')+' · '+base;
+ badge.setAttribute('aria-label',badge.title);
+ if(!test)document.title=native?'Fuel Forward':'Fuel Forward Web';
 })();
 
 const original=[ [30,10,10,10,10],[45,12,11,10,10],[60,14,12,11,15],[60,16,13,11,15],[60,20,14,12,20],[60,22,15,12,20],[60,24,16,13,25],[120,26,17,13,25],[120,30,18,13,30],[120,32,19,13,35],[120,34,20,14,40],[120,40,21,14,45],[120,42,22,15,50],[120,45,23,15,50],[180,48,24,16,50],[180,50,25,16,60],[180,55,26,16,60],[180,58,27,17,60],[180,60,28,17,60],[180,65,29,17,60],[180,68,30,17,60],[240,70,31,18,90],[240,75,32,18,90],[240,77,33,18,90],[240,80,34,18,90],[240,82,35,18,90],[240,84,36,18,90],[240,88,37,18,90],[300,90,40,18,120] ];

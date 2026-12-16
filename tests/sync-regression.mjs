@@ -175,11 +175,13 @@ console.log('PASS: snack timing adjusts reminders and rewards spacing; daily int
 
 for(const prefix of ['../','../web-test/']){
  const html=readFileSync(new URL(prefix+'index.html',import.meta.url),'utf8');
- const header=html.match(/<h2 id="settingsTitle"[^>]*>[\s\S]*?<\/h2>/)?.[0]||'';
- assert.match(header,/id="settingsVersion"[^>]*>Version \d+\.\d+\.\d+<\/span>/);
- assert.equal((html.match(/Version \d+\.\d+\.\d+/g)||[]).length,1);
+ const header=html.match(/<header>[\s\S]*?<\/header>/)?.[0]||'';
+ const settings=html.match(/<h2 id="settingsTitle"[^>]*>[\s\S]*?<\/h2>/)?.[0]||'';
+ assert.match(header,/id="settingsVersion">\d+\.\d+\.\d+\.w<\/span>/);
+ assert.doesNotMatch(settings,/settingsVersion|Version/);
+ assert.equal((html.match(/id="settingsVersion"/g)||[]).length,1);
 }
-console.log('PASS: version displayed directly in Settings header, without a dropdown.');
+console.log('PASS: running version in dashboard header, not Settings.');
 
 for(const prefix of ['../','../web-test/']){
  const html=readFileSync(new URL(prefix+'index.html',import.meta.url),'utf8');
@@ -206,7 +208,7 @@ for(const prefix of ['../','../web-test/']){
  assert.ok(!section.includes('Adapted from the supplied Step It Up'));
  assert.ok(!section.includes('Height syncs when available;'));
  assert.ok(css.includes('#settings details>summary::after'));
- for(const id of ['profileSex','profileYear','profileMonth','profileDay','profileFeet','profileInches','compositionHeightSave','healthConnect','healthRefresh','backup','restoreInput','settingsBackupGroup','scaleImport','settingsVersion'])assert.equal((section.match(new RegExp('id="'+id+'"','g'))||[]).length,1);
+ for(const id of ['profileSex','profileYear','profileMonth','profileDay','profileFeet','profileInches','compositionHeightSave','healthConnect','healthRefresh','backup','restoreInput','settingsBackupGroup','scaleImport'])assert.equal((section.match(new RegExp('id="'+id+'"','g'))||[]).length,1);
 }
 console.log('PASS: simplified settings, preserved automatic health and backup controls.');
 
@@ -693,3 +695,14 @@ for(const prefix of ['../','../web-test/']){
  assert.ok(settings.open);assert.equal(settings.scrollTop,0);assert.ok(details.every(d=>!d.open));
 }
 console.log('PASS: Settings opens with every section collapsed on both builds.');
+
+for(const prefix of ['../','../web-test/']){
+ const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
+ for(const [origin,suffix] of [['https://appassets.androidplatform.net','.n'],['https://example.org','.w']]){
+  const version={textContent:'1.8.19.w'},badge={classList:{contains:()=>false},dataset:{},setAttribute(){}};
+  const document={getElementById:id=>id==='platformBadge'?badge:version};
+  new Function('document','location',js.slice(0,js.indexOf('const original=')))(document,{origin});
+  assert.equal(version.textContent,'1.8.19'+suffix);
+ }
+}
+console.log('PASS: native and web version suffixes use the running interface.');

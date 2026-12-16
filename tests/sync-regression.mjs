@@ -740,7 +740,19 @@ for(const prefix of ['../','../web-test/']){
  assert.ok(supportHtml.includes('id="supportOpen"')&&supportHtml.includes('id="supportDialog"'));
  assert.ok(supportHtml.includes('All contributions are anonymous within Fuel Forward'));
  for(const method of ['paypal','venmo','cashapp','zelle'])assert.ok(supportHtml.includes('data-support-method="'+method+'"'));
- const supportCode=supportHtml.slice(supportHtml.lastIndexOf('<script>'),supportHtml.lastIndexOf('</script>'));
+ const supportCode=source.slice(source.lastIndexOf('// Support dialog:'));
+ assert.ok(supportCode.includes("byId('supportOpen').addEventListener"));
+ assert.doesNotMatch(supportHtml,/<script>/);
+ const make=()=>({hidden:false,textContent:'',handlers:{},addEventListener(event,fn){this.handlers[event]=fn},setAttribute(){},removeAttribute(){},showModal(){this.open=true},close(){this.open=false}});
+ const ids=Object.fromEntries(['supportDialog','supportDetail','supportStatus','supportIdentifier','supportQR','supportInstructions','supportExternal','supportOpen','supportClose','supportCopy'].map(id=>[id,make()]));
+ const choices=['paypal','venmo','cashapp','zelle'].map(provider=>({...make(),dataset:{supportMethod:provider}}));
+ ids.supportDialog.querySelectorAll=()=>choices;
+ const document={readyState:'complete',getElementById:id=>ids[id]};
+ new Function('document',supportCode)(document);
+ ids.supportOpen.handlers.click();assert.equal(ids.supportDialog.open,true);
+ choices[0].handlers.click();assert.equal(ids.supportQR.hidden,false);
+ choices[3].handlers.click();assert.equal(ids.supportExternal.hidden,true);
+ ids.supportClose.handlers.click();assert.equal(ids.supportDialog.open,false);
  assert.ok(!/localStorage|sessionStorage|fetch\(|sendBeacon|XMLHttpRequest/.test(supportCode));
 }
 console.log('PASS: fixed 30-stage workout targets and external support options on both web surfaces.');

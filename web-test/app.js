@@ -204,7 +204,7 @@ function adaptiveSchedule(days,day,manual){
  let wake=valid?manual.wake:first.length>=5?Math.max(240,Math.min(600,round(adaptiveMedian(first)-45))):360;
  let bed=valid?manual.bed:last.length>=5?Math.min(1439,Math.max(1200,round(adaptiveMedian(last)+45))):1320;
  if(bed-wake<720&&!valid)bed=Math.min(1439,wake+720);
- return {wake,bed,firstFuel:fuelStart.length>=5?Math.max(wake,Math.min(bed-720,round(adaptiveMedian(fuelStart)))):Math.max(wake,Math.min(bed-720,wake+60)),learned:!valid&&first.length>=5,manual:valid};
+ return {wake,bed,firstFuel:!valid&&fuelStart.length>=5?Math.max(wake,Math.min(bed-720,round(adaptiveMedian(fuelStart)))):Math.max(wake,Math.min(bed-720,wake+60)),learned:!valid&&first.length>=5,manual:valid};
 }
 function adaptivePosition(schedule,minute){return Math.max(0,Math.min(100,100*(minute-schedule.wake)/Math.max(1,schedule.bed-schedule.wake)))}
 function adaptiveExpected(days,day,kind,minute,schedule,goal,stepSamples={}){
@@ -1138,8 +1138,20 @@ function refreshWakingSettings(){
 }
 if($('wakeTime')){
  refreshWakingSettings();
- $('wakingSave').onclick=()=>{const minute=x=>{const [h,m]=x.split(':').map(Number);return h*60+m},wake=minute($('wakeTime').value),bed=minute($('bedTime').value);if(!Number.isFinite(wake)||!Number.isFinite(bed)||bed-wake<480){$('wakingStatus').textContent='Choose a same-day waking window of at least 8 hours.';return}routine.wakingHours={wake,bed};routineSave();refreshWakingSettings();renderRoutine()};
- $('wakingAuto').onclick=()=>{delete routine.wakingHours;routineSave();refreshWakingSettings();renderRoutine()};
+ const saveWakingHours=()=>{
+  const minute=x=>{const [h,m]=x.split(':').map(Number);return h*60+m},wake=minute($('wakeTime').value),bed=minute($('bedTime').value);
+  if(!Number.isFinite(wake)||!Number.isFinite(bed)||bed-wake<480){$('wakingStatus').textContent='Choose a same-day waking window of at least 8 hours.';return}
+  const next={...routine,wakingHours:{wake,bed},wakingHoursEditedAt:Date.now()};
+  try{localStorage.setItem(routineKey,JSON.stringify(next))}catch(e){$('storageWarning').hidden=false;$('wakingStatus').textContent='Could not save waking hours. Please retry.';return}
+  routine=next;clearAdaptiveCache();refreshWakingSettings();renderRoutine();$('wakingStatus').textContent='Waking hours saved.';
+ };
+ $('wakingSave').onclick=saveWakingHours;
+ for(const id of ['wakeTime','bedTime'])$(id).addEventListener('change',saveWakingHours);
+ $('wakingAuto').onclick=()=>{
+  const next={...routine,wakingHoursEditedAt:Date.now()};delete next.wakingHours;
+  try{localStorage.setItem(routineKey,JSON.stringify(next))}catch(e){$('storageWarning').hidden=false;$('wakingStatus').textContent='Could not save waking hours. Please retry.';return}
+  routine=next;clearAdaptiveCache();refreshWakingSettings();renderRoutine();
+ };
 }
 if($('waterGoal')&&$('waterGoalSave')){$('waterGoal').value=Number.isFinite(routine.waterGoal)?routine.waterGoal:64;$('waterGoalSave').onclick=()=>{const v=$('waterGoal').valueAsNumber;if(Number.isFinite(v)&&v>=0&&v<=200){routine.waterGoal=v;routineSave();renderRoutine()}};}
 $('fuelCalendar').onclick=()=>{let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Fuel Forward//Fueling//EN','CALSCALE:GREGORIAN'];for(let i=0;i<meals.length;i++){let m=preferred[i],t=String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');lines.push('BEGIN:VEVENT','UID:step-it-up-fuel-'+today()+'-'+i+'@local','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,''),'DTSTART:'+stamp(parse(today()),t),'DURATION:PT10M','RRULE:FREQ=DAILY','SUMMARY:'+meals[i].name,'BEGIN:VALARM','TRIGGER:-PT15M','ACTION:DISPLAY','DESCRIPTION:Upcoming '+meals[i].name,'END:VALARM','END:VEVENT')}lines.push('END:VCALENDAR');download('step-it-up-fueling-reminders.ics','text/calendar',lines.join('\r\n')+'\r\n')};
@@ -4551,6 +4563,12 @@ module.exports = QRCode;
      if(winner){const value=get(winner),time=winner.profileEdits?.[field];set(l,value,time);set(r,value,time)}
     }
 
+    // Explicit waking-hour edits, including switching to automatic mode, survive sync.
+    {
+     const l=local.routine,r=peer.routine,lt=l.wakingHoursEditedAt||0,rt=r.wakingHoursEditedAt||0;
+     const winner=lt!==rt?(lt>rt?l:r):!lt&&Boolean(l.wakingHours)!==Boolean(r.wakingHours)?(l.wakingHours?l:r):null;
+     if(winner){const hours=winner.wakingHours,time=winner.wakingHoursEditedAt;for(const dest of [l,r]){if(hours)dest.wakingHours=clone(hours);else delete dest.wakingHours;if(time)dest.wakingHoursEditedAt=time}}
+    }
     const automaticSource=s=>s==='Health Connect'||s==='Google Health';
     const stepFields=['steps','stepSource','stepsReadAt','stepsDataOrigin'];
     for(const date of Object.keys(local.routine.days)){

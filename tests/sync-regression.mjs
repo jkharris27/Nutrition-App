@@ -338,6 +338,10 @@ for(const relative of ['../app.js','../web-test/app.js']){
  assert.equal(adaptivePosition(schedule,300),0);
  assert.equal(adaptivePosition(schedule,1320),100);
  assert.equal(adaptiveSchedule(days,day,schedule).wake,300);
+ assert.equal(adaptiveSchedule(days,day,schedule).firstFuel,360);
+ const learnedDays=Object.fromEntries(Object.keys(days).map(date=>[date,{fuel:[405,555,705,855,1005].map(m=>({time:parse(date).getTime()+m*60000}))}]));
+ assert.equal(adaptiveSchedule(learnedDays,day,schedule).firstFuel,360);
+ assert.equal(adaptiveSchedule(learnedDays,day,null).firstFuel,405);
  assert.ok(adaptiveExpected(days,day,'water',1020,schedule,64)<adaptivePosition(schedule,1020));
  assert.ok(adaptiveExpected(days,day,'steps',900,schedule,8000,samples)<adaptivePosition(schedule,900));
  assert.equal(adaptiveExpected(days,day,'water',1320,schedule,64),100);
@@ -740,3 +744,8 @@ for(const prefix of ['../','../web-test/']){
  assert.ok(!/localStorage|sessionStorage|fetch\(|sendBeacon|XMLHttpRequest/.test(supportCode));
 }
 console.log('PASS: fixed 30-stage workout targets and external support options on both web surfaces.');
+
+const hoursSaved=clone(fresh);hoursSaved.routine.wakingHours={wake:300,bed:1320};hoursSaved.routine.wakingHoursEditedAt=200;
+const hoursMerged=reconcile(hoursSaved,clone(fresh),clone(hoursSaved));assert.deepEqual(hoursMerged.conflicts,[]);assert.deepEqual(hoursMerged.value.routine.wakingHours,{wake:300,bed:1320});
+const hoursAuto=clone(hoursSaved);delete hoursAuto.routine.wakingHours;hoursAuto.routine.wakingHoursEditedAt=300;
+const hoursCleared=reconcile(hoursSaved,hoursAuto,hoursSaved);assert.deepEqual(hoursCleared.conflicts,[]);assert.equal(hoursCleared.value.routine.wakingHours,undefined);

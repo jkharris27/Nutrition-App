@@ -16,7 +16,7 @@ for(let page=1;;page++){
  if(issues.length<100)break
 }
 let count=0;
-for(let back=0;back<3;back++){
+for(let back=0;back<7;back++){
  const day=new Date(Date.now()-back*86400000).toISOString().slice(0,10);
  const r=await fetch(endpoint,{headers:{Origin:'https://jkharris27.github.io',Authorization:'Bearer '+hash('ff-public-ideas-v1:'+day)}});
  if(!r.ok)throw Error('Queue '+r.status);
@@ -25,6 +25,7 @@ for(let back=0;back<3;back++){
  let items;
  try{items=JSON.parse(Buffer.from(payload.split('.')[1],'base64url').toString())}catch{continue}
  if(!Array.isArray(items))continue;
+ console.log(day,items.length,"public entries");
  for(const item of items.slice(0,100)){
   if(typeof item?.text!=='string'||!item.text.trim()||item.text.length>4000)continue;
   const text=item.text.trim().normalize('NFC').replace(/\r\n?/g,'\n');

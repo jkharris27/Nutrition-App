@@ -4,7 +4,7 @@ Settings → Suggestions saves locally unless the person explicitly publishes.
 Only text is queued. The staging feed and approximate vote counts are public,
 client-writable and unauthenticated. Treat them as untrusted. Never use them
 for identity or authorization. Vote IDs are random per suggestion and device.
-The scheduled publisher reads today and the two preceding UTC dates. It
+The scheduled publisher reads today and the six preceding UTC dates. It
 processes at most eight new unique texts per run, up to 100 entries per day
 subject to storage limits. GitHub may delay scheduled jobs. Use the manual
 workflow dispatch to retry. A submitted item has reached staging. Confirm

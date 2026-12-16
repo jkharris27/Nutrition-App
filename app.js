@@ -1,3 +1,43 @@
+// Support dialog: external script required by Android WebView CSP.
+(function(){
+ const initSupport=()=>{
+
+(function(){
+ const methods=[["paypal","PayPal","@jkharris27","https://paypal.me/jkharris27","0,0,0,0,1fc8927f0,105073410,1744d55d0,174ce65d0,1755425d0,104682410,1fd5557f0,8da000,15466b120,173d61c90,13f084570,17132c220,5731beb0,1a24bdc90,10497dbb0,1bbdcba0,d476f6b0,9106dcd0,17408cb30,e9729ea0,10621ff00,12bf170,1fcb7b5b0,1048df1a0,175b65f20,174ae0340,17590b390,1047a3620,1fd5d3db0,0,0,0,0"],["venmo","Venmo","@harrisj1122","https://venmo.com/u/harrisj1122","0,0,0,0,1fdb337f0,105660410,174be25d0,1754185d0,17478e5d0,104c4a410,1fd5557f0,10c9000,16e2dc4b0,a833ff10,35b68c60,10a8e5b10,f731a8c0,32b8f470,13594b970,1c84a1e20,56104ba0,1bd892e0,14680db40,7333ac40,af9b9fc0,1de11f0,1fda8b5a0,1052371a0,17437df50,17596fba0,175051250,1043c14a0,1fdc93ca0,0,0,0,0"],["cashapp","Cash App","$harrisj1122","https://cash.app/$harrisj1122","0,0,0,0,1fc74e7f0,10558a410,174a235d0,174e975d0,1756925d0,104772410,1fd5557f0,72c000,154518120,1a20b1e90,17d27c970,da8daf20,1e736dcb0,17bf6dc90,b61856b0,15172e2a0,1dcc1feb0,f91bd4d0,10c075730,b06dfaa0,13f16df00,1e6f170,1fc38f5b0,104f2b180,17551df20,174ebd340,175bbeb90,10445b920,1fd035530,0,0,0,0"],["zelle","Zelle","+1 970-948-2204","",""]];
+ const byId=id=>document.getElementById(id);
+ const dialog=byId('supportDialog'),detail=byId('supportDetail'),status=byId('supportStatus');
+ const choices=Array.from(dialog.querySelectorAll('[data-support-method]'));
+ let selected=null;
+ function choose(key){
+  selected=methods.find(m=>m[0]===key)||null;if(!selected)return;
+  const [id,name,identifier,url,rows]=selected;
+  choices.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.supportMethod===id)));
+  byId('supportIdentifier').textContent=identifier;detail.hidden=false;status.textContent='';
+  const qr=byId('supportQR');qr.hidden=!rows;
+  if(rows){let path='';rows.split(',').forEach((row,y)=>{const bits=parseInt(row,16);for(let x=0;x<37;x++)if(Math.floor(bits/Math.pow(2,36-x))%2)path+='M'+x+' '+y+'h1v1h-1z';});
+   qr.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 37 37" shape-rendering="crispEdges"><rect width="37" height="37" fill="white"/><path d="'+path+'" fill="black"/></svg>');qr.alt=name+' payment link QR code';
+  }else{qr.removeAttribute('src');qr.alt='';}
+  byId('supportInstructions').textContent=url?'Scan the code or open '+name+' to contribute.':'Copy the number, then open Zelle in your banking app.';
+  byId('supportExternal').hidden=!url;byId('supportExternal').textContent='Open '+name;
+ }
+ byId('supportOpen').addEventListener('click',()=>{selected=null;detail.hidden=true;status.textContent='';choices.forEach(b=>b.setAttribute('aria-pressed','false'));dialog.showModal();});
+ byId('supportClose').addEventListener('click',()=>dialog.close());
+ choices.forEach(b=>b.addEventListener('click',()=>choose(b.dataset.supportMethod)));
+ byId('supportCopy').addEventListener('click',async()=>{
+  if(!selected)return;const [provider,,identifier]=selected;
+  if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'supportCopy',provider}));return;}
+  try{await navigator.clipboard.writeText(identifier);status.textContent='Copied.';}catch(e){const field=document.createElement('textarea');field.value=identifier;field.readOnly=true;field.style.cssText='position:fixed;opacity:0;';dialog.append(field);field.select();let copied=false;try{copied=document.execCommand('copy');}catch(_){}field.remove();status.textContent=copied?'Copied.':'Select and copy the identifier above.';}
+ });
+ byId('supportExternal').addEventListener('click',()=>{
+  if(!selected||!selected[3])return;
+  if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'supportOpen',provider:selected[0]}));return;}
+  const link=document.createElement('a');link.href=selected[3];link.target='_blank';link.rel='noopener noreferrer';link.referrerPolicy='no-referrer';dialog.append(link);link.click();link.remove();
+ });
+})();
+
+ };
+ if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',initSupport,{once:true}); else initSupport();
+})();
 // Display the running interface version and platform without changing storage or permissions.
 // Keep the settingsVersion element ID for compatibility with older update checkers.
 (function(){

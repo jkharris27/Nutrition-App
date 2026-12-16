@@ -183,11 +183,15 @@ console.log('PASS: version displayed directly in Settings header, without a drop
 
 for(const prefix of ['../','../web-test/']){
  const html=readFileSync(new URL(prefix+'index.html',import.meta.url),'utf8');
- assert.match(html,/id="checkUpdate"[\s\S]*?<\/div><section id="nutritionTrackingGuide"/);
- assert.ok(!html.includes('<summary>How nutrition tracking works</summary>'));
- assert.match(html,/<h3 id="nutritionTrackingTitle"[^>]*>How nutrition tracking works<\/h3>/);
+ assert.match(html,/id="checkUpdate"[\s\S]*?<\/div><details><summary>Personal profile<\/summary>/);
+ assert.doesNotMatch(html,/nutritionTrackingGuide|nutritionTrackingTitle|How nutrition tracking works/);
+ const about=html.slice(html.indexOf('<summary>About &amp; backups</summary>'),html.indexOf('id="settingsBackupGroup"'));
+ assert.match(about,/Fuel Forward is an independent habit-tracking app/);
+ assert.match(about,/Metabolic outlook is an estimate/);
+ assert.doesNotMatch(about,/optavia|trilivy|5 &amp; 1|4 &amp; 2/i);
+ assert.match(about,/Android home-screen widgets/);
 }
-console.log('PASS: concise nutrition guidance always visible immediately below Check for updates.');
+console.log('PASS: simple independent app explanation in About, with no guide above Settings options.');
 
 for(const prefix of ['../','../web-test/']){
  const html=readFileSync(new URL(prefix+'index.html',import.meta.url),'utf8');

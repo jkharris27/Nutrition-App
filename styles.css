@@ -263,7 +263,6 @@ main:has(#metricTrendPanel) #compositionExtra .compositionMetric{min-height:50px
 #settings .settings-body{display:grid;gap:0;padding-top:10px}
 #settings .settings-update{margin:0 0 10px}
 #settings .settings-update p:empty,#settings p[role=status]:empty,#settings #profileAge:empty,#settings #profileHeightStatus:empty,#settings #referenceStatus:empty{display:none}
-#settings #nutritionTrackingGuide{padding:4px 0 12px;border-bottom:1px solid var(--line)}
 #settings h3{font-size:14px;font-weight:700;line-height:1.3;margin:0 0 5px}
 #settings p,#settings small{font-size:12px;line-height:1.4;margin:5px 0;color:var(--muted);overflow-wrap:anywhere}
 #settings small{display:block}

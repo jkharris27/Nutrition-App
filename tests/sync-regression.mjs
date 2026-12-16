@@ -644,7 +644,7 @@ for(const prefix of ['../','../web-test/']){
  initial.settings.showModal();initial.settings.scrollTop=32;await initial.checkUpdate.onclick();
  const next=loadSettings('1.0.10');
  assert.ok(next.settings.open&&next.happy);
- assert.equal(next.settings.scrollTop,32);
+ assert.equal(next.settings.scrollTop,0);
  assert.match(next.updateStatus.textContent,/Update complete!.*1\.0\.10/);
  assert.equal(store.size,0);
  await next.checkUpdate.onclick();next.reply('Interface is up to date.');
@@ -684,3 +684,12 @@ const profileUpdate=reconcile(savedProfile,changedProfile,savedProfile);assert.d
 const clearedProfile=clone(changedProfile);clearedProfile.routine.profileEdits.height=300;delete clearedProfile.routine.compositionHeightM;
 const profileClear=reconcile(changedProfile,clearedProfile,changedProfile);assert.deepEqual(profileClear.conflicts,[]);assert.equal(profileClear.value.routine.compositionHeightM,undefined);
 console.log('PASS: saved profile survives blank sync, explicit edits and explicit clearing.');
+
+for(const prefix of ['../','../web-test/']){
+ const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
+ const line=js.split('\n').find(line=>line.includes("$('settingsOpen').onclick="));
+ const details=[{open:true},{open:true},{open:false}],settings={open:false,scrollTop:90,querySelectorAll:()=>details.filter(d=>d.open),showModal(){this.open=true}},button={};
+ new Function('$','settings',line)(()=>button,settings);button.onclick();
+ assert.ok(settings.open);assert.equal(settings.scrollTop,0);assert.ok(details.every(d=>!d.open));
+}
+console.log('PASS: Settings opens with every section collapsed on both builds.');

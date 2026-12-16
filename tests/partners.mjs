@@ -82,9 +82,11 @@ assert.equal(c.day.fuel[0].awaitingPartner,true);
 await d.syncPair();await d.syncPair();await c.syncPair();
 assert.equal(d.day.fuel.length,1);assert.equal(c.day.fuel[0].awaitingPartner,undefined);
 assert.equal(c.day.fuel[0].sharedId,d.day.fuel[0].sharedId);
+assert.equal(c.day.fuel[0].sharedDirection,'outgoing');assert.equal(d.day.fuel[0].sharedDirection,'incoming');
+delete c.day.fuel[0].sharedDirection;delete d.day.fuel[0].sharedDirection;await c.syncPair();await d.syncPair();assert.equal(c.day.fuel[0].sharedDirection,'outgoing');assert.equal(d.day.fuel[0].sharedDirection,'incoming');
 const snack={name:'Snack',time:Date.now(),quantity:1};d.day.snacks.push(snack);
 d.partnerFood.queueFood(snack,'snack');await settle();await c.syncPair();
-assert.equal(c.day.snacks.length,1);
+assert.equal(c.day.snacks.length,1);assert.equal(c.day.snacks[0].sharedDirection,'incoming');assert.equal(d.day.snacks[0].sharedDirection,'outgoing');
 console.log('PASS partner acknowledgement, reverse-direction snack');
 for (const path of ['../app.js','../web-test/app.js']){
  const js=readFileSync(new URL(path,import.meta.url),'utf8');
@@ -100,3 +102,13 @@ for (const path of ['../app.js','../web-test/app.js']){
  assert.ok(!js.includes('max-height:45dvh;overflow:auto'));
 }
 console.log('PASS private queue hides existing and newly published items on both builds')
+
+for(const prefix of ['../','../web-test/']){
+ const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8'),css=readFileSync(new URL(prefix+'styles.css',import.meta.url),'utf8');
+ const label=new Function(js.slice(js.indexOf('function partnerSyncLabel('),js.indexOf('function renderFoodHistory('))+';return partnerSyncLabel')();
+ assert.equal(label({sharedDirection:'outgoing'}),'✓ Synced by me');
+ assert.equal(label({sharedDirection:'incoming'}),'✓ Synced to me');
+ assert.equal(label({}),'✓ Synced');
+ assert.match(css,/grid-template-columns:minmax\(0,1fr\) 96px 78px/);
+}
+console.log('PASS direction labels and aligned shared-entry columns on both builds');

@@ -356,9 +356,11 @@ dialog.reading-detail{text-align:left;line-height:1.45}
 #pairMessage,#extraLogged,#startupStatus{font-weight:700;color:var(--accent)}
 #pairSetup label{display:block;margin:10px 0}
 #pairSetup button{width:100%}
-.fuelRow>.syncPill{font-size:11px;font-weight:750;color:var(--accent);padding:3px 6px;background:#183e37;border-radius:9px;text-align:center;flex:none}
+.fuelRow:has(.syncPill){display:grid;grid-template-columns:minmax(0,1fr) 96px 78px;gap:5px;align-items:center}
+.fuelRow>.syncPill{font-size:11px;font-weight:750;color:var(--accent);padding:3px 4px;background:#183e37;border-radius:9px;text-align:center;white-space:normal;line-height:1.2;width:100%;box-sizing:border-box}
 .fuelRow:has(.syncPill) span{min-width:0;overflow-wrap:anywhere}
-.fuelRow:has(.syncPill) small:last-child{text-align:right}
+.fuelRow:has(.syncPill) small:last-child{text-align:right;white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+@media(max-width:350px){.fuelRow:has(.syncPill){grid-template-columns:minmax(0,1fr) 84px 64px}.fuelRow>.syncPill{font-size:10px}}
 
 /* Keep a single vertical scroll area in Settings, including the public board. */
 html:has(#settings[open]),body:has(#settings[open]){overflow:hidden}

@@ -330,13 +330,20 @@ renderFoodHistory(day);syncFuelAlarm();publishHomeWidget(day,d,target,now);
 }
 // Project future rows from the same next-meal target used by the countdown.
 function futureMealTarget(target,offset){return target+offset*150*60000}
+function partnerSyncLabel(item){
+ if(item.sharePending)return 'Queued by me';
+ if(item.awaitingPartner)return 'Sent · Waiting';
+ if(item.sharedDirection==='outgoing')return '✓ Synced by me';
+ if(item.sharedDirection==='incoming')return '✓ Synced to me';
+ return '✓ Synced';
+}
 function renderFoodHistory(activeDay){
  $('foodHistoryDate').onchange=()=>{historyDate=$('foodHistoryDate').value||null;renderFoodHistory(activeFoodDate())};$('foodHistoryToday').onclick=()=>{historyDate=null;renderFoodHistory(activeFoodDate())};$('addPastFood').onclick=()=>editFoodEntry(null,null,historyDate||activeFoodDate());
  let day=historyDate||activeDay,d=foodDay(day),c=mealCounts(d.fuel),target=nextFuel(day,d.fuel,d.snacks),n=Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2));$('foodHistoryDate').max=today()>activeDay?today():activeDay;$('foodHistoryDate').value=day;
  renderNutritionMeter(d,routine.extraLimits,day,activeDay);
  $('fuelList').replaceChildren();let events=d.fuel.map((x,j)=>({label:'✓ '+mealName(d.fuel,j)+(x.name?' · '+x.name:''),kind:'fuel',item:x,list:d.fuel})).concat(d.snacks.map(x=>({label:'Snack · '+x.name,kind:'snack',item:x,list:d.snacks})),d.condiments.map(x=>({label:'Condiment · '+x.name,kind:'condiment',item:x,list:d.condiments}))).sort((a,b)=>a.item.time-b.item.time);
  for(let event of events){let row=document.createElement('div');row.className='fuelRow'+(event.kind==='fuel'?'':' snackRow');let a=document.createElement('span'),b=document.createElement('small');a.textContent=event.label+((event.item.quantity??1)!==1?' · '+num(event.item.quantity)+' servings':'');b.textContent=originalLabel(event.item)+(event.item.zoneEstimated?' *':'');if(event.item.zoneEstimated)b.title='Original time zone was not recorded; current zone was assumed during update.';row.append(a);
- if(event.item.sharedId){const tag=document.createElement('small');tag.className='syncPill';tag.textContent=event.item.sharePending?'Queued':event.item.awaitingPartner?'Sent · Waiting':'✓ Synced';row.append(tag)}
+ if(event.item.sharedId){const tag=document.createElement('small');tag.className='syncPill';tag.textContent=partnerSyncLabel(event.item);row.append(tag)}
  row.append(b);row.tabIndex=0;row.setAttribute('role','button');row.style.cursor='pointer';row.onclick=()=>editFoodEntry(event.item,event.list,day);row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();row.click()}};$('fuelList').append(row)}
  if(day===activeDay&&!plannedMealsComplete(d.fuel)){for(let j=n;j<meals.length;j++){let row=document.createElement('div');row.className='fuelRow'+(j===n?' current':'');let a=document.createElement('span'),b=document.createElement('small');a.textContent=j===n?'Next '+nextName(d.fuel):meals[j].name;b.textContent=timeLabel(futureMealTarget(target,j-n))+(j===n?' target':' estimated');row.append(a,b);$('fuelList').append(row)}}else if(!events.length){$('fuelList').textContent='No food logged for this date.'}
 }
@@ -2341,7 +2348,7 @@ function setupDashboardNavigation(nav,loc,events,native){
   if(historyDate!==null){historyDate=null;renderFoodHistory(activeFoodDate())}
   return true;
  }
- $('settingsOpen').onclick=()=>{if(!settings.open){settings.showModal();settings.scrollTop=0}};
+ $('settingsOpen').onclick=()=>{if(!settings.open){for(const d of settings.querySelectorAll('details[open]'))d.open=false;settings.showModal();settings.scrollTop=0}};
  $('settingsClose').onclick=()=>settings.close();
  // Native Back is dispatched by the APK. Browser Back uses a single history entry
  // for all transient UI, rather than one entry per nested menu.
@@ -2403,13 +2410,13 @@ function setupUpdateCheck(){
  try{saved=JSON.parse(sessionStorage.getItem(key))}catch{}
  clear();
  if(saved&&Date.now()>=saved.at&&Date.now()-saved.at<90000&&/^\d+\.\d+\.\d+$/.test(saved.from)&&Array.isArray(saved.expanded)){
-  for(const d of settings.querySelectorAll('details'))if(saved.expanded.includes(d.querySelector('summary')?.textContent))d.open=true;
+  for(const d of settings.querySelectorAll('details[open]'))d.open=false;
   if(!settings.open)settings.showModal();
   if(current&&versionDelta(current,saved.from)>0)finish('🎉 Update complete! You’re running Fuel Forward '+current+'.',true);
   else if(current===saved.from&&!saved.target)upToDate();
   else finish('The new version didn’t load. Please check again.');
-  settings.scrollTop=saved.top||0;
-  requestAnimationFrame(()=>{if(settings.open)settings.scrollTop=saved.top||0});
+  settings.scrollTop=0;
+  requestAnimationFrame(()=>{if(settings.open)settings.scrollTop=0});
  }
  settings.addEventListener('close',clear);
  settings.addEventListener('scroll',()=>{if(pending)remember()});
@@ -2803,7 +2810,7 @@ function mergeRecords(base,local,remote){
   const p=pair;if(!p?.ready)return false;
   const id=token();
   if(!enqueue(p,{id,by:p.id,type,time:item.time,...foodFields(item)}))return false;
-  item.sharedId=id;item.sharePending=true;
+  item.sharedId=id;item.sharedDirection='outgoing';item.sharePending=true;
   routineSave();renderRoutine();toast('✓ '+foodLabel(item)+' logged here · Waiting to sync');syncPair();return true
  }
  partnerFood={requestRemoval,queueFood,active:()=>pair?.ready?pair.id:null};
@@ -2819,10 +2826,10 @@ function mergeRecords(base,local,remote){
   const nearby=list.find(x=>sameMeal(x,meal));
   if(nearby&&!manual)return false;
   if(nearby&&!nearby.sharedId&&confirm('Link your existing '+foodLabel(nearby)+' at '+originalLabel(nearby)+' to this shared entry? Cancel to keep it separate.')){
-   nearby.sharedId=meal.id;return true
+   nearby.sharedId=meal.id;nearby.sharedDirection='incoming';return true
   }
   if(nearby&&!confirm('A similar entry is already logged. Add another?'))return false;
-  list.push({...foodFields(meal),time:meal.time,...(isMain(meal.type)?{type:meal.type}:{}),zone,localDate,sharedId:meal.id});
+  list.push({...foodFields(meal),time:meal.time,...(isMain(meal.type)?{type:meal.type}:{}),zone,localDate,sharedId:meal.id,sharedDirection:'incoming'});
   list.sort((a,b)=>a.time-b.time);return true
  }
  function showMissing(p,room){
@@ -2903,10 +2910,14 @@ function mergeRecords(base,local,remote){
    }
    p.seen.push(meal.id)
   }
+  // Recover direction for existing entries from the authenticated partner room.
+  // Keep it on the local entry so edits, backups and expired room records retain it.
   for(const meal of room.meals){
-   if(meal.by!==p.id)continue;
    const mine=findShared(meal.id)?.item;
-   if(mine&&mine.awaitingPartner&&meal.received){delete mine.awaitingPartner;changed=true;toast('✓ '+foodLabel(mine)+' synced on both phones')}
+   if(!mine)continue;
+   const direction=meal.by===p.id?'outgoing':'incoming';
+   if(mine.sharedDirection!==direction){mine.sharedDirection=direction;changed=true}
+   if(mine.awaitingPartner&&(meal.received||direction==='incoming')){delete mine.awaitingPartner;changed=true;if(direction==='outgoing')toast('✓ '+foodLabel(mine)+' synced on both phones')}
   }
   if(changed){routineSave();renderRoutine()}
   showMissing(p,room);

@@ -349,12 +349,11 @@ dialog.reading-detail{text-align:left;line-height:1.45}
 .metric-periods{display:flex;flex:0 0 auto;gap:3px}
 .metric-periods button{width:clamp(30px,9vw,42px);min-height:26px;padding:2px 0;font-size:12px;line-height:1}
 
-#startupLogo{position:fixed;inset:0;background:#10191c;display:flex;align-items:center;justify-content:center;gap:14px;flex-direction:column;z-index:9999;text-align:center;padding:20px;animation:bootExit 0s 8s forwards}
-@keyframes bootExit{to{visibility:hidden}}
+#startupLogo{position:fixed;inset:0;background:#10191c;display:flex;align-items:center;justify-content:center;gap:14px;flex-direction:column;z-index:9999;text-align:center;padding:20px}
 #startupLogo img{border-radius:25%}
 #startupLogo strong{font-size:26px}
 #startupLogo [hidden],#pairSetup[hidden],#pairCamera[hidden],#pairInvite[hidden],#photoLabel[hidden],#pairStop[hidden],#pairRefresh[hidden]{display:none!important}
-#startupSkip{background:transparent;border:0}
+#startupSkip{font-size:16px;min-height:48px;padding:12px 32px;border-radius:16px}
 #pairMessage,#extraLogged,#startupStatus{font-weight:700;color:var(--accent)}
 #pairSetup label{display:block;margin:10px 0}
 #pairSetup button{width:100%}

@@ -7,7 +7,7 @@ for(const path of ['../app.js','../web-test/app.js']){
  const nodes={},calls=[],timers=new Map();
  const el=()=>({children:[],append(x){this.children.push(x)},replaceChildren(){this.children=[]},remove(){this.removed=true},setAttribute(){},removeAttribute(){},classList:{toggle(){}}});
  const $=id=>nodes[id]??=el();
- const env={$,document:{createElement:el},native:false,routineKey:'test',read:()=>null,write(){},setTimeout:(cb,n)=>{timers.set(n,cb);return n},clearTimeout:n=>timers.delete(n),boardStatus:r=>r.status,
+ const env={$,document:{createElement:el,querySelector:$},native:false,routineKey:'test',read:()=>null,write(){},setTimeout:(cb,n)=>{timers.set(n,cb);return n},clearTimeout:n=>timers.delete(n),boardStatus:r=>r.status,
  readBoard:async()=>({pending:[],rows:[1,2,3].map(number=>({state:'open',number,status:number===3?'Planned':'Submitted'}))})};
  vm.runInNewContext(cut(' function reviewItems(',' function isIdea(')+';showBoot()',env);
  await new Promise(r=>setImmediate(r));
@@ -15,10 +15,10 @@ for(const path of ['../app.js','../web-test/app.js']){
  assert.equal($('bootIdeas').children.length,2);
  const html=readFileSync(new URL(path.replace('app.js','index.html'),import.meta.url),'utf8');
  assert.doesNotMatch(html,/bootPause|startupReview/);
- assert.ok(timers.has(6700));timers.get(6700)();assert.ok($('startupLogo').removed);
- assert.equal(timers.size,0);
- vm.runInNewContext('showBoot()',env);
- $('startupSkip').onclick();assert.equal(timers.size,0);
+ assert.match(html,/Ready to fuel/);
+ assert.doesNotMatch(readFileSync(new URL(path.replace('app.js','styles.css'),import.meta.url),'utf8'),/bootExit/);
+ assert.equal(timers.size,0);assert.ok(!$('startupLogo').removed);assert.ok($('main').inert);
+ $('startupSkip').onclick();assert.ok($('startupLogo').removed);assert.equal($('main').inert,false);
  const run=name=>async()=>{calls.push(name);return true};
  Object.assign(env,{outKey:'queue',config:{},pair:{},busy:false,running:false,sending:false,loading:false,toast:text=>env.message=text,
  sync:run('records'),syncPair:run('partner'),loadBoard:run('board'),flushIdeas:run('queue'),renderRoutine(){},fuelTick(){}});
@@ -37,4 +37,4 @@ for(const path of ['../app.js','../web-test/app.js']){
  env.requestHealth=action=>{calls.push(action);env.callback({detail:true})};
  await refresh();assert.ok(calls.includes('refresh'));
 }
-console.log('PASS launch duration, Continue, suggestion filtering, connected refresh and retry reporting')
+console.log('PASS manual entry, Ready to fuel, suggestion filtering, connected refresh and retry reporting')

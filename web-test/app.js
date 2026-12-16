@@ -3057,8 +3057,10 @@ function mergeRecords(base,local,remote){
   const splash=$('startupLogo');if(!splash)return;
   const status=$('startupStatus');
   const key=routineKey+'-review-cache';
-  let closed=false,timer=setTimeout(dismiss,6700);
-  function dismiss(){closed=true;clearTimeout(timer);splash.remove()}
+  let closed=false;
+  const dashboard=document.querySelector("main");
+  if(dashboard)dashboard.inert=true;
+  function dismiss(){closed=true;if(dashboard)dashboard.inert=false;splash.remove()}
   function finish(items,cached=false){
    if(closed)return;
    const count=items.length;

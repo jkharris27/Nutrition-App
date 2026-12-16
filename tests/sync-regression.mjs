@@ -649,3 +649,16 @@ for(const prefix of ['../','../web-test/']){
  assert.equal(loadSettings('1.0.10').settings.open,false);
 }
 console.log('PASS: manual updates restore Settings once, distinguish success and no change, and retain failure messages.');
+
+for(const prefix of ['../','../web-test/']){
+ const html=readFileSync(new URL(prefix+'index.html',import.meta.url),'utf8');
+ const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
+ assert.match(html,/id="startupSkip"[^>]*>Let's do this!<\/button>/);
+ assert.match(html,/id="suggestionSubmit"[^>]*>Submit<\/button>/);
+ assert.match(html,/id="exactFuelTimer"/);
+ assert.doesNotMatch(js,/Save privately|suggestionSaved\.draft/);
+ const a=js.indexOf('function baseNextFuel('),b=js.indexOf('function snackTimingWindows(',a);
+ const target=new Function('routine','mealCounts','optionalLongDayFueling','plannedMealsComplete',js.slice(a,b)+';return baseNextFuel')({exactFuelTimer:true},()=>({fuel:1,lean:0}),()=>false,()=>false);
+ assert.equal(target('2030-01-01',[{time:17*60000}]),167*60000);
+}
+console.log('PASS: exact fueling mode and single-submit startup interface on both web versions.');

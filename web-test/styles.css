@@ -398,7 +398,7 @@ html:has(#settings[open]),body:has(#settings[open]){overflow:hidden}
 
 /* Preserve the phone's safe area while fitting the overview. */
 main[data-fit]{display:flow-root}
-main[data-fit]>header{padding-top:calc(env(safe-area-inset-top,0px) + 7px);padding-bottom:5px}
+main[data-fit]>header{position:relative;top:auto;padding-top:7px;padding-bottom:5px}
 main[data-fit] #coaching{margin-bottom:0}
 main:is([data-fit=compact],[data-fit=tight])>.card:is(#fueling,#workout,#steps,#coaching){padding-block:4px;margin-block:3px}
 main:is([data-fit=compact],[data-fit=tight]) :is(#fueling>.workout-subsection,.exercise-steps){margin-top:3px;padding-top:3px}
@@ -428,3 +428,10 @@ main[data-fit=tight] .waterButtons{margin-top:2px}
 .bootMark .arrow svg:last-child{animation-delay:1.675s}
 @keyframes flyIn{from{transform:rotate(-405deg)}to{transform:rotate(0deg)}}
 @keyframes resolveMark{from{opacity:0}to{opacity:1}}
+
+/* Safe-area reserve stays outside the scaled dashboard. */
+body{--ff-safe-top:max(32px,env(safe-area-inset-top,0px));padding-top:var(--ff-safe-top);padding-bottom:env(safe-area-inset-bottom,0px)}
+main{padding-bottom:0}
+main>header{top:var(--ff-safe-top);padding-top:7px}
+#bootThanks h3{margin-top:8px}#bootThanks li{font-size:clamp(11px,1.55vh,13px)}
+@media(min-width:800px) and (min-height:601px){body{--ff-safe-top:env(safe-area-inset-top,0px)}}

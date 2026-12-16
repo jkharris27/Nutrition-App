@@ -26,7 +26,7 @@ try{
    const cards=[...m.querySelectorAll(':scope>.card')].map(x=>x.getBoundingClientRect());
    return {width:root.clientWidth,height:root.clientHeight,extra:root.scrollHeight-root.clientHeight,wide:root.scrollWidth-root.clientWidth,
     fit:m.dataset.fit,scale:m.style.zoom||1,chart:doc.querySelectorAll('.metric-chart circle').length,
-    bottom:Math.ceil(Math.max(...cards.map(c=>c.bottom)))}
+    headerTop:doc.querySelector('main>header').getBoundingClientRect().top,bottom:Math.ceil(Math.max(...cards.map(c=>c.bottom)))}
   });
   document.body.textContent='RESULT'+JSON.stringify(report)+'END'
  },1500)
@@ -35,5 +35,5 @@ try{
  const rows=JSON.parse(out.match(/<body>RESULT(.*?)END<\/body>/)[1]);
  console.table(rows);
  assert.equal(rows.length,sizes.length);
- for(const row of rows)assert.ok(row.fit&&row.chart>0&&row.extra===0&&row.wide===0&&row.bottom<=row.height,JSON.stringify(row));
+ for(const row of rows)assert.ok(row.fit&&row.chart>0&&row.extra===0&&row.wide===0&&row.bottom<=row.height&&row.headerTop>=0,JSON.stringify(row));
 }finally{rmSync(dir,{recursive:true,force:true})}

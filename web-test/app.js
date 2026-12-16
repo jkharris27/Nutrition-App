@@ -248,7 +248,7 @@ function eligibleLongDayFuelings(logs){
 }
 function mealName(logs,j){let x=logs[j];return x.type==='lean'?'Lean & Green':'Fueling '+logs.slice(0,j+1).filter(y=>y.type==='fuel').length}
 function dayTime(day,minutes){let d=parse(day);d.setHours(0,minutes,0,0);return d.getTime()}
-function baseNextFuel(day,logs){let c=mealCounts(logs),i=Math.min(5,Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2)));if(optionalLongDayFueling(logs))return logs.at(-1).time+150*60000;if(plannedMealsComplete(logs))return null;if(!logs.length)return dayTime(day,preferredForDay(day)[0]);let entry=logs.at(-1),last=entry.time,ideal=last+150*60000,lo=last+120*60000,hi=last+180*60000,m=meals[i],candidates=[],z=entryZone(entry),p=zoneParts(last,z),base=last-(p.m%30)*60000-p.s*1000-(last%1000);for(let t=base;t<=hi;t+=30*60000){if(t>=lo)candidates.push(t)}let pool=candidates;return pool.sort((a,b)=>Math.abs(a-ideal)-Math.abs(b-ideal)||a-b)[0]||ideal}
+function baseNextFuel(day,logs){let c=mealCounts(logs),i=Math.min(5,Math.max(Math.min(c.fuel,5)+Math.min(c.lean,1),Math.min(c.fuel,4)+Math.min(c.lean,2)));if(optionalLongDayFueling(logs))return logs.at(-1).time+150*60000;if(plannedMealsComplete(logs))return null;if(!logs.length)return dayTime(day,preferredForDay(day)[0]);let entry=logs.at(-1),last=entry.time,ideal=last+150*60000;if(routine.exactFuelTimer===true)return ideal;let lo=last+120*60000,hi=last+180*60000,m=meals[i],candidates=[],z=entryZone(entry),p=zoneParts(last,z),base=last-(p.m%30)*60000-p.s*1000-(last%1000);for(let t=base;t<=hi;t+=30*60000){if(t>=lo)candidates.push(t)}let pool=candidates;return pool.sort((a,b)=>Math.abs(a-ideal)-Math.abs(b-ideal)||a-b)[0]||ideal}
 function snackTimingWindows(snacks,after=-Infinity,through=Infinity){
  const known=v=>Number.isFinite(v)&&v>=0;
  const list=(snacks||[]).filter(x=>Number.isFinite(x.time)&&x.time>=after&&x.time<=through).slice().sort((a,b)=>a.time-b.time);
@@ -1061,6 +1061,7 @@ $('fuelNotify').onclick=async()=>{
  try{const permission=await Notification.requestPermission();el.textContent=permission==='granted'?'Permission granted. Browser reminders require the app to remain active.':'Notifications not enabled.'}catch(e){el.textContent='Install the updated Android APK for background alarms.'}
 };
 renderFuelAlertSettings();
+if($('exactFuelTimer')){const control=$('exactFuelTimer');control.checked=routine.exactFuelTimer===true;control.onchange=()=>{routine.exactFuelTimer=control.checked;routineSave();renderRoutine();fuelTick()};$('settings').addEventListener('close',()=>{control.checked=routine.exactFuelTimer===true})}
 
 $('stepGoal').value=routine.goal;$('stepGoalSave').onclick=()=>{let v=$('stepGoal').valueAsNumber;if(Number.isInteger(v)&&v>0&&v<=200000){routine.goal=v;routineSave();renderRoutine()}};
 function refreshWakingSettings(){
@@ -1734,22 +1735,24 @@ $('waterHistoryToday').onclick=()=>{waterHistoryDate=null;renderWaterHistory()};
 $('addPastWater').onclick=()=>editWaterEntry(null,waterHistoryDate||today());
 $('waterHistoryOpen').onclick=()=>{const panel=$('waterHistoryDetails'),open=panel.hidden;panel.hidden=!open;$('waterHistoryOpen').setAttribute('aria-expanded',String(open));if(open)renderWaterHistory()};
 
-// Drafts and private items stay local unless explicitly published.
+// Unsubmitted text is never saved; legacy private entries are not automatically published.
 const suggestionKey='fuel-forward-web-test-suggestions-v1';
 function normalizeSuggestions(v){
  const items=Array.isArray(v?.items)?v.items.filter(x=>x&&typeof x.id==='string'&&typeof x.text==='string'&&x.text.trim()).map(x=>({id:x.id.slice(0,100),text:x.text.slice(0,4000),created:typeof x.created==='string'?x.created:'',publicState:x.publicState==='Queued'?'Queued':['Submitted','Published'].includes(x.publicState)?'Published':'',reviewed:!!x.reviewed})): [];
- return {draft:typeof v?.draft==='string'?v.draft.slice(0,4000):'',items:[...new Map(items.map(x=>[x.id,x])).values()]};
+ return {items:[...new Map(items.map(x=>[x.id,x])).values()]};
 }
 let suggestionSaved=normalizeSuggestions(null);
 try{suggestionSaved=normalizeSuggestions(JSON.parse(localStorage.getItem(suggestionKey)))}catch(e){}
 function persistSuggestions(value=suggestionSaved){
  try{localStorage.setItem(suggestionKey,JSON.stringify(value));return true}catch(e){return false}
 }
-// Remove any legacy receiving email address; preserve the typed draft.
+// Remove legacy draft and receiving email fields.
 persistSuggestions();
-$('suggestionText').value=suggestionSaved.draft;
+$('suggestionText').value='';
 function suggestionStatus(message){const el=$('suggestionStatus');el.textContent=message;el.hidden=!message}
-$('suggestionText').oninput=()=>{suggestionSaved.draft=$('suggestionText').value;const ok=persistSuggestions();suggestionStatus(ok?'':'Draft could not be saved on this device.')};
+$('suggestionText').oninput=()=>suggestionStatus('');
+$('settings').addEventListener('close',()=>{$('suggestionText').value=''});
+$('suggestionsSettings').addEventListener('toggle',()=>{if(!$('suggestionsSettings').open)$('suggestionText').value=''});
 function reviewSuggestion(id,reviewed){
  const next={...suggestionSaved,items:suggestionSaved.items.map(x=>x.id===id?{...x,reviewed}:x)};
  if(!persistSuggestions(next)){suggestionStatus('Could not save this change.');return}
@@ -1759,19 +1762,19 @@ function renderSuggestions(){
  const local=suggestionSaved.items.filter(x=>!['Submitted','Published'].includes(x.publicState));
  const pending=local.filter(x=>!x.reviewed),reviewed=local.filter(x=>x.reviewed);
  $('suggestionCount').hidden=!pending.length;
- $('suggestionCount').textContent='Private and queued ('+pending.length+')';$('suggestionReviewed').hidden=!reviewed.length;
+ $('suggestionCount').textContent='Pending submissions ('+pending.length+')';$('suggestionReviewed').hidden=!reviewed.length;
  function draw(container,items,done){
   container.replaceChildren();
-  for(const item of items){const card=document.createElement('div');card.className='suggestion-item';const body=document.createElement('p');body.className='suggestion-body';body.textContent=item.text;const row=document.createElement('div');row.className='row';const status=document.createElement('small');status.textContent=item.publicState||(done?'Reviewed':'Private');const action=document.createElement('button');action.type='button';action.className='smallButton';action.textContent=done?'Return to pending':'Mark reviewed';action.onclick=()=>{if(done||confirm('Mark this suggestion reviewed? It will remain in the app.'))reviewSuggestion(item.id,!done)};row.append(status,action);card.append(body,row);if(!item.publicState){const share=document.createElement("button");share.type="button";share.className="smallButton";share.textContent="Publish publicly";share.dataset.publishId=item.id;card.append(share)}container.append(card)}
+  for(const item of items){const card=document.createElement('div');card.className='suggestion-item';const body=document.createElement('p');body.className='suggestion-body';body.textContent=item.text;const row=document.createElement('div');row.className='row';const status=document.createElement('small');status.textContent=item.publicState||(done?'Reviewed':'Private');const action=document.createElement('button');action.type='button';action.className='smallButton';action.textContent=done?'Return to pending':'Mark reviewed';action.onclick=()=>{if(done||confirm('Mark this suggestion reviewed? It will remain in the app.'))reviewSuggestion(item.id,!done)};row.append(status,action);card.append(body,row);if(!item.publicState){const share=document.createElement("button");share.type="button";share.className="smallButton";share.textContent="Submit";share.dataset.publishId=item.id;card.append(share)}container.append(card)}
  }
  draw($('suggestionList'),pending,false);draw($('suggestionReviewedList'),reviewed,true);
 }
 $('suggestionForm').onsubmit=e=>{
  e.preventDefault();const text=$('suggestionText').value.trim();if(!text)return;
  const id=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
- const next={draft:'',items:[...suggestionSaved.items,{id,text,created:new Date().toISOString(),reviewed:false}]};
+ const next={items:[...suggestionSaved.items,{id,text,created:new Date().toISOString(),reviewed:false}]};
  if(!persistSuggestions(next)){suggestionStatus('Could not save. Your text has been kept here.');return}
- suggestionSaved=next;$('suggestionText').value='';renderSuggestions();suggestionStatus('Suggestion saved.');
+ suggestionSaved=next;$('suggestionText').value='';renderSuggestions();suggestionStatus('Submitting…');
 };
 renderSuggestions();
 
@@ -2946,8 +2949,7 @@ function mergeRecords(base,local,remote){
  <button id="boardReload" class="smallButton">Refresh board</button>
  <small id="boardInfo" role="status"></small><div id="boardRows"></div><button type="button" id="boardMore" hidden>Show more suggestions</button>`;
  board.querySelector('summary').after(box);
- $('suggestionSubmit').textContent='Save privately';
- const publish=document.createElement('button');publish.type='button';publish.className='primary';publish.textContent='Publish publicly';$('suggestionForm').append(publish);
+ $('suggestionSubmit').textContent='Submit';
  const outKey=routineKey+'-public-outbox',votesKey=routineKey+'-public-votes';
  let sending=false,loading=false,reloadAfter=false;
  const hashText=async s=>hex(await digest(s));
@@ -2983,7 +2985,7 @@ function mergeRecords(base,local,remote){
       if(items.length>=100)throw Error();
       items.push({text:item.text});return true
      });
-     stamp(item,'Published');suggestionStatus('Published');if(board.open)loadBoard()
+     stamp(item,'Published');suggestionStatus('Submitted. Suggestions are checked about every 5 minutes; delivery can take longer.');if(board.open)loadBoard()
     }
     write(outKey,(read(outKey)||[]).filter(x=>x.id!==entry.id))
    }
@@ -2999,12 +3001,11 @@ function mergeRecords(base,local,remote){
   const item=suggestionSaved.items.find(x=>x.id===e.target.dataset?.publishId);
   if(item)submitIdea(item)
  });
- publish.onclick=()=>{
-  const text=$('suggestionText').value.trim();
-  if(!text)return;
+ const saveSubmission=$('suggestionForm').onsubmit;
+ $('suggestionForm').onsubmit=e=>{
   const before=suggestionSaved.items.length;
-  $('suggestionForm').requestSubmit();
-  if(suggestionSaved.items.length>before)submitIdea(suggestionSaved.items.at(-1))
+  saveSubmission(e);
+  if(suggestionSaved.items.length>before)submitIdea(suggestionSaved.items.at(-1));
  };
  async function getIssues(page){
   const path='https://api.github.com/repos/jkharris27/Nutrition-App/issues?state=all&per_page=50&creator=github-actions%5Bbot%5D&page='+page;
@@ -3046,7 +3047,7 @@ function mergeRecords(base,local,remote){
   card.append(label,body);const note=row.body.split('<!-- developer-note -->')[1]?.trim();if(note){const reply=document.createElement('p');reply.textContent='Developer · '+note;card.append(reply)}card.append(button);$('boardRows').append(card)
  }
  function reviewItems({rows,pending}){
-  const open=rows.filter(row=>row.state==='open'&&boardStatus(row).split(' · ')[0]==='Submitted');
+  const open=rows.filter(row=>row.state==='open'&&boardStatus(row).split(' · ')[0]==='Submitted'&&![1,2,3,4].includes(row.number));
   return [...pending,...open.map(row=>{
    if(row.number===1)return 'Optional 2½-hour fueling timer';
    if(row.number===2)return 'Compact phone widget with quick logging';
@@ -4989,7 +4990,8 @@ async function scaleReader(){
   main.style.removeProperty('zoom');
   delete main.dataset.fit;
   if(expanded)return;
-  const height=document.documentElement.clientHeight-2;
+  const bodyStyle=getComputedStyle(document.body);
+  const height=Math.max(1,document.documentElement.clientHeight-parseFloat(bodyStyle.paddingTop||0)-parseFloat(bodyStyle.paddingBottom||0)-2);
   const size=()=>main.getBoundingClientRect().height;
   const fits=()=>size()<=height&&main.scrollWidth<=main.clientWidth+1;
   main.dataset.fit='normal';
@@ -5001,9 +5003,9 @@ async function scaleReader(){
   let scale=1;
   for(let count=0;count<4&&!fits();count++){
    const ratio=Math.min(height/size(),main.clientWidth/main.scrollWidth);
-   scale=Math.max(.68,Math.floor(scale*ratio*1000)/1000);
+   scale=Math.max(.45,Math.floor(scale*ratio*1000)/1000);
    main.style.zoom=String(scale);
-   if(scale===.68)break
+   if(scale===.45)break
   }
  }
  function schedule(){if(!frame)frame=requestAnimationFrame(fit)}

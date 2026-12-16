@@ -392,6 +392,7 @@ html:has(#settings[open]),body:has(#settings[open]){overflow:hidden}
 .bootList li::marker{color:#98d988}
 .bootActions{display:flex;align-items:center;justify-content:center;gap:4px;flex-direction:column}
 #startupVersion{display:block;font-size:13px;font-weight:400;color:#000;background:none;border:0;border-radius:0;padding:1px 0 0;line-height:1.3}
+#bootThanksList{padding-left:0;list-style:none}#bootThanksList li{margin:6px 0}#bootThanksList .boot-question,#bootThanksList .boot-response{display:block}#bootThanksList .boot-response{color:#a6e2ac;font-size:12px;margin:1px 0 0 15px}
 .bootActions button{font-size:13px;padding:8px 10px;min-height:40px}
 #refreshAll[aria-busy=true] svg{animation:refreshSpin .8s linear infinite}
 @keyframes refreshSpin{to{transform:rotate(360deg)}}

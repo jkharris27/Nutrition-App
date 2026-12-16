@@ -810,5 +810,8 @@ for(const prefix of ['../','../web-test/']){
  assert.deepEqual(releaseHistoryFromIssues([{...row,user:{login:'random'}}]),[]);
  assert.deepEqual(recentReleaseItems(releaseHistoryFromIssues([row]),'1.9.11').map(x=>x.summary),['Current','Previous','Third']);
  assert.deepEqual(recentReleaseItems([], '1.9.11'),[]);
+ const grouped=[{version:'1.9.12',summary:'splash cleanup',day:'2026-12-16'},{version:'1.9.11',summary:'splash improvements',day:'2026-12-16'},{version:'1.9.10',summary:'donation QR',day:'2026-12-16'},{version:'1.9.9',summary:'payment QR',day:'2026-12-16'},{version:'1.9.8',summary:'Past feature',day:'2026-12-15'},{version:'1.9.13',summary:'Future feature',day:'2026-12-16'}];
+ assert.deepEqual(recentReleaseItems(grouped,'1.9.12').map(x=>x.summary),['Simpler splash screen and suggestion acknowledgments','Donation button and QR improvements']);
+ assert.deepEqual(recentReleaseItems(grouped,'1.9.14'),[]);
 }
 console.log('PASS: recent updates use bot release notes, sort versions, reject future releases and preserve the splash fallback.');

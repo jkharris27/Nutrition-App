@@ -28,7 +28,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Verify sync and interface regression tests
-        run: node tests/sync-regression.mjs
+        run: |
+          node tests/sync-regression.mjs
+          node tests/launch-refresh.mjs
       - name: Verify photo service regression tests
         run: node --test meal-vision/worker.test.js
       - uses: actions/setup-java@v5

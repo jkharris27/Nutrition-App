@@ -5,12 +5,15 @@ import {pathToFileURL} from 'node:url';
 export const marker='<!-- ff-release-history-v1 -->';
 export function parseReleases(subjects){
  const seen=new Set(), result=[];
+ const formatter=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'});
+ const dayFor=stamp=>{if(!stamp||!Number.isFinite(Date.parse(stamp)))return undefined;const parts=formatter.formatToParts(new Date(stamp));return ['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-')};
  for(const line of subjects.split('\n')){
-  const m=line.match(/^Release v?(\d+\.\d+\.\d+):\s*(.+)$/i);
+  const split=line.indexOf('\t'),stamp=split<0?'':line.slice(0,split),subject=split<0?line:line.slice(split+1);
+  const m=subject.match(/^Release v?(\d+\.\d+\.\d+):\s*(.+)$/i);
   if(!m||seen.has(m[1]))continue;
   seen.add(m[1]);
   const summary=m[2].trim().replace(/^[a-z]/,c=>c.toUpperCase()).slice(0,180);
-  if(summary)result.push({version:m[1],summary});
+  const day=dayFor(stamp);if(summary)result.push({version:m[1],summary,...(day?{day}:{})});
   if(result.length>=30)break;
  }
  return result;
@@ -21,7 +24,7 @@ export function releaseBody(items){
 async function publish(){
  const repo=process.env.GITHUB_REPOSITORY;
  if(repo!=='jkharris27/Nutrition-App'||!process.env.GH_TOKEN)throw Error('Missing release-history publishing configuration');
- const items=parseReleases(execFileSync('git',['log','--first-parent','--format=%s','-n','400'],{encoding:'utf8'}));
+ const items=parseReleases(execFileSync('git',['log','--first-parent','--format=%cI%x09%s','-n','400'],{encoding:'utf8'}));
  if(!items.length)throw Error('No release commits found');
  const body=releaseBody(items);
  async function github(path,method='GET',data){

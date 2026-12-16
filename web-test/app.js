@@ -3168,20 +3168,21 @@ function mergeRecords(base,local,remote){
    return row.title.replace(/^\[Suggestion\]\s*/,'')
   })].map(s=>s.length>60?s.slice(0,57)+'…':s)
  }
+ const thanksReplies=['Great idea — we did it!','You got it!','Love it — done!','All set!','Consider it done!','Good call — it’s in!','Thanks for the idea — done!','Nice suggestion — added!','We made it happen!','Ask and you shall receive!'];
+ const knownThanks={
+  1:{title:'Exact 2½-hour fueling timer'},
+  2:{title:'Quick-log phone widgets',reply:'Android is ready! iPhone is still in progress.'},
+  3:{title:'A more encouraging start button'},
+  4:{title:'One Submit button'},
+  5:{title:'Refresh collapses expanded sections'}
+ };
  function thanksItems({rows}){
-  const summaries={
-   1:'Exact 2½-hour fueling timer — thank you for the timing suggestion!',
-   2:'Android quick-log widgets are available; iPhone widget support is still in development. Thanks for the widget idea!',
-   3:'“Let’s do this!” — thanks for suggesting a more encouraging start!',
-   4:'One Submit button — thanks for helping simplify suggestions!',
-   5:'Tap Refresh to collapse all expanded sections — thanks for the dashboard suggestion!'
-  };
   return rows.filter(row=>boardStatus(row).split(' · ')[0]==='Implemented'&&row.state_reason!=='not_planned')
    .sort((a,b)=>String(b.closed_at||b.updated_at||'').localeCompare(String(a.closed_at||a.updated_at||''))||b.number-a.number)
    .slice(0,4).map(row=>{
-    if(summaries[row.number])return summaries[row.number];
-    const title=String(row.title||'').replace(/^\[Suggestion\]\s*/i,'').trim();
-    return 'Thanks for suggesting: '+(title.length>90?title.slice(0,87)+'…':title||'an app improvement');
+    if(knownThanks[row.number])return knownThanks[row.number];
+    const title=String(row.title||'').replace(/^\[Suggestion\]\s*/i,'').trim()||'An app improvement';
+    return {title:title.length>75?title.slice(0,72)+'…':title}
    })
  }
  // The release feed is maintained by the repository's GitHub Actions bot, not community submissions.
@@ -3196,33 +3197,63 @@ function mergeRecords(base,local,remote){
   }
   return []
  }
+ function releaseTopic(line){
+  const lower=line.toLowerCase();
+  if(/donat|payment qr|support button|sharing qr/.test(lower))return ['donation','Donation button and QR improvements'];
+  if(/snack|condiment/.test(lower))return ['snacks','Easier snack and condiment logging'];
+  if(/hydration|daily progress meter/.test(lower))return ['meters','More consistent daily progress and water meters'];
+  if(/update prompt|update notification|update checker/.test(lower))return ['updates','Fixed repeated update notifications'];
+  if(/splash|suggestion acknowledgment|daily update summar/.test(lower))return ['splash','Simpler splash screen and suggestion acknowledgments'];
+  const clean=line.replace(/[.!]+$/,'').trim();
+  return [clean.toLowerCase(),clean.charAt(0).toUpperCase()+clean.slice(1,90)]
+ }
  function recentReleaseItems(history,current){
   if(!Array.isArray(history)||!current)return [];
   const seen=new Set();
-  return history.filter(x=>x&&typeof x.version==='string'&&/^\d+\.\d+\.\d+$/.test(x.version)&&typeof x.summary==='string'&&x.summary.trim()&&x.summary.length<=180&&versionDelta(x.version,current)<=0)
-   .sort((a,b)=>versionDelta(b.version,a.version)).filter(x=>!seen.has(x.version)&&seen.add(x.version)).slice(0,3)
+  const valid=history.filter(x=>x&&typeof x.version==='string'&&/^\d+\.\d+\.\d+$/.test(x.version)&&typeof x.summary==='string'&&x.summary.trim()&&x.summary.length<=180&&versionDelta(x.version,current)<=0)
+   .sort((a,b)=>versionDelta(b.version,a.version)).filter(x=>!seen.has(x.version)&&seen.add(x.version));
+  if(!valid.length||valid[0].version!==current)return [];
+  const day=valid[0].day;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day||''))return valid.slice(0,3);
+  const groups=new Map();
+  for(const item of valid.filter(x=>x.day===day)){
+   const [key,summary]=releaseTopic(item.summary);
+   if(!groups.has(key))groups.set(key,{version:item.version,day,summary})
+  }
+  return [...groups.values()].slice(0,6)
  }
  function showBoot(){
   const splash=$('startupLogo');if(!splash)return;
   const status=$('startupStatus');
-  const key=routineKey+'-review-cache';
+  const key=routineKey+'-review-cache-v2';
+  const responseKey=routineKey+'-thanks-response-offset';
+  const responseOffset=(Number(read(responseKey))||0)%thanksReplies.length;
+  try{write(responseKey,(responseOffset+1)%thanksReplies.length)}catch{}
   let closed=false;
   const dashboard=document.querySelector("main");
   if(dashboard)dashboard.inert=true;
   function dismiss(){closed=true;if(dashboard)dashboard.inert=false;splash.remove()}
+  function renderThanks(thanks){
+   $('bootThanksList').replaceChildren();
+   let replyIndex=0;
+   for(const item of thanks){
+    const li=document.createElement('li'),question=document.createElement('span'),response=document.createElement('span');
+    question.className='boot-question';question.textContent='Q: '+item.title;
+    response.className='boot-response';response.textContent=item.reply||thanksReplies[(responseOffset+replyIndex++)%thanksReplies.length];
+    li.append(question);li.append(response);$('bootThanksList').append(li)
+   }
+   $('bootThanks').hidden=!thanks.length
+  }
   function finish(items,cached=false,thanks,releaseHistory){
    if(closed)return;
    const current=updateVersion(document),recent=recentReleaseItems(releaseHistory,current);
    // Keep the bundled fallback if the release feed has not caught up with this interface.
    if(recent.length&&recent[0].version===current){
     const list=$('bootRecentUpdates');list.replaceChildren();
+    const day=recent[0].day;if(day){const date=new Date(day+'T12:00:00');if(Number.isFinite(date.getTime()))$('bootRecentHeading').textContent='Recently updated · '+date.toLocaleDateString(undefined,{month:'short',day:'numeric'})}
     for(const item of recent){const li=document.createElement('li');li.textContent=item.summary;list.append(li)}
    }
-   if(Array.isArray(thanks)){
-    $('bootThanksList').replaceChildren();
-    for(const text of thanks){const li=document.createElement('li');li.textContent=text;$('bootThanksList').append(li)}
-    $('bootThanks').hidden=!thanks.length;
-   }
+   if(Array.isArray(thanks))renderThanks(thanks);
    const count=items.length;
    status.textContent=(cached?'Last check · ':'')+(count?count+' suggestion'+(count===1?'':'s')+' awaiting review':'No suggestions awaiting review');
    $('bootIdeas').replaceChildren();
@@ -3230,6 +3261,7 @@ function mergeRecords(base,local,remote){
   }
   $('startupSkip').onclick=dismiss;
   const previous=read(key);
+  if(!previous?.items)renderThanks([knownThanks[5],knownThanks[4],knownThanks[3],knownThanks[1]]);
   if(previous?.items)finish(previous.items,true,previous.thanks,previous.releaseHistory);
   async function check(){
    try{

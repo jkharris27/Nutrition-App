@@ -674,3 +674,13 @@ for(const prefix of ['../','../web-test/']){
  assert.doesNotMatch(js,/Automatic test sync|setupComposition\(\);setupMetricPanels\(\);setupManualHealth\(\)/);
  assert.match(js,/const active=rows\.filter\(row=>row\.state==='open'/);
 }
+
+const savedProfile=clone(fresh);savedProfile.routine.profile={birthDate:'1980-02-01',sex:'female'};savedProfile.routine.compositionHeightM=1.68;
+const blankProfile=clone(fresh);blankProfile.routine.profile={birthDate:null,sex:null};
+const profileMerged=reconcile(savedProfile,blankProfile,clone(savedProfile));
+assert.deepEqual(profileMerged.conflicts,[]);assert.equal(profileMerged.value.routine.profile.birthDate,'1980-02-01');assert.equal(profileMerged.value.routine.compositionHeightM,1.68);
+const changedProfile=clone(savedProfile);changedProfile.routine.profileEdits={height:200};changedProfile.routine.compositionHeightM=1.7;
+const profileUpdate=reconcile(savedProfile,changedProfile,savedProfile);assert.deepEqual(profileUpdate.conflicts,[]);assert.equal(profileUpdate.value.routine.compositionHeightM,1.7);
+const clearedProfile=clone(changedProfile);clearedProfile.routine.profileEdits.height=300;delete clearedProfile.routine.compositionHeightM;
+const profileClear=reconcile(changedProfile,clearedProfile,changedProfile);assert.deepEqual(profileClear.conflicts,[]);assert.equal(profileClear.value.routine.compositionHeightM,undefined);
+console.log('PASS: saved profile survives blank sync, explicit edits and explicit clearing.');

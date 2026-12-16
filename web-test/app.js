@@ -1440,23 +1440,52 @@ function renderComposition(){
 }
 function setupComposition(){
  const ft=$('profileFeet'),inch=$('profileInches'),year=$('profileYear'),month=$('profileMonth'),day=$('profileDay'),sex=$('profileSex'),status=$('profileStatus');
- const parts=heightParts(routine.compositionHeightM);ft.value=parts[0];inch.value=parts[1];
- year.max=Number(today().slice(0,4));
- const bp=(routine.profile?.birthDate||'').split('-');year.value=bp[0]||'';month.value=bp[1]||'';day.value=bp[2]?Number(bp[2]):'';sex.value=routine.profile?.sex||'';
+ const panel=sex.closest('details'),settings=$('settings');
+ const groups={birthDate:[year,month,day],sex:[sex],height:[ft,inch]};
+ const dirty=new Set();
  function dayOptions(){day.disabled=!month.value;const y=Number(year.value)||2000,m=Number(month.value);day.max=m?new Date(Date.UTC(y,m,0)).getUTCDate():31;if(!m)day.value=''}
- month.onchange=dayOptions;year.oninput=dayOptions;dayOptions();
- $('compositionHeightSave').onclick=()=>{
-  if(![ft,inch,year,month,day].every(e=>e.reportValidity()))return;
-  if(!year.value&&(month.value||day.value)){status.textContent='Enter the birth year first.';return;}
-  const birth=year.value?year.value+(month.value?'-'+month.value+(day.value?'-'+String(day.value).padStart(2,'0'):''):''):null;
-  if(birth&&!profileAgeRange(birth,today())){status.textContent='Enter a valid birth year or date.';return;}
-  const h=heightFromParts(ft.value,inch.value);
-  if(Number.isNaN(h)){status.textContent='Enter a valid height in feet and inches.';return;}
-  if(h===null)delete routine.compositionHeightM;else routine.compositionHeightM=h;
-  routine.profile={...(routine.profile||{}),birthDate:birth,sex:['male','female'].includes(sex.value)?sex.value:null};
-  routineSave();renderRoutine();status.textContent='Profile saved on this device.';
- };
- renderProfile();
+ function load(force=false){
+  if(force||!dirty.has('height')&&!groups.height.includes(document.activeElement)){const p=heightParts(routine.compositionHeightM||syncedHeight(today())?.value);ft.value=p[0];inch.value=p[1]}
+  if(force||!dirty.has('birthDate')&&!groups.birthDate.includes(document.activeElement)){const bp=(routine.profile?.birthDate||'').split('-');year.value=bp[0]||'';month.value=bp[1]||'';day.value=bp[2]?Number(bp[2]):'';dayOptions()}
+  if(force||!dirty.has('sex')&&document.activeElement!==sex)sex.value=routine.profile?.sex||'';
+  renderProfile();
+ }
+ function commit(explicit=false){
+  if(!dirty.size)return true;
+  const next={...routine,profile:{...(routine.profile||{})},profileEdits:{...(routine.profileEdits||{})}};
+  const changed=[];
+  for(const name of dirty){
+   let value;
+   if(name==='birthDate'){
+    if(!year.value&&(month.value||day.value)){status.textContent='Enter the birth year first.';return false}
+    if(!groups.birthDate.every(e=>e.checkValidity())){if(explicit)groups.birthDate.find(e=>!e.checkValidity())?.reportValidity();return false}
+    value=year.value?year.value+(month.value?'-'+month.value+(day.value?'-'+String(day.value).padStart(2,'0'):''):''):null;
+    if(value&&!profileAgeRange(value,today())){status.textContent='Enter a valid birth year or date.';return false}
+   }else if(name==='height'){
+    if(!groups.height.every(e=>e.checkValidity())){if(explicit)groups.height.find(e=>!e.checkValidity())?.reportValidity();return false}
+    value=heightFromParts(ft.value,inch.value);
+    if(Number.isNaN(value)){status.textContent='Enter a valid height in feet and inches.';return false}
+   }else value=['male','female'].includes(sex.value)?sex.value:null;
+   // Blank fields are never silently saved while the user is editing.
+   if(value===null&&!explicit)continue;
+   if(name==='height'){if(value===null)delete next.compositionHeightM;else next.compositionHeightM=value}
+   else next.profile[name]=value;
+   next.profileEdits[name]=Date.now();changed.push(name);
+  }
+  if(!changed.length)return true;
+  try{localStorage.setItem(routineKey,JSON.stringify(next))}catch{status.textContent='Could not save profile. Please retry.';$('storageWarning').hidden=false;return false}
+  routine=next;for(const name of changed)dirty.delete(name);clearAdaptiveCache();renderRoutine();status.textContent='Profile saved.';return true;
+ }
+ year.max=Number(today().slice(0,4));
+ for(const [name,fields] of Object.entries(groups))for(const field of fields){
+  field.addEventListener('input',()=>{dirty.add(name);if(field===year)dayOptions();status.textContent=''});
+  field.addEventListener('change',()=>{dirty.add(name);if(field===year||field===month)dayOptions();commit()});
+ }
+ $('compositionHeightSave').onclick=()=>{if(commit(true)){load(true);status.textContent='Profile saved.'}};
+ panel.addEventListener('toggle',()=>{if(panel.open)load();else commit()});
+ settings.addEventListener('close',()=>commit());
+ document.addEventListener('ff-profile-sync',()=>load());
+ load(true);
  $('scaleImport').onchange=importScaleCsv;
 }
 function csvRows(s,delimiter=','){const rows=[];let row=[],cell='',quote=false;for(let i=0;i<s.length;i++){const c=s[i];if(c==='"'){if(quote&&s[i+1]==='"'){cell+='"';i++}else quote=!quote}else if(!quote&&(c===delimiter||c==='\n'||c==='\r')){row.push(cell);cell='';if(c!==delimiter){rows.push(row);row=[];if(c==='\r'&&s[i+1]==='\n')i++}}else cell+=c}if(quote)throw Error('Unclosed CSV quotation');if(cell||row.length){row.push(cell);rows.push(row)}return rows}
@@ -4419,6 +4448,7 @@ module.exports = QRCode;
   try{state=clone(value.workout);routine=clone(value.routine);for(const field of deviceFields)if(Object.hasOwn(oldRoutine,field))routine[field]=oldRoutine[field];routine.notified=routine.notified||{};localStorage.setItem(key,JSON.stringify(state));localStorage.setItem(routineKey,JSON.stringify(routine))}
   catch(e){state=oldState;routine=oldRoutine;try{localStorage.setItem(key,JSON.stringify(state));localStorage.setItem(routineKey,JSON.stringify(routine))}catch{}throw e}
   render();renderRoutine();fuelTick();if($('wakeTime'))refreshWakingSettings();
+  document.dispatchEvent(new Event('ff-profile-sync'));
  }
  function resolveAtPath(value,source,paths){const out=clone(value);for(const path of paths){const parts=path.split('.').slice(1);if(parts.some(p=>['__proto__','prototype','constructor'].includes(p)))throw Error('Unsafe field');let dest=out,src=source;for(const p of parts.slice(0,-1)){dest=dest[p];src=src?.[p]}const last=parts.at(-1);if(src&&Object.hasOwn(src,last))dest[last]=clone(src[last]);else delete dest[last]}return out}
  function reconcileVault(before,remote,baseline){
@@ -4433,6 +4463,18 @@ module.exports = QRCode;
     // Health imports can arrive independently on two installations. Reconcile
     // the same dated automatic readings as atomic groups rather than mixing timestamps.
     local=clone(local);peer=clone(peer);
+    // Profile fields are user edits, not automatic measurements. A blank
+    // legacy installation must never erase a populated saved profile.
+    for(const field of ['birthDate','sex','height']){
+     const get=r=>field==='height'?r.compositionHeightM:r.profile?.[field];
+     const set=(r,value,time)=>{if(field==='height'){if(value==null)delete r.compositionHeightM;else r.compositionHeightM=value}else{r.profile=r.profile||{};if(value===undefined)delete r.profile[field];else r.profile[field]=value}if(time){r.profileEdits=r.profileEdits||{};r.profileEdits[field]=time}};
+     const l=local.routine,r=peer.routine,lv=get(l),rv=get(r),lt=l.profileEdits?.[field]||0,rt=r.profileEdits?.[field]||0;
+     let winner;
+     if(lt!==rt)winner=lt>rt?l:r;
+     else if(!lt&&(lv==null||lv==='')!==(rv==null||rv===''))winner=lv==null||lv===''?r:l;
+     if(winner){const value=get(winner),time=winner.profileEdits?.[field];set(l,value,time);set(r,value,time)}
+    }
+
     const automaticSource=s=>s==='Health Connect'||s==='Google Health';
     const stepFields=['steps','stepSource','stepsReadAt','stepsDataOrigin'];
     for(const date of Object.keys(local.routine.days)){

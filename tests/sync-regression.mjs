@@ -472,7 +472,7 @@ for(const relative of ['../app.js','../web-test/app.js']){
  const position=new Function('dailyPosition',slice('function nutritionDayPosition(','function recoverableFuelTiming(')+';return nutritionDayPosition')((_,n)=>Math.max(0,Math.min(100,100*(n-300)/1020)));
  assert.ok(position('2026-12-13',1190,'2026-12-13')<100);assert.equal(position('2026-12-13',1320,'2026-12-13'),100);assert.equal(position('2026-12-12',1190,'2026-12-13'),100);
  const water=new Function(slice('function nutritionSeverityColor(','function nutritionTimelineVisual(')+slice('function waterPaceState(','function renderWaterMeter(')+';return {waterPaceState,waterMeterBackground}')();
- const w=water.waterPaceState(48,64,87);assert.equal(w.state,'yellow');assert.ok(water.waterMeterBackground(w).includes('rgb(239,196,83)'));
+ const w=water.waterPaceState(48,64,87);assert.equal(w.state,'yellow');assert.ok(water.waterMeterBackground(w,87).includes('rgb(239,196,83)'));
 }
 console.log('PASS: missed workout extension, fixed challenge total, waking-day meter and water warning color.');
 
@@ -484,11 +484,15 @@ for (const relative of ['../app.js','../web-test/app.js']) {
  const minute=e=>e.minute, entries=[{minute:557,oz:8},{minute:1093,oz:40},{minute:1405,oz:8},{minute:1408,oz:8}];
  const history=waterTimingHistory(entries,64,360,1408,minute);
  assert.ok(history.some(x=>x.severity>=.4));assert.equal(history.at(-1).severity,0);
- const color=waterMeterBackground({...waterPaceState(64,64,100),history});
+ const color=waterMeterBackground({...waterPaceState(64,64,100),history},100);
  assert.ok(color.includes('rgb(239,196,83)'));assert.ok(color.includes('rgb(112,189,121) 100%'));
  const normal=waterTimingHistory([{minute:480,oz:40},{minute:660,oz:24}],64,360,660,minute);
  assert.ok(normal.every(x=>x.severity===0));
  const early=waterTimingHistory([{minute:480,oz:64}],64,360,1200,minute);assert.ok(early.every(x=>x.severity===0));
+ const ahead=waterMeterBackground({...waterPaceState(56,64,38),history:early},38);
+ assert.ok(ahead.includes('#87969a 38%,#87969a 100%'));assert.equal(waterMeterBackground(waterPaceState(0,64,0),0),'#87969a');
+ const goalEarly=waterMeterBackground({...waterPaceState(64,64,38),history:early},38);assert.ok(goalEarly.includes('#87969a 38%,#87969a 100%'));
+ const behind=waterMeterBackground(waterPaceState(8,64,38),38);assert.ok(behind.includes('#87969a 38%,#87969a 100%'));
  const small=waterTimingHistory([{minute:780,oz:8}],64,360,780,minute),large=waterTimingHistory([{minute:780,oz:40}],64,360,780,minute);
  assert.ok(Math.max(...large.map(x=>x.severity))<=Math.max(...small.map(x=>x.severity)));
  const pending=waterTimingHistory([{minute:480,oz:8}],64,360,850,minute);assert.ok(pending.at(-1).severity>0);

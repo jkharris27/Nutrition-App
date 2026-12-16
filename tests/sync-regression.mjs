@@ -719,9 +719,11 @@ for(const prefix of ['../','../web-test/']){
  const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
  for(const [origin,suffix] of [['https://appassets.androidplatform.net','.n'],['https://example.org','.w']]){
   const version={textContent:'1.8.19.w'},badge={classList:{contains:()=>false},dataset:{},setAttribute(){}};
-  const document={getElementById:id=>id==='platformBadge'?badge:version};
+  const splashVersion={textContent:''};
+  const document={getElementById:id=>({platformBadge:badge,settingsVersion:version,startupVersion:splashVersion})[id]||null};
   new Function('document','location',js.slice(0,js.indexOf('const original=')))(document,{origin});
   assert.equal(version.textContent,'1.8.19'+suffix);
+  assert.equal(splashVersion.textContent,'Version 1.8.19');
  }
 }
 console.log('PASS: native and web version suffixes use the running interface.');

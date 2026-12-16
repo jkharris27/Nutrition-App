@@ -788,8 +788,8 @@ class MainActivity : ComponentActivity() {
                 if (manual) send(JSONObject().put("type", "update").put("status", result.status))
                 if (!isFinishing && !isDestroyed) {
                     val dialog = android.app.AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Update available")
-                        .setMessage(if (isTestBuild) "Fuel Forward ${result.version} is available for production. It is a separate installation from this test build." else "Fuel Forward ${result.version} is ready to install. Install over your existing app to keep your records and settings.")
+                        .setTitle("Android app update required")
+                        .setMessage(if (isTestBuild) "Fuel Forward ${result.version} is available for production. It is a separate installation from this test build." else "Fuel Forward ${result.version} requires an updated Android app, not just an interface update. Install over your existing app to keep your records and settings.")
                         .setNegativeButton("Later", null)
                         .setPositiveButton(if (isTestBuild) "Open production download" else "Install Update") { _, _ ->
                             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(result.apkUrl)).addCategory(Intent.CATEGORY_BROWSABLE)) }

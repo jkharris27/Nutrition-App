@@ -2,7 +2,7 @@ name: Dashboard phone layout
 on:
   workflow_dispatch:
   push:
-    paths: ['index.html', 'app.js', 'styles.css', 'tests/dashboard-fit.mjs', '.github/workflows/dashboard-fit.yml']
+    paths: ['index.html', 'app.js', 'styles.css', 'tests/dashboard-fit.mjs', 'tests/food-search.cjs', '.github/workflows/dashboard-fit.yml']
 permissions:
   contents: read
 jobs:
@@ -13,4 +13,5 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - run: node tests/food-search.cjs
       - run: node tests/dashboard-fit.mjs

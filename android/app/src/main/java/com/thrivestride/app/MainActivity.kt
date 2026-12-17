@@ -362,7 +362,7 @@ class MainActivity : ComponentActivity() {
     }
 
     // Only these fixed HTTPS services are called, never from the locked-down WebView.
-    private fun requestJson(address: String): JSONObject {
+    private fun requestJson(address: String, payload: JSONObject? = null): JSONObject {
         val c = URL(address).openConnection() as HttpURLConnection
         try {
             c.instanceFollowRedirects = false
@@ -371,6 +371,14 @@ class MainActivity : ComponentActivity() {
             c.useCaches = false
             c.setRequestProperty("User-Agent", "Fuel-Forward/1.2.16 (github.com/jkharris27/Nutrition-App)")
             c.setRequestProperty("Accept", "application/json")
+            if (payload != null) {
+                c.requestMethod = "POST"
+                c.setRequestProperty("Content-Type", "application/json")
+                c.doOutput = true
+                val body = payload.toString().toByteArray(Charsets.UTF_8)
+                c.setFixedLengthStreamingMode(body.size)
+                c.outputStream.use { it.write(body) }
+            }
             check(c.responseCode == 200)
             return c.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
@@ -400,7 +408,7 @@ class MainActivity : ComponentActivity() {
 
     // The WebView blocks all network loads. Search the same fixed public food
     // database endpoints through the native bridge, using only the submitted query.
-    private fun searchFoodByName(id: Int, query: String) {
+    private fun searchFoodByName(id: Int, query: String, typicalOnly: Boolean) {
         val term = query.trim().take(100)
         lifecycleScope.launch {
             val results = withContext(Dispatchers.IO) {
@@ -408,20 +416,36 @@ class MainActivity : ComponentActivity() {
                 else coroutineScope {
                     val encoded = java.net.URLEncoder.encode(term, "UTF-8")
                     val off = async {
-                        runCatching {
+                        if (typicalOnly) JSONArray() else runCatching {
                             requestJson("https://world.openfoodfacts.org/cgi/search.pl?search_terms=$encoded&search_simple=1&action=process&json=1&page_size=8&fields=code,product_name,product_name_en,brands,serving_size,nutriments").optJSONArray("products")
                         }.getOrNull()
                     }
                     val usda = async {
                         runCatching {
-                            requestJson("https://api.nal.usda.gov/fdc/v1/foods/search?api_key=DEMO_KEY&pageSize=10&query=$encoded").optJSONArray("foods")
+                            if (typicalOnly) {
+                                val payload = JSONObject().put("query", term).put("pageSize", 15)
+                                    .put("dataType", JSONArray(listOf("Survey (FNDDS)", "SR Legacy", "Foundation")))
+                                requestJson("https://api.nal.usda.gov/fdc/v1/foods/search?api_key=DEMO_KEY", payload).optJSONArray("foods")
+                            } else requestJson("https://api.nal.usda.gov/fdc/v1/foods/search?api_key=DEMO_KEY&pageSize=10&query=$encoded").optJSONArray("foods")
                         }.getOrNull()
                     }
                     Pair(off.await(), usda.await())
                 }
             }
-            send(JSONObject().put("type", "foodNameSearchResult").put("id", id).put("query", term)
+            send(JSONObject().put("type", "foodNameSearchResult").put("id", id).put("query", term).put("typicalOnly", typicalOnly)
                 .put("off", results.first ?: JSONObject.NULL).put("usda", results.second ?: JSONObject.NULL))
+        }
+    }
+
+    private fun lookupFoodPortions(id: Int, fdcId: Long) {
+        lifecycleScope.launch {
+            val portions = withContext(Dispatchers.IO) {
+                if (fdcId !in 1L..Int.MAX_VALUE.toLong()) null else runCatching {
+                    requestJson("https://api.nal.usda.gov/fdc/v1/food/$fdcId?api_key=DEMO_KEY").optJSONArray("foodPortions") ?: JSONArray()
+                }.getOrNull()
+            }
+            send(JSONObject().put("type", "foodPortionsResult").put("id", id)
+                .put("portions", portions ?: JSONObject.NULL))
         }
     }
 
@@ -669,7 +693,8 @@ class MainActivity : ComponentActivity() {
                             "analyzeMealPhoto" -> analyzeMealPhoto(request.getInt("id"), request.optString("photo"), request.optString("notes"), if (request.has("correcting")) request.optBoolean("correcting") else null, request.optString("previousMeal"))
                             "scanFoodCamera" -> startLabelScan(request.getInt("id"), true, request.optString("target"))
                             "scanFoodGallery" -> startLabelScan(request.getInt("id"), false, request.optString("target"))
-                            "searchFoodByName" -> searchFoodByName(request.getInt("id"), request.optString("query"))
+                            "searchFoodByName" -> searchFoodByName(request.getInt("id"), request.optString("query"), request.optBoolean("typicalOnly", false))
+                            "lookupFoodPortions" -> lookupFoodPortions(request.getInt("id"), request.optLong("fdcId", 0L))
                             "lookupFoodBarcode" -> lookupFoodBarcode(request.getInt("id"), request.optString("code"))
                             "copySuggestions" -> {
                                 val text = request.optString("text")

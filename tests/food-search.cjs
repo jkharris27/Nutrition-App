@@ -51,5 +51,30 @@ const run=(s)=>vm.runInContext(s,context);
  assert.equal($('scanSearchResults').children.length,1);
  assert.match($('scanSearchResults').children[0].children[0].textContent,/Oatmeal cookie/);
  assert.equal(run('scanPending'),null);
- console.log('PASS — source mapping, native oatmeal cookie lookup, photo type detection, reset, missing values and stale responses');
+ $('scanTypicalOnly').checked=true;$('scanSearchQuery').value='oatmeal cookie';
+ await run('searchFoodByName()');
+ assert.equal(context.bridge.typicalOnly,true);
+ context.reply={type:'foodNameSearchResult',id:context.bridge.id,query:'oatmeal cookie',typicalOnly:true,off:[],usda:[
+  {fdcId:123,description:'Oatmeal cookie',dataType:'SR Legacy',foodNutrients:[{nutrientId:1008,unitName:'KCAL',value:450},{nutrientId:1005,unitName:'G',value:65},{nutrientId:1003,unitName:'G',value:0}]},
+  {fdcId:456,brandOwner:'Brand',description:'Oatmeal cookie',dataType:'Branded',foodNutrients:[{nutrientId:1008,unitName:'KCAL',value:400}]}
+ ]};
+ run('applyFoodScan(reply)');
+ assert.equal($('scanSearchResults').children.length,1);
+ assert.match($('scanSearchResults').children[0].children[1].textContent,/Typical food/);
+ $('scanSearchResults').children[0].onclick();
+ assert.equal(context.bridge.action,'lookupFoodPortions');assert.equal(context.bridge.fdcId,123);
+ context.reply={type:'foodPortionsResult',id:context.bridge.id,portions:[
+   {portionDescription:'1 small cookie',gramWeight:10},{portionDescription:'1 medium cookie',gramWeight:25},{portionDescription:'1 large cookie',gramWeight:40}
+ ]};
+ run('applyFoodScan(reply)');
+ assert.equal($('scanServing').value,'1 medium cookie (25 g)');
+ assert.equal($('scan_calories').value,112.5);assert.equal($('scan_grams').value,16.25);
+ assert.equal($('scan_fat').value,'');assert.equal($('scan_protein').value,0);
+ assert.equal($('scan_calories').dataset.nutrientStatus,'estimated');
+ assert.equal(run('scanMeta.estimated'),true);
+ $('scanTypicalPortion').value='custom';$('scanTypicalGrams').value='40';run('applyTypicalPortion()');
+ assert.equal($('scan_calories').value,180);assert.equal($('scan_grams').value,26);
+ run('resetScanEntry()');assert.ok($('scanTypicalPortionWrap').hidden);
+ assert.ok(!$('scanTypicalOnly').checked);assert.equal(run('scanTypicalBase'),null);
+ console.log('PASS — generic food filtering, USDA serving-weight conversion, native lookup, scanner detection, clear and missing values');
 })().catch(e=>{console.error(e);process.exitCode=1});

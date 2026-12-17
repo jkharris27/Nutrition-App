@@ -494,3 +494,9 @@ main>header{top:var(--ff-safe-top);padding-top:7px}
 #scanFoodDialog .scan-detected-label select{max-width:48%;font-size:13px}
 #scanFoodDialog #scanMealNoteWrap{margin:5px 0}
 #scanFoodDialog #scanLabelState:empty,#scanFoodDialog #scanFrontState:empty,#scanFoodDialog #scanBarcodeState:empty{display:none}
+
+#scanFoodDialog .scan-typical-toggle{display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0}
+#scanFoodDialog .scan-typical-toggle input{width:17px;height:17px;flex:0 0 auto;margin:0}
+#scanFoodDialog #scanTypicalPortionWrap{margin:2px 0}
+#scanFoodDialog #scanTypicalPortionStatus{display:block;margin-top:3px;font-size:12px}
+#scanFoodDialog #scanTypicalGramsWrap{margin-top:5px}

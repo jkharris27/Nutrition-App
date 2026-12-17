@@ -27,7 +27,9 @@ for(const path of ['../app.js','../web-test/app.js']){
  const html=readFileSync(new URL(path.replace('app.js','index.html'),import.meta.url),'utf8');
  assert.doesNotMatch(html,/bootPause|startupReview/);
  assert.match(html,/Let.s do this!/i);
- assert.match(html,/id="startupSkip"[^>]*>Let's do this!<\/button><span id="startupVersion"[^>]*>Version 1\.9\.13<\/span>/);
+ const splashVersion=html.match(/id="startupSkip"[^>]*>Let's do this!<\/button><span id="startupVersion"[^>]*>Version (\d+\.\d+\.\d+)<\/span>/);
+ assert.ok(splashVersion,'Splash version must appear beneath the start button');
+ assert.equal(splashVersion[1],html.match(/styles\.css\?v=(\d+\.\d+\.\d+)/)?.[1],'Splash and interface versions must match');
  assert.doesNotMatch(readFileSync(new URL(path.replace('app.js','styles.css'),import.meta.url),'utf8'),/bootExit/);
  assert.equal(timers.size,0);assert.ok(!$('startupLogo').removed);assert.ok($('main').inert);
  $('startupSkip').onclick();assert.ok($('startupLogo').removed);assert.equal($('main').inert,false);

@@ -2025,6 +2025,7 @@ function setScanField(k,v,state){
 }
 function scanNeedsReview(k){const el=$('scan_'+k);return el.value===''&&!['notListed','notSignificant'].includes(el.dataset.nutrientStatus)}
 
+let scanAutoPhoto=null,scanAutoNative=false,scanNativeSearch=false,scanNativeSearchTimer=null;
 let scanSupported=false,scanBarcodeSupported=false,scanMealSupported=false,scanMealVisionSupported=false,scanPending=null,scanSerial=0,scanTarget='nutrition',scanMeta={},scanLabel={},webMealPhotoURL='';
 const scanKinds=['fuel','lean','snack','condiment'];
 function normalizeBarcode(v){
@@ -2067,9 +2068,7 @@ function fillScanFood(food){
 function scanControls(){
  const busy=scanPending!==null;
  $('scanSearchButton').disabled=busy;$('scanSearchQuery').disabled=busy;
- for(const id of ['scanFrontCamera','scanFrontGallery','scanCamera','scanGallery'])$(id).disabled=busy||(!!window.ThriveHealth&&!scanSupported);
- for(const id of ['scanBarcodeCamera','scanBarcodeGallery'])$(id).disabled=busy||!(scanBarcodeSupported||(!window.ThriveHealth&&typeof BarcodeDetector!=='undefined'));
- for(const id of ['scanMealCamera','scanMealGallery','scanAnalyzeMeal'])$(id).disabled=busy;
+ for(const id of ['scanPhotoCamera','scanPhotoGallery','scanPhotoMode','scanAnalyzeMeal'])$(id).disabled=busy;
  const editing=!$('mealEditPanel').hidden;
  for(const id of ['mealConfirm','mealEdit','mealCancelEdit','mealCorrection','scanLookup'])$(id).disabled=busy;
  $('mealRecalculate').disabled=busy||!$('mealCorrection').value.trim();
@@ -2136,6 +2135,18 @@ function renderFoodSearch(foods,unavailable){
  box.hidden=!foods.length;
  $('scanSearchStatus').textContent=foods.length?('Choose a match to fill the nutrition fields.'+(unavailable?' One database is unavailable.':'')):(unavailable?'No results available right now. Try another search, barcode, or manual entry.':'No matching foods. Try a brand name or a simpler food name.');
 }
+function finishSearchSources(query,off,usda){
+ const foods=[],seen=new Set();
+ const usdaFoods=Array.isArray(usda)?usda.slice().sort((a,b)=>Number(a.dataType==='Branded')-Number(b.dataType==='Branded')).map(scanSearchUSDA).filter(Boolean):[];
+ // Put general USDA foods first for unbranded searches, including everyday meals.
+ const offFoods=Array.isArray(off)?off.map(scanSearchOFF).filter(Boolean):[];
+ for(const food of [...usdaFoods,...offFoods]){
+  const unique=food.name.toLowerCase()+'|'+food.serving.toLowerCase();if(!seen.has(unique)){seen.add(unique);foods.push(food)}
+ }
+ const unavailable=!Array.isArray(off)||!Array.isArray(usda);
+ if(foods.length){if(scanSearchCache.size>=20)scanSearchCache.delete(scanSearchCache.keys().next().value);scanSearchCache.set(String(query).toLowerCase(),{time:Date.now(),foods,unavailable})}
+ renderFoodSearch(foods,unavailable);
+}
 async function searchFoodByName(){
  const q=$('scanSearchQuery').value.trim();if(q.length<2){$('scanSearchStatus').textContent='Enter at least two letters.';return}
  if(scanPending!==null)return;
@@ -2143,36 +2154,37 @@ async function searchFoodByName(){
  if(cached&&Date.now()-cached.time<300000){renderFoodSearch(cached.foods,cached.unavailable);return}
  if(Date.now()-scanSearchLast<6500){$('scanSearchStatus').textContent='Please wait a few seconds before searching again.';return}
  scanSearchLast=Date.now();
- const id=++scanSerial;scanPending=id;scanSearchAbort=new AbortController();const controller=scanSearchAbort;
- const timeout=setTimeout(()=>controller.abort(),14000);
+ const id=++scanSerial;scanPending=id;
  $('scanSearchResults').replaceChildren();$('scanSearchResults').hidden=true;
  $('scanSearchStatus').textContent='Searching food databases…';scanControls();
- const term=encodeURIComponent(q);
+ if(window.ThriveHealth){
+  if(!scanNativeSearch){scanPending=null;scanControls();$('scanSearchStatus').textContent='Install the current Android app to enable online food search.';return}
+  try{
+   scanNativeSearchTimer=setTimeout(()=>{if(scanPending===id){scanPending=null;scanControls();$('scanSearchStatus').textContent='Food databases did not respond. Try again.'}scanNativeSearchTimer=null},35000);
+   window.ThriveHealth.postMessage(JSON.stringify({action:'searchFoodByName',id,query:q}));
+  }catch(e){clearTimeout(scanNativeSearchTimer);scanNativeSearchTimer=null;scanPending=null;scanControls();$('scanSearchStatus').textContent='Food search unavailable. Try again.'}return;
+ }
+ scanSearchAbort=new AbortController();const controller=scanSearchAbort;
+ const timeout=setTimeout(()=>controller.abort(),18000),term=encodeURIComponent(q);
  try{
   const sources=await Promise.allSettled([
-   scanSearchFetch('https://world.openfoodfacts.org/cgi/search.pl?search_terms='+term+'&search_simple=1&action=process&json=1&page_size=8&fields=code,product_name,product_name_en,brands,serving_size,nutriments',controller.signal).then(d=>Array.isArray(d.products)?d.products.map(scanSearchOFF).filter(Boolean):[]),
-   scanSearchFetch('https://api.nal.usda.gov/fdc/v1/foods/search?api_key=DEMO_KEY&pageSize=8&query='+term,controller.signal).then(d=>Array.isArray(d.foods)?d.foods.map(scanSearchUSDA).filter(Boolean):[])
+   scanSearchFetch('https://world.openfoodfacts.org/cgi/search.pl?search_terms='+term+'&search_simple=1&action=process&json=1&page_size=8&fields=code,product_name,product_name_en,brands,serving_size,nutriments',controller.signal).then(d=>Array.isArray(d.products)?d.products:null),
+   scanSearchFetch('https://api.nal.usda.gov/fdc/v1/foods/search?api_key=DEMO_KEY&pageSize=10&query='+term,controller.signal).then(d=>Array.isArray(d.foods)?d.foods:null)
   ]);
   if(scanPending!==id||!$('scanFoodDialog').open)return;
-  const foods=[],seen=new Set();
-  for(const source of sources)if(source.status==='fulfilled')for(const food of source.value){
-   const unique=food.name.toLowerCase()+'|'+food.serving.toLowerCase();if(!seen.has(unique)){seen.add(unique);foods.push(food)}
-  }
-  const unavailable=sources.some(s=>s.status==='rejected');
-  if(foods.length&&!unavailable){if(scanSearchCache.size>=20)scanSearchCache.delete(scanSearchCache.keys().next().value);scanSearchCache.set(key,{time:Date.now(),foods,unavailable})}
-  renderFoodSearch(foods,unavailable);
+  finishSearchSources(q,sources[0].status==='fulfilled'?sources[0].value:null,sources[1].status==='fulfilled'?sources[1].value:null);
  }finally{clearTimeout(timeout);if(scanPending===id){scanPending=null;scanSearchAbort=null;scanControls()}}
 }
-
 function resetScanEntry(){
  if(scanSearchAbort)scanSearchAbort.abort();scanSearchAbort=null;
- scanPending=null;++scanSerial;scanTarget='nutrition';scanMeta={};scanLabel={};
+ if(scanNativeSearchTimer)clearTimeout(scanNativeSearchTimer);scanNativeSearchTimer=null;
+ scanAutoPhoto=null;scanPending=null;++scanSerial;scanTarget='nutrition';scanMeta={};scanLabel={};
  $('scanFoodForm').reset();$('scanSaved').replaceChildren();$('scanBarcode').value='';$('scanMealNotes').value='';
- $('scanBarcodeState').textContent='';$('scanPackaged').open=false;$('scanFallback').open=false;$('scanMealSection').open=false;
+ $('scanBarcodeState').textContent='';$('scanPhotoDetected').hidden=true;$('scanPhotoTypeLabel').textContent='';$('scanPhotoMode').value='meal';$('scanMealNoteWrap').hidden=true;
  $('scanMealEstimate').hidden=true;$('scanMealEstimate').textContent='';$('scanFrontText').textContent='';$('scanFrontDetails').hidden=true;$('scanFrontDetails').open=false;
  $('scanRawText').textContent='';$('scanRawDetails').hidden=true;$('scanRawDetails').open=false;
  $('scanNameChoices').replaceChildren();$('scanFrontState').textContent='';$('scanLabelState').textContent='';
- $('scanWebBarcode').value='';$('scanSearchQuery').value='';$('scanSearchStatus').textContent='';$('scanSearchResults').replaceChildren();$('scanSearchResults').hidden=true;
+ $('scanSearchQuery').value='';$('scanSearchStatus').textContent='';$('scanSearchResults').replaceChildren();$('scanSearchResults').hidden=true;
  $('scanFoodForm').querySelector('.scan-catalog').open=false;
  for(const k of scanFields)setScanField(k,'','unknown');clearMealPhoto();
  $('scanStatus').textContent='';scanControls();
@@ -2223,7 +2235,7 @@ function lookupResult(food,code,kind){
  if(prior){$('scanServing').value=prior.serving;for(const k of scanFields)setScanField(k,...prior.fields[k]);scanMeta.source='photographed nutrition label';scanMeta.estimated=false;}else if(scanLabel.states)applyLabelValues(scanLabel);
  for(const [k,v] of Object.entries(manual))setScanField(k,v,'manual');
  if(priorName)$('scanName').value=priorName;
- const incomplete=missingScan();$('scanFallback').open=incomplete;
+ const incomplete=missingScan();
  $('scanBarcodeState').textContent=food?(kind?'Found in your catalog.':'Found in Open Food Facts.'): 'Product not found or lookup unavailable.';
  $('scanStatus').textContent=(scanMeta.source==='photographed nutrition label'?'Photographed label takes priority. ':food?'Database or catalog values are preliminary until checked against the package. ':'')+(incomplete?'Some details are missing. Use a label or front photo, or enter them manually.':'Confirm the category and log or save.');
 }
@@ -2280,7 +2292,7 @@ function mealResult(obj){
  else if(obj.detailsUnverified)$('scanStatus').textContent='Photo estimate ready. Check your meal notes and portions before logging.';
  scanControls();return true;
 }
-function clearMealPhoto(){ resetMealReview(); $('scanAnalyzeMeal').hidden=true; if(webMealPhotoURL){URL.revokeObjectURL(webMealPhotoURL);webMealPhotoURL=''}const img=$('scanMealPhoto');img.removeAttribute('src');img.hidden=true;$('scanWebMeal').value='';$('scanWebLabel').value=''}
+function clearMealPhoto(){ resetMealReview(); $('scanAnalyzeMeal').hidden=true; if(webMealPhotoURL){URL.revokeObjectURL(webMealPhotoURL);webMealPhotoURL=''}const img=$('scanMealPhoto');img.removeAttribute('src');img.hidden=true;$('scanWebMeal').value=''}
 function prepareMealEntry(photo){
  const canAnalyze = !!photo && (!window.ThriveHealth || scanMealVisionSupported);
  $('scanAnalyzeMeal').hidden = !canAnalyze;
@@ -2337,81 +2349,153 @@ async function analyzeSelectedMeal(){
  }catch(e){if(scanPending===id)$('scanStatus').textContent='Unable to estimate the meal. Try again or enter values manually.'}
  finally{if(scanPending===id){scanPending=null;scanControls()}}
 }
-function startFoodScan(action,target='nutrition'){
+
+// The single photo picker uses on-device barcode/OCR on Android. On the web it
+// reads package text with the existing vision service and estimates meals only
+// after checking for a panel, a validated UPC, and product text.
+function scanPhotoCodes(raw,codes=[]){
+ const found=new Set((Array.isArray(codes)?codes:[]).map(normalizeBarcode).filter(Boolean));
+ for(const line of String(raw||'').split(/\r?\n/)){
+  const clean=line.replace(/^\s*(?:UPC(?:\s*[- ]?[AE])?|EAN(?:-13)?|barcode)\s*[:#]?\s*/i,'').trim();
+  if(/^[\d\s-]+$/.test(clean)){const code=normalizeBarcode(clean);if(code)found.add(code);}
+ }
+ return [...found];
+}
+function scanLooksPanel(raw){
+ const s=String(raw||'');
+ const nutrientHits=[/\bcalories\b/i,/\btotal\s+(?:carbohydrate|carbs)\b/i,/\btotal\s+fat\b/i,/\bprotein\b/i,/\b(?:dietary\s+fiber|total\s+sugars)\b/i].filter(p=>p.test(s)).length;
+ return /\bnutrition\s+facts\b/i.test(s)||( /\bserving\s+size\b/i.test(s)&&nutrientHits>=2)||nutrientHits>=3;
+}
+function scanProductText(raw){
+ const lines=String(raw||'').split(/\r?\n/).map(l=>l.trim()).filter(l=>l&&!/^(?:no\b|not\b|there (?:is|are)\b|i (?:can't|cannot|can not|could not|see)\b|(?:the|this) (?:image|photo|picture)\b|unable\b|image shows\b|visible text\b|(?:none|n\/a)$|no text\b)/i.test(l));
+ return productNameCandidates(lines.join('\n')).filter(l=>!/\b(?:no (?:visible|readable|legible|product|text)|cannot (?:read|identify)|not visible|not a product|appears to be|no packaging|plate (?:of|with)|bowl (?:of|with)|photograph of|picture of)\b/i.test(l));
+}
+function scanPhotoType(raw,codes=[]){
+ if(scanLooksPanel(raw))return 'nutrition';
+ if(scanPhotoCodes(raw,codes).length)return 'barcode';
+ if(scanProductText(raw).length)return 'front';
+ return 'meal';
+}
+function setPhotoType(type){
+ $('scanPhotoMode').value=type;
+ $('scanPhotoDetected').hidden=false;
+ $('scanPhotoTypeLabel').textContent=({nutrition:'Nutrition panel',barcode:'Barcode / UPC',front:'Product label',meal:'Prepared meal'})[type]||'Photo';
+ $('scanMealNoteWrap').hidden=type!=='meal';
+}
+function showScanPhoto(photo){
+ const img=$('scanMealPhoto');img.src=photo;img.hidden=false;
+ $('scanPhotoDetected').hidden=false;
+}
+function applyRecognizedPhoto(type,raw,codes,photo){
+ if(type!=='meal'&&scanMeta.estimated){scanLabel={};fillScanFood({});}
+ if(type!=='meal'){resetMealReview();$('scanAnalyzeMeal').hidden=true;}
+ setPhotoType(type);scanTarget=type;
+ const barcodeList=scanPhotoCodes(raw,codes);
+ if(type==='nutrition'){
+  if(!scanLooksPanel(raw)){$('scanStatus').textContent='No readable nutrition panel. Try a closer photo or enter the values manually.';return}
+  rememberScan(raw);const parsed=parseNutritionLabel(raw);scanLabel=parsed;applyLabelValues(parsed);
+  $('scanLabelState').textContent=parsed.ambiguous?'Multiple columns — review manually':'Nutrition panel read — verify';
+  $('scanStatus').textContent=parsed.ambiguous?'Multiple nutrition columns detected. Enter the correct per-serving values.':'Nutrition panel detected. Review serving size and the extracted values.';
+  if(barcodeList.length===1)lookupFoodBarcode(barcodeList[0],parsed);
+  return;
+ }
+ if(type==='barcode'){
+  if(barcodeList.length===1){lookupFoodBarcode(barcodeList[0]);return}
+  $('scanStatus').textContent=barcodeList.length>1?'Multiple barcodes found. Enter the product UPC.':'Barcode not read. Enter the printed UPC or try a closer photo.';return;
+ }
+ if(type==='front'){
+  const candidates=scanProductText(raw);if(!candidates.length){$('scanStatus').textContent='No readable product name. Try another photo or enter the name.';return}
+  $('scanFrontText').textContent=raw;$('scanFrontDetails').hidden=false;
+  const box=$('scanNameChoices');box.replaceChildren();
+  const suggestions=[...new Set([candidates.slice(0,3).join(' ').slice(0,80),...candidates.slice(0,4)])].filter(Boolean);
+  for(const name of suggestions){const b=document.createElement('button');b.type='button';b.textContent=name;b.onclick=()=>{$('scanName').value=name;$('scanSearchQuery').value=name;};box.append(b)}
+  if(!$('scanName').value.trim())$('scanName').value=suggestions[0];
+  $('scanSearchQuery').value=$('scanName').value;
+  $('scanFrontState').textContent='Product name recognized';
+  $('scanStatus').textContent='Product label detected. Confirm the name, then search for nutrition or take a nutrition-panel photo.';return;
+ }
+ if(!photo){$('scanStatus').textContent='Photo unavailable. Take or upload another photo.';return}
+ prepareMealEntry(photo);setPhotoType('meal');analyzeSelectedMeal();
+}
+function startFoodScan(action){
  if(scanPending!==null)return;
- if(target==='meal'){
-   if(!window.ThriveHealth){const input=$('scanWebMeal');input.value='';if(action==='scanFoodCamera')input.setAttribute('capture','environment');else input.removeAttribute('capture');input.click();return}
-   if(!scanMealSupported){prepareMealEntry(null);return}
-   scanTarget=target;scanPending=++scanSerial;scanControls();$('scanStatus').textContent='Waiting for meal photo…';
-   try{window.ThriveHealth.postMessage(JSON.stringify({action,id:scanPending,target}))}catch(e){scanPending=null;scanControls();$('scanStatus').textContent='Meal photo unavailable. Enter values manually.'}return;
+ if(!window.ThriveHealth){
+  const input=$('scanWebMeal');input.value='';
+  if(action==='scanFoodCamera')input.setAttribute('capture','environment');else input.removeAttribute('capture');input.click();return;
  }
- if(target==='barcode'&&!window.ThriveHealth){const input=$('scanWebBarcode');input.value='';if(action==='scanFoodCamera')input.setAttribute('capture','environment');else input.removeAttribute('capture');input.click();return}
- if(!window.ThriveHealth){const input=$('scanWebLabel');input.value='';input.dataset.target=target;if(action==='scanFoodCamera')input.setAttribute('capture','environment');else input.removeAttribute('capture');input.click();return}
- if(!scanSupported)return;
- scanTarget=target;scanPending=++scanSerial;scanControls();$('scanStatus').textContent='Waiting for photo…';
- try{window.ThriveHealth.postMessage(JSON.stringify({action,id:scanPending,target}))}catch(e){scanPending=null;scanControls();$('scanStatus').textContent='Camera unavailable. Enter values manually.'}
+ if(!scanAutoNative){$('scanStatus').textContent='Install the latest Android app to use automatic food photo recognition.';return}
+ scanTarget='auto';scanPending=++scanSerial;scanControls();$('scanStatus').textContent='Waiting for photo…';
+ try{window.ThriveHealth.postMessage(JSON.stringify({action,id:scanPending,target:'auto'}))}catch(e){scanPending=null;scanControls();$('scanStatus').textContent='Photo source unavailable.'}
 }
-function applyFoodScan(msg){
- if(msg.type==='foodScanCapability'){window.partnerCameraAvailable=msg.partnerQR===true;scanSupported=msg.available===true;scanBarcodeSupported=msg.barcode===true;scanMealSupported=msg.meal===true;scanMealVisionSupported=msg.mealVision===true;nativeMealRevision=msg.mealRevision===true;scanControls();return}
- if(msg.id!==scanPending||!$('scanFoodDialog').open)return;
- scanPending=null;scanControls();
- if(msg.type==='foodMealEstimate'){if(!mealResult(msg.meal))$('scanStatus').textContent=msg.status||'Meal analysis unavailable. Enter values manually.';return}
- if(msg.type==='foodBarcodeResult'){const code=normalizeBarcode(msg.code);if(code)lookupResult(offProduct(msg.product,code),code);return}
- if(scanTarget==='meal'){if(typeof msg.photo==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(msg.photo)){clearMealPhoto();prepareMealEntry(msg.photo)}else if(/cancel/i.test(msg.status||'')){$('scanStatus').textContent='Photo cancelled.'}else{clearMealPhoto();prepareMealEntry(null);$('scanStatus').textContent='Meal photo preview unavailable. Enter values manually or install the updated Android app.'}return}
- const raw=typeof msg.text==='string'?msg.text:'';
- if(scanTarget==='front'){
-  if(!raw.trim()){$('scanStatus').textContent=msg.status||'No product name found.';return}
-  const candidates=productNameCandidates(raw);$('scanFrontText').textContent=raw;$('scanFrontDetails').hidden=false;$('scanFrontState').textContent='Front photo read';const box=$('scanNameChoices');box.replaceChildren();
-  const suggestions=[...new Set([candidates.slice(0,4).join(' ').slice(0,80),candidates.slice(0,2).join(' ').slice(0,80)])].filter(Boolean);
-  for(const name of suggestions){const b=document.createElement('button');b.type='button';b.textContent=name;b.onclick=()=>{$('scanName').value=name;};box.append(b)}
-  if(!$('scanName').value.trim()&&suggestions.length)$('scanName').value=suggestions[0];
-  $('scanStatus').textContent='Confirm or edit the suggested product name.';return;
- }
- if(raw.trim())rememberScan(raw);
- const parsed=parseNutritionLabel(raw);
- const codes=[...new Set((Array.isArray(msg.barcodes)?msg.barcodes:[]).map(normalizeBarcode).filter(Boolean))];
- if(codes.length===1&&scanTarget==='barcode'){lookupFoodBarcode(codes[0],parsed);return}
- if(codes.length>1&&scanTarget==='barcode'){$('scanStatus').textContent='Multiple barcodes found. Enter the product’s UPC manually.';scanLabel=parsed;return}
- if(scanTarget==='barcode'){$('scanFallback').open=true;$('scanStatus').textContent='No single UPC recognized. Enter the printed digits or use a clear label photo.'}
- else $('scanStatus').textContent=parsed.ambiguous?'Multiple nutrition columns detected. Enter per-serving values manually.':raw.trim()?'Review extracted values and fill any gaps.':msg.status||'No label text found.';
- if(scanTarget==='nutrition'&&!/cancel/i.test(msg.status||'')){scanLabel=parsed;applyLabelValues(parsed);const missing=scanFields.filter(k=>k!=='sugarAlcohol'&&scanNeedsReview(k)).map(k=>({grams:'total carbs',sugar:'total sugars',fat:'total fat'}[k]||k));$('scanLabelState').textContent=missing.length?'Review: '+missing.join(', '):'Label values read — verify';if(!parsed.ambiguous&&(missing.length||!parsed.serving))$('scanStatus').textContent='Review unreadable or undetected values and serving size.';}
+async function scanWebOCR(photo,mode,id){
+ // Reuse the deployed text-reading modes; no new cloud service is required.
+ const response=await fetch(MEAL_VISION_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,image:photo}),credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(75000)});
+ if(scanPending!==id)return '';
+ if(response.status===422)return '';
+ const result=await response.json();if(!response.ok)throw Error(result.error||'Photo reading unavailable.');
+ return typeof result.labelText==='string'?result.labelText:'';
 }
-async function readWebFoodPhoto(file,target){
+async function scanWebPhoto(file){
  if(!file||scanPending!==null||!$('scanFoodDialog').open)return;
  if(file.type&&!file.type.startsWith('image/')){$('scanStatus').textContent='Choose an image file.';return}
- const id=++scanSerial;scanPending=id;scanTarget=target;scanControls();$('scanStatus').textContent='Reading photo…';
+ const id=++scanSerial;scanPending=id;scanTarget='auto';scanControls();$('scanStatus').textContent='Identifying photo…';
  const url=URL.createObjectURL(file);
  try{
   const img=new Image();img.src=url;await img.decode();
   const canvas=document.createElement('canvas'),scale=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));
   canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
   canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
-  let data=canvas.toDataURL('image/jpeg',.9);
-  for(const q of [.8,.65,.5])if(data.length>1300000)data=canvas.toDataURL('image/jpeg',q);
-  if(data.length>1300000)throw Error('Photo too large. Try a closer photo.');
+  let photo=canvas.toDataURL('image/jpeg',.9);for(const q of [.8,.65,.5])if(photo.length>1300000)photo=canvas.toDataURL('image/jpeg',q);
+  if(photo.length>1300000)throw Error('Photo too large. Try a closer photo.');
   if(scanPending!==id)return;
-  const response=await fetch(MEAL_VISION_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:target==='front'?'front':'label',image:data}),credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(90000)});
-  const result=await response.json();
+  let codes=[];
+  if(typeof BarcodeDetector!=='undefined')try{const found=await new BarcodeDetector({formats:['upc_a','ean_13','ean_8']}).detect(canvas);codes=scanPhotoCodes('',found.map(x=>x.rawValue))}catch{}
   if(scanPending!==id)return;
-  if(!response.ok)throw Error(result.error||'Photo reading unavailable.');
-  if(typeof result.labelText!=='string')throw Error('Photo reading service is not ready. Enter the label values manually.');
-  applyFoodScan({type:'foodScanResult',id,text:result.labelText,status:'No readable text found. Retake a closer, well-lit photo.'});
- }catch(e){if(scanPending===id)$('scanStatus').textContent=e?.message||'Photo reading unavailable. Enter the values manually.'}
+  scanAutoPhoto={photo,raw:'',codes};showScanPhoto(photo);
+  let raw='',type='barcode';
+  if(!codes.length){
+   raw=await scanWebOCR(photo,'front',id);if(scanPending!==id)return;
+   type=scanPhotoType(raw,codes);
+   if(type==='nutrition'){const panel=await scanWebOCR(photo,'label',id);if(scanPending!==id)return;if(panel.trim())raw=panel}
+  }
+  scanAutoPhoto={photo,raw,codes};scanPending=null;scanControls();applyRecognizedPhoto(type,raw,codes,photo);
+ }catch(e){if(scanPending===id){$('scanStatus').textContent=e?.message||'Could not identify photo. Use the type selector or enter values.'}}
  finally{URL.revokeObjectURL(url);if(scanPending===id){scanPending=null;scanControls()}}
 }
-$('scanWebLabel').onchange=()=>{const input=$('scanWebLabel');const file=input.files?.[0],target=input.dataset.target||'nutrition';input.value='';if(file)readWebFoodPhoto(file,target)};
-$('scanWebBarcode').onchange=async()=>{
- const file=$('scanWebBarcode').files?.[0];if(!file||scanPending!==null||!$('scanFoodDialog').open)return;
- const id=++scanSerial;scanPending=id;scanControls();
- try{const bmp=await createImageBitmap(file);try{const hits=await new BarcodeDetector({formats:['upc_a','ean_13','ean_8']}).detect(bmp);if(scanPending!==id||!$('scanFoodDialog').open)return;const codes=[...new Set(hits.map(x=>normalizeBarcode(x.rawValue)).filter(Boolean))];scanPending=null;scanControls();if(codes.length===1)lookupFoodBarcode(codes[0]);else $('scanStatus').textContent='No single barcode found. Enter the printed digits.'}finally{bmp.close()}}catch(e){if(scanPending===id)$('scanStatus').textContent='Barcode photos are not supported in this browser. Enter the printed digits.'}
- finally{if(scanPending===id){scanPending=null;scanControls()}}
-};
-$('scanWebMeal').onchange=()=>{
- const file=$('scanWebMeal').files?.[0];if(!file||scanPending!==null)return;
- if(file.type&&!file.type.startsWith('image/')){$('scanStatus').textContent='Choose an image file.';return}
- if(webMealPhotoURL)URL.revokeObjectURL(webMealPhotoURL);
- webMealPhotoURL=URL.createObjectURL(file);prepareMealEntry(webMealPhotoURL);
-};
+async function reprocessScanPhoto(){
+ if(!scanAutoPhoto||scanPending!==null)return;
+ const type=$('scanPhotoMode').value,{photo,codes}=scanAutoPhoto;let raw=scanAutoPhoto.raw;
+ if(!window.ThriveHealth&&type==='nutrition'){
+  const id=++scanSerial;scanPending=id;scanControls();$('scanStatus').textContent='Reading nutrition panel…';
+  try{raw=await scanWebOCR(photo,'label',id);if(scanPending!==id)return;scanAutoPhoto.raw=raw}
+  catch(e){if(scanPending===id)$('scanStatus').textContent=e.message;return}
+  finally{if(scanPending===id){scanPending=null;scanControls()}}
+ }
+ applyRecognizedPhoto(type,raw,codes,photo);
+}
+function applyFoodScan(msg){
+ if(msg.type==='foodScanCapability'){
+  window.partnerCameraAvailable=msg.partnerQR===true;scanSupported=msg.available===true;scanBarcodeSupported=msg.barcode===true;scanMealSupported=msg.meal===true;scanMealVisionSupported=msg.mealVision===true;nativeMealRevision=msg.mealRevision===true;scanAutoNative=msg.autoPhoto===true;scanNativeSearch=msg.foodSearch===true;scanControls();return;
+ }
+ if(msg.id!==scanPending||!$('scanFoodDialog').open)return;
+ if(msg.type==='foodNameSearchResult'){
+  if(scanNativeSearchTimer)clearTimeout(scanNativeSearchTimer);scanNativeSearchTimer=null;
+  scanPending=null;scanControls();finishSearchSources(msg.query,msg.off,msg.usda);return;
+ }
+ scanPending=null;scanControls();
+ if(msg.type==='foodMealEstimate'){if(!mealResult(msg.meal))$('scanStatus').textContent=msg.status||'Meal analysis unavailable. Enter values manually.';return}
+ if(msg.type==='foodBarcodeResult'){const code=normalizeBarcode(msg.code);if(code)lookupResult(offProduct(msg.product,code),code);return}
+ if(scanTarget==='auto'){
+  if(/cancel/i.test(msg.status||'')){$('scanStatus').textContent='Photo cancelled.';return}
+  const raw=typeof msg.text==='string'?msg.text:'',codes=Array.isArray(msg.barcodes)?msg.barcodes:[];
+  const photo=typeof msg.photo==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(msg.photo)?msg.photo:'';
+  if(!photo&&!raw&&!codes.length){$('scanStatus').textContent=msg.status||'Photo could not be read.';return}
+  scanAutoPhoto={photo,raw,codes};if(photo)showScanPhoto(photo);
+  applyRecognizedPhoto(scanPhotoType(raw,codes),raw,codes,photo);
+ }
+}
+$('scanWebMeal').onchange=()=>{const input=$('scanWebMeal'),file=input.files?.[0];input.value='';if(file)scanWebPhoto(file)};
+
 function finishFoodScan(mode){
  if(scanPending!==null||!$('mealEditPanel').hidden||!$('scanFoodForm').reportValidity())return;
  const kind=$('scanKind').value,name=$('scanName').value.trim();if(!name||!scanKinds.includes(kind))return;
@@ -2436,14 +2520,13 @@ function finishFoodScan(mode){
 }
 for(const k of scanFields)$('scan_'+k).addEventListener('input',()=>{const el=$('scan_'+k);el.dataset.nutrientStatus=el.value.trim()?'manual':'unknown';el.placeholder='Not detected';$('scan_state_'+k).textContent=el.value.trim()?'Entered manually':''});
 $('scanKind').onchange=renderScanCatalog;$('scanFoodClose').onclick=()=>$('scanFoodDialog').close();
-$('scanFoodDialog').addEventListener('close',()=>{if(scanSearchAbort)scanSearchAbort.abort();scanSearchAbort=null;scanPending=null;++scanSerial;clearMealPhoto();scanControls()});
+$('scanFoodDialog').addEventListener('close',()=>{if(scanSearchAbort)scanSearchAbort.abort();scanSearchAbort=null;if(scanNativeSearchTimer)clearTimeout(scanNativeSearchTimer);scanNativeSearchTimer=null;scanAutoPhoto=null;scanPending=null;++scanSerial;clearMealPhoto();scanControls()});
 $('scanClear').onclick=()=>{resetScanEntry();$('scanSearchStatus').textContent='Cleared. Ready for another food.';$('scanFoodDialog').scrollTop=0;};
 $('scanSearchButton').onclick=searchFoodByName;
 $('scanSearchQuery').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();searchFoodByName()}});
 $('scanSearchQuery').addEventListener('input',()=>{$('scanSearchResults').replaceChildren();$('scanSearchResults').hidden=true;$('scanSearchStatus').textContent=''});
 $('scanLookup').onclick=()=>lookupFoodBarcode($('scanBarcode').value,scanLabel);
-$('scanBarcodeCamera').onclick=()=>startFoodScan('scanFoodCamera','barcode');$('scanBarcodeGallery').onclick=()=>startFoodScan('scanFoodGallery','barcode');
-$('scanFrontCamera').onclick=()=>startFoodScan('scanFoodCamera','front');$('scanFrontGallery').onclick=()=>startFoodScan('scanFoodGallery','front');$('scanCamera').onclick=()=>startFoodScan('scanFoodCamera','nutrition');$('scanGallery').onclick=()=>startFoodScan('scanFoodGallery','nutrition');
+$('scanPhotoCamera').onclick=()=>startFoodScan('scanFoodCamera');$('scanPhotoGallery').onclick=()=>startFoodScan('scanFoodGallery');$('scanPhotoMode').onchange=reprocessScanPhoto;
 let previousMealDescription='';
 $('mealConfirm').onclick=()=>{
  $('mealReviewTitle').textContent='Meal confirmed: '+$('scanName').value;
@@ -2470,7 +2553,7 @@ $('mealCancelEdit').onclick=()=>{
 $('mealCorrection').oninput=scanControls;
 $('mealRecalculate').onclick=analyzeSelectedMeal;
 $('scanAnalyzeMeal').onclick=analyzeSelectedMeal;
-$('scanMealCamera').onclick=()=>startFoodScan('scanFoodCamera','meal');$('scanMealGallery').onclick=()=>startFoodScan('scanFoodGallery','meal');
+
 $('scanLog').onclick=()=>finishFoodScan('log');$('scanSave').onclick=()=>finishFoodScan('save');$('scanBoth').onclick=()=>finishFoodScan('both');
 
 const healthBridge=window.ThriveHealth;
@@ -2510,7 +2593,7 @@ function applyHealthResult(data){if(!data||typeof data!=='object')return;$('heal
  routineSave();renderRoutine();
  }
 }
-if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){finishNativeUpdate(msg.status);}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){return}else if(msg.type==='foodScanCapability'||msg.type==='foodScanResult'||msg.type==='foodBarcodeResult'||msg.type==='foodMealEstimate'){applyFoodScan(msg)}else {applyHealthResult(msg);if(typeof msg.connected==='boolean')document.dispatchEvent(new CustomEvent('ff-health-read',{detail:msg.connected}))}}catch(err){}};$('healthStatus').textContent='Connect to sync steps and body metrics.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
+if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){finishNativeUpdate(msg.status);}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){return}else if(msg.type==='foodScanCapability'||msg.type==='foodScanResult'||msg.type==='foodBarcodeResult'||msg.type==='foodMealEstimate'||msg.type==='foodNameSearchResult'){applyFoodScan(msg)}else {applyHealthResult(msg);if(typeof msg.connected==='boolean')document.dispatchEvent(new CustomEvent('ff-health-read',{detail:msg.connected}))}}catch(err){}};$('healthStatus').textContent='Connect to sync steps and body metrics.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
 $('healthConnect').onclick=()=>requestHealth('connect');$('healthRefresh').onclick=()=>requestHealth('refresh');
 setupComposition();setupMetricPanels();wireSectionToggle($('coachExpand'),$('coachDetails'));if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('foodScanCapability');requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
 

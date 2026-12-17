@@ -53,6 +53,8 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -290,7 +292,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         scanId = id
-        scanMode = mode.takeIf { it in setOf("barcode", "nutrition", "front", "meal", "partner") } ?: "nutrition"
+        scanMode = mode.takeIf { it in setOf("barcode", "nutrition", "front", "meal", "partner", "auto") } ?: "nutrition"
         try {
             if (camera) {
                 val dir = java.io.File(cacheDir, "nutrition-labels").apply { mkdirs() }
@@ -313,12 +315,13 @@ class MainActivity : ComponentActivity() {
                     return@launch
                 }
                 val image = withContext(Dispatchers.IO) { InputImage.fromFilePath(this@MainActivity, uri) }
+                val autoPhoto = if (scanMode == "auto") withContext(Dispatchers.IO) { runCatching { mealPhotoPreview(uri) }.getOrNull() } else null
                 fun readText(codes: JSONArray) {
                     val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                     recognizer.process(image).addOnSuccessListener { result ->
-                        finishLabelScan(id, result.text.take(16000), "Review extracted label.", codes)
+                        finishLabelScan(id, result.text.take(16000), "Review detected food.", codes, autoPhoto)
                     }.addOnFailureListener {
-                        finishLabelScan(id, null, "Could not read label text.", codes)
+                        finishLabelScan(id, null, "Could not read label text.", codes, autoPhoto)
                     }.addOnCompleteListener { recognizer.close() }
                 }
                 if (scanMode == "partner") {
@@ -329,7 +332,7 @@ class MainActivity : ComponentActivity() {
                         scanner.close()
                         finishLabelScan(id, null, "Partner invitation", codes)
                     }
-                } else if (scanMode == "barcode") {
+                } else if (scanMode == "barcode" || scanMode == "auto") {
                     val opts = BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_UPC_A, Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8).build()
                     val scanner = BarcodeScanning.getClient(opts)
                     scanner.process(image).addOnCompleteListener { task ->
@@ -392,6 +395,33 @@ class MainActivity : ComponentActivity() {
                 }.getOrNull()
             }
             send(JSONObject().put("type", "foodBarcodeResult").put("id", id).put("code", code).put("product", product ?: JSONObject.NULL))
+        }
+    }
+
+    // The WebView blocks all network loads. Search the same fixed public food
+    // database endpoints through the native bridge, using only the submitted query.
+    private fun searchFoodByName(id: Int, query: String) {
+        val term = query.trim().take(100)
+        lifecycleScope.launch {
+            val results = withContext(Dispatchers.IO) {
+                if (term.length < 2) Pair(null, null)
+                else coroutineScope {
+                    val encoded = java.net.URLEncoder.encode(term, "UTF-8")
+                    val off = async {
+                        runCatching {
+                            requestJson("https://world.openfoodfacts.org/cgi/search.pl?search_terms=$encoded&search_simple=1&action=process&json=1&page_size=8&fields=code,product_name,product_name_en,brands,serving_size,nutriments").optJSONArray("products")
+                        }.getOrNull()
+                    }
+                    val usda = async {
+                        runCatching {
+                            requestJson("https://api.nal.usda.gov/fdc/v1/foods/search?api_key=DEMO_KEY&pageSize=10&query=$encoded").optJSONArray("foods")
+                        }.getOrNull()
+                    }
+                    Pair(off.await(), usda.await())
+                }
+            }
+            send(JSONObject().put("type", "foodNameSearchResult").put("id", id).put("query", term)
+                .put("off", results.first ?: JSONObject.NULL).put("usda", results.second ?: JSONObject.NULL))
         }
     }
 
@@ -635,10 +665,11 @@ class MainActivity : ComponentActivity() {
                             "connect" -> refresh(true)
                             "refresh" -> refresh(false)
                             "checkUpdate" -> checkInterfaceUpdate(false)
-                            "foodScanCapability" -> send(JSONObject().put("type", "foodScanCapability").put("partnerQR", true).put("available", true).put("barcode", true).put("meal", true).put("mealRevision", true).put("mealVision", mealVisionUrl.startsWith("https://")))
+                            "foodScanCapability" -> send(JSONObject().put("type", "foodScanCapability").put("partnerQR", true).put("available", true).put("barcode", true).put("meal", true).put("mealRevision", true).put("autoPhoto", true).put("foodSearch", true).put("mealVision", mealVisionUrl.startsWith("https://")))
                             "analyzeMealPhoto" -> analyzeMealPhoto(request.getInt("id"), request.optString("photo"), request.optString("notes"), if (request.has("correcting")) request.optBoolean("correcting") else null, request.optString("previousMeal"))
                             "scanFoodCamera" -> startLabelScan(request.getInt("id"), true, request.optString("target"))
                             "scanFoodGallery" -> startLabelScan(request.getInt("id"), false, request.optString("target"))
+                            "searchFoodByName" -> searchFoodByName(request.getInt("id"), request.optString("query"))
                             "lookupFoodBarcode" -> lookupFoodBarcode(request.getInt("id"), request.optString("code"))
                             "copySuggestions" -> {
                                 val text = request.optString("text")

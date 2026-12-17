@@ -481,3 +481,13 @@ main>header{top:var(--ff-safe-top);padding-top:7px}
 #scanFoodDialog #scanFoodForm h3{margin:0 0 4px}
 #scanFoodDialog #scanFoodForm h4{margin:7px 0 0}
 #scanFoodDialog [hidden]{display:none!important}
+
+/* A single photo entry, followed only by relevant review controls. */
+#scanFoodDialog #scanPhotoSection .row.wrap{gap:8px}
+#scanFoodDialog .scan-upc-row{margin-top:8px}
+#scanFoodDialog .scan-upc-row input{flex:1;min-width:0;width:100%}
+#scanFoodDialog #scanMealPhoto{display:block;max-width:100%;max-height:145px;object-fit:contain;border-radius:6px;margin:8px 0}
+#scanFoodDialog .scan-detected-label{display:flex;align-items:center;gap:6px;justify-content:space-between;margin:6px 0;font-size:13px}
+#scanFoodDialog .scan-detected-label select{max-width:48%;font-size:13px}
+#scanFoodDialog #scanMealNoteWrap{margin:5px 0}
+#scanFoodDialog #scanLabelState:empty,#scanFoodDialog #scanFrontState:empty,#scanFoodDialog #scanBarcodeState:empty{display:none}

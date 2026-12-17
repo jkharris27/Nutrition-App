@@ -433,6 +433,8 @@ main[data-fit=tight] .waterButtons{margin-top:2px}
 body{--ff-safe-top:max(32px,env(safe-area-inset-top,0px));padding-top:var(--ff-safe-top);padding-bottom:env(safe-area-inset-bottom,0px)}
 main{padding-bottom:0}
 main>header{top:var(--ff-safe-top);padding-top:7px}
+/* Prevent expanded dashboard content from showing through the system/status strip. */
+body::before{content:'';position:fixed;inset:0 0 auto;height:var(--ff-safe-top);background:var(--bg);z-index:21;pointer-events:none}
 #bootThanks h3{margin-top:8px}#bootThanks li{font-size:clamp(11px,1.55vh,13px)}
 @media(min-width:800px) and (min-height:601px){body{--ff-safe-top:env(safe-area-inset-top,0px)}}
 

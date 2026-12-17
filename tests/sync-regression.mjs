@@ -816,3 +816,34 @@ for(const prefix of ['../','../web-test/']){
  assert.deepEqual(recentReleaseItems(grouped,'1.9.14'),[]);
 }
 console.log('PASS: recent updates use bot release notes, sort versions, reject future releases and preserve the splash fallback.');
+
+ 
+ // Dashboard swipe collapses expanded content without intercepting ordinary vertical scrolling.
+ for(const prefix of ['../','../web-test/']){
+  const js=readFileSync(new URL(prefix+'app.js',import.meta.url),'utf8');
+  const css=readFileSync(new URL(prefix+'styles.css',import.meta.url),'utf8');
+  const swipe=new Function(js.slice(js.indexOf('function setupDashboardSwipe('),js.indexOf('function setupDashboardNavigation('))+';return setupDashboardSwipe')();
+  const listeners={},main={addEventListener:(name,fn)=>listeners[name]=fn};
+  const target={closest:()=>null,parentElement:main,scrollWidth:100,clientWidth:100};
+  let layer=true,collapsed=0,prevented=0,scroll=0;
+  swipe(main,{innerWidth:400,getComputedStyle:()=>({overflowX:'visible'}),scrollTo:()=>scroll++},()=>layer,()=>{collapsed++;return true});
+  const touch=(x,y)=>({identifier:1,clientX:x,clientY:y});
+  const event=(x,y)=>({target,touches:[touch(x,y)],changedTouches:[touch(x,y)],cancelable:true,preventDefault:()=>prevented++});
+  listeners.touchstart(event(250,200));listeners.touchmove(event(230,290));listeners.touchend(event(100,300));assert.equal(collapsed,0);
+  listeners.touchstart(event(250,200));listeners.touchend(event(220,200));assert.equal(collapsed,0);
+  listeners.touchstart(event(391,200));listeners.touchend(event(260,200));assert.equal(collapsed,0);
+  listeners.touchstart(event(260,200));listeners.touchmove(event(210,203));listeners.touchend(event(140,205));assert.equal(collapsed,1);assert.ok(prevented>=1);assert.equal(scroll,1);
+  layer=false;listeners.touchstart(event(260,200));listeners.touchend(event(120,200));assert.equal(collapsed,1);
+  assert.match(css,/body::before\{content:'';position:fixed;inset:0 0 auto;height:var\(--ff-safe-top\);background:var\(--bg\)/);
+  const panel=js.slice(js.indexOf('function renderMetricPanel('),js.indexOf('function updateMetricSelection('));
+  assert.doesNotMatch(panel,/panel\.append\(metricNode\('small','muted',range\.basis/);
+  assert.match(panel,/bandLabels\[level\]/);assert.match(panel,/range\.cuts\.forEach/);
+  const coaching=js.slice(js.indexOf('function nutritionMealCoaching('),js.indexOf('function nutritionCoachingSummary('));
+  const args={mealCounts:()=>({fuel:2,lean:1}),dayTime:()=>0,nextFuel:()=>null,optionalLongDayFueling:()=>false,snackAdjustedTarget:()=>({shifted:false}),baseNextFuel:()=>null};
+  const advice=new Function(...Object.keys(args),coaching+';return nutritionMealCoaching')(...Object.values(args));
+  const m={state:'red',reasons:['Extra carbohydrate-heavy snacks'],severity:1};
+  const d={fuel:[],snacks:[{},{}],condiments:[]};
+  const copy=advice(m,{},false,d,'2030-01-06',0);
+  assert.match(copy,/significant deviation/);assert.match(copy,/reset|fresh start|moving forward|positive one/);assert.doesNotMatch(copy,/out of reach/);
+ }
+ console.log('PASS: dashboard gestures, opaque safe-area strip, clean metric labels and supportive recovery coaching.');

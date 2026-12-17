@@ -635,6 +635,18 @@ function nutritionMealCoaching(m,visual,historical,d,day,now=Date.now()){
      const when=firstRed?' by '+(new Date(firstRed.time).getHours()<12?'late morning':new Date(firstRed.time).getHours()<15?'early afternoon':new Date(firstRed.time).getHours()<18?'late afternoon':'evening'):'';
      return issue+' put the daily target out of reach'+when+'. Next time, focus on '+action+'.';
    }
+   if(intake){
+     const snackIssue=/gum|snack|carbohydrate-heavy/i.test(reasons);
+     const lead=snackIssue?'Your extra snacks added up to a significant deviation today.':condimentOnly?'The condiments added up to a significant deviation today.':'Your extra food intake took you well outside your usual plan today.';
+     const encouragement=[
+       'One day doesn’t erase your progress. Let’s reset with your next planned meal. You’ve got this!',
+       'Hope you enjoyed the extras! No need to make up for them. Let’s get back into your usual routine with your next meal.',
+       'A day like this happens. No need to wait until tomorrow to reset—your next balanced meal is a fresh start.',
+       'Today didn’t go quite as planned, but you can still make your next choice a positive one. Let’s keep moving forward.'
+     ];
+     const seed=Array.from(String(day)).reduce((sum,char)=>sum+char.charCodeAt(0),0);
+     return lead+' '+encouragement[seed%encouragement.length];
+   }
    return issue+' put the daily target out of reach. Continue your planned meals and focus on '+action+'.';
  }
  if(!historical){
@@ -682,7 +694,7 @@ function compactFuelAdvice(m,visual,message){
  const state=visual.state||m.state;
  const reasons=[...(visual.redReasons||[]),...(m.reasons||[])].join(' ');
  if(state==='green')return /completed your planned meals/i.test(message)?'Fueling: daily plan complete.':'Fueling: on track.';
- if(state==='red')return /condiment/i.test(message)?'Fueling: excess condiments; off plan.':/extra food|extra intake/i.test(message)?'Fueling: extras exceeded plan.':/irregular/i.test(message)?'Fueling: timing off plan.':'Fueling: daily target out of reach.';
+ if(state==='red')return /gum|snack|condiment|extra carb|excess intake|carbohydrate-heavy|extra fueling|extra meal|exceeds both/i.test(reasons)||/significant deviation|extra food intake/i.test(message)?'Fueling: big deviation; let’s reset.':/irregular/i.test(message)?'Fueling: timing off plan.':'Fueling: daily target out of reach.';
  if(/completed a 4 & 2/i.test(message))return 'Fueling: 4 & 2 plan complete.';
  if(/substantial snack shifted/i.test(message))return 'Fueling: snack adjusted next target.';
  if(/too close to a substantial snack/i.test(message))return 'Fueling: space substantial snacks.';
@@ -831,19 +843,19 @@ function metabolicCoaching(d,recent){
  if(!hasToday&&!hasPast)return {short:null,detail:'',high:false};
  let outlook,explanation,favorable=false;
  if(currentDisruption||yesterdayDisruption){
-  outlook='Fat-burning outlook: less favorable.';
+  outlook='Fat burn mode (estimate): less favorable.';
   explanation=(currentDisruption?(behavior?'Today you had '+behavior+'. ':'Today’s logged carbohydrate intake is elevated. '):(yesterday?'Yesterday you had '+yesterday+'. ':'Yesterday’s carbohydrate intake was elevated. '))+'Extra carbohydrates stimulate insulin and suppress ketone production.';
  }else if(consecutive&&!behavior&&n.counts.lean<2){
-  favorable=true;outlook='Fat-burning outlook: favorable.';
+  favorable=true;outlook='Fat burn mode (estimate): favorable.';
   explanation='Your recent consistent 5 & 1 meals support increased reliance on fat for fuel.';
  }else if(earlierDisruption||yesterday||earlier||behavior){
-  outlook='Fat-burning outlook: rebuilding.';
+  outlook='Fat burn mode (estimate): rebuilding.';
   explanation=(yesterday?'Yesterday you had '+yesterday+'. ':earlier?'Recent meals included '+earlier+'. ':behavior?'Today you had '+behavior+'. ':'')+'Returning to consistent planned meals supports a shift toward fat metabolism.';
  }else if(n.plan==='4&2'||past[0]?.plan==='4&2'){
-  outlook='Fat-burning outlook: variable.';
+  outlook='Fat burn mode (estimate): variable.';
   explanation='Your 4 & 2 meal pattern differs from the 5 & 1 plan in its balance of carbohydrates and energy.';
  }else{
-  outlook='Fat-burning outlook: still developing.';
+  outlook='Fat burn mode (estimate): still developing.';
   explanation='A consistent pattern of planned meals over the next few days will provide a stronger basis for estimating your metabolic state.';
  }
  return {favorable,short:null,detail:outlook+' '+explanation,high:currentDisruption||!!yesterdayDisruption};
@@ -1485,10 +1497,8 @@ function renderMetricPanel(){
  if(m){
   const classification=compositionClassification(key,m,hit[0],hit[1]);
   const level=classification.level;
-  const head=metricNode('div','row metric-range-title'),caption=metricNode('small','',range?(m.scaleLevel===level?scaleLabels[level]:bandLabels[level]):m.scaleLevel?'Scale report · '+scaleLabels[m.scaleLevel]:'Latest reading'),v=metricNode('strong','',metricFormat(m.value,unit));
+  const head=metricNode('div','row metric-range-title'),caption=metricNode('small','',range?(m.scaleLevel===level?scaleLabels[level]:bandLabels[level]):m.scaleLevel?scaleLabels[m.scaleLevel]:'Latest reading'),v=metricNode('strong','',metricFormat(m.value,unit));
   caption.dataset.level=v.dataset.level=metricHue(key,level);head.append(caption,v);panel.append(head);
-  if(range)panel.append(metricNode('small','muted',range.basis));
-  if(m.scaleLevel&&range&&m.scaleLevel!==level)panel.append(metricNode('small','muted','Scale report · '+scaleLabels[m.scaleLevel]));
   if(m.scaleLevel&&!range){
    const strip=metricNode('div','scale-bands');
    for(const [color,name] of Object.entries(scaleLabels)){
@@ -1502,7 +1512,7 @@ function renderMetricPanel(){
    for(const seg of range.segments){const b=metricNode('span','metric-range-segment');b.style.left=seg.left+'%';b.style.width=(seg.right-seg.left)+'%';b.style.background=metricPaint[metricHue(key,seg.level)]||metricPaint.neutral;line.append(b)}
    range.cuts.forEach((cut,i)=>{const tick=metricNode('span','metric-range-tick',metricFormat(cut,unit));tick.style.left=range.positions[i]+'%';line.append(tick)});
    const marker=metricNode('span','metric-range-marker');marker.style.left=range.marker+'%';marker.style.borderColor=metricPaint[v.dataset.level]||metricPaint.neutral;line.append(marker);panel.append(line);
-  }else if(!m.scaleLevel)panel.append(metricNode('small','muted','Set a range in Settings → Body metric ranges.'));
+  }
  }else panel.append(metricNode('small','muted','No measurement available for a reference marker.'));
 }
 function updateMetricSelection(){
@@ -2697,6 +2707,41 @@ $('restoreInput').onchange=async()=>{let file=$('restoreInput').files?.[0];if(!f
 $('backup').onclick=()=>download('fuel-forward-web-test-backup-'+today()+'.json','application/json',JSON.stringify({version:1,workout:state,routine,suggestions:suggestionSaved},null,2));
 // A single Back action returns all transient app UI to the dashboard.
 // The old native bridge name is kept as an alias for already-installed APKs.
+// A horizontal swipe inside an expanded dashboard is equivalent to Back.
+// Leave screen-edge system gestures, scrolling, forms and pinch gestures alone.
+function setupDashboardSwipe(main,events,hasLayer,collapse){
+ let start=null;
+ const reset=()=>{start=null};
+ main.addEventListener('touchstart',e=>{
+  reset();
+  if(e.touches.length!==1||!hasLayer()||e.target.closest('dialog,input,textarea,select,button,a,[contenteditable],svg,[data-no-swipe]'))return;
+  const t=e.touches[0];
+  if(t.clientX<=20||t.clientX>=events.innerWidth-20)return;
+  // Horizontally scrolling regions must remain under the user's control.
+  for(let el=e.target;el&&el!==main;el=el.parentElement){
+   if(el.scrollWidth>el.clientWidth+2&&/auto|scroll/.test(events.getComputedStyle(el).overflowX))return;
+  }
+  start={id:t.identifier,x:t.clientX,y:t.clientY};
+ },{passive:true});
+ main.addEventListener('touchmove',e=>{
+  if(!start)return;
+  if(e.touches.length!==1){reset();return}
+  const t=e.touches[0],dx=t.clientX-start.x,dy=t.clientY-start.y;
+  if(t.identifier!==start.id||Math.abs(dy)>18&&Math.abs(dy)>Math.abs(dx)){reset();return}
+  if(dx<-24&&-dx>Math.abs(dy)*1.6&&e.cancelable)e.preventDefault();
+ },{passive:false});
+ main.addEventListener('touchend',e=>{
+  if(!start)return;
+  const t=Array.from(e.changedTouches).find(t=>t.identifier===start.id);
+  const dx=t?t.clientX-start.x:0,dy=t?t.clientY-start.y:0;
+  reset();
+  if(dx<=-70&&-dx>Math.abs(dy)*1.6&&hasLayer()&&collapse()){
+   if(e.cancelable)e.preventDefault();
+   events.scrollTo?.(0,0);
+  }
+ },{passive:false});
+ main.addEventListener('touchcancel',reset,{passive:true});
+}
 function setupDashboardNavigation(nav,loc,events,native){
  const marker='fuelForwardDashboardLayer';
  const marked=()=>nav.state?.[marker]===true;
@@ -2724,6 +2769,7 @@ function setupDashboardNavigation(nav,loc,events,native){
  }
  $('settingsOpen').onclick=()=>{if(!settings.open){for(const d of settings.querySelectorAll('details[open]'))d.open=false;settings.showModal();settings.scrollTop=0}};
  $('settingsClose').onclick=()=>settings.close();
+ setupDashboardSwipe(document.querySelector('main'),events,()=>hasLayer()&&!dialogs().length,collapse);
  // Native Back is dispatched by the APK. Browser Back uses a single history entry
  // for all transient UI, rather than one entry per nested menu.
  if(!native){

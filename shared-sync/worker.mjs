@@ -6,11 +6,17 @@ const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control
 export default {async fetch(req,env){
  const o=req.headers.get('Origin'),u=new URL(req.url);
  if(!ALLOWED.has(o))return json({error:'origin'},403);
- const headers={'Access-Control-Allow-Origin':o,'Access-Control-Allow-Methods':'GET, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Vary':'Origin','Cache-Control':'no-store'};
+ const headers={'Access-Control-Allow-Origin':o,'Access-Control-Allow-Methods':'GET, PUT, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Vary':'Origin','Cache-Control':'no-store'};
  const wrap=r=>{const h=new Headers(r.headers);for(const [k,v] of Object.entries(headers))h.set(k,v);return new Response(r.body,{status:r.status,headers:h})};
  if(u.pathname==='/v1/catalog'){
   if(req.method==='OPTIONS')return wrap(new Response(null,{status:204}));
-  if(!['GET','PUT'].includes(req.method))return wrap(json({error:'method'},405));
+  if(!['GET','PUT','POST'].includes(req.method))return wrap(json({error:'method'},405));
+  if(req.method==='POST'){
+   // Public contributions are moderated separately from the canonical catalog.
+   // Only normalized names and nutrition facts are accepted, never meal logs or user identifiers.
+   const target=env.VAULT.get(env.VAULT.idFromName('global-food-catalog-v1'));
+   return wrap(await target.fetch(new Request('https://vault.internal/suggest',{method:'POST',headers:{'Content-Type':'application/json'},body:req.body,duplex:'half'})));
+  }
   if(req.method==='PUT'){
    const secret=env.CATALOG_WRITE_TOKEN;
    if(typeof secret!=='string'||secret.length<32||req.headers.get('Authorization')!=='Bearer '+secret)return wrap(json({error:'catalog_write_authorization'},403));
@@ -30,6 +36,23 @@ export default {async fetch(req,env){
 export class Vault {
  constructor(state){this.state=state}
  async fetch(req){
+  if(new URL(req.url).pathname==='/suggest'){
+   if(req.method!=='POST')return json({error:'method'},405);
+   let body;try{body=await req.json()}catch{return json({error:'json'},400)}
+   if(!body||!['snack','condiment','food'].includes(body.type)||typeof body.name!=='string'||!body.name.trim()||body.name.length>120)return json({error:'validation'},400);
+   const item={type:body.type,name:body.name.trim()};
+   if(typeof body.serving==='string')item.serving=body.serving.slice(0,120);
+   for(const field of ['grams','calories','fiber','sugar','protein','fat','sugarAlcohol'])if(Number.isFinite(body[field])&&body[field]>=0&&body[field]<=100000)item[field]=body[field];
+   const result=await this.state.storage.transaction(async tx=>{
+    const catalog=await tx.get('catalog')||[];
+    const pending=await tx.get('pending')||[];
+    const key=x=>x.type+':'+x.name.trim().toLocaleLowerCase();
+    if(catalog.some(x=>key(x)===key(item))||pending.some(x=>key(x)===key(item)))return {status:'exists'};
+    if(pending.length>=5000)return {error:'capacity'};
+    pending.push(item);await tx.put('pending',pending);return {status:'pending'};
+   });
+   return json(result,result.error?429:202);
+  }
   if(new URL(req.url).pathname==='/catalog'){
    if(req.method==='GET')return json({items:await this.state.storage.get('catalog')||[]});
    if(req.method!=='PUT')return json({error:'method'},405);

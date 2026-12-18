@@ -23,13 +23,14 @@ test('catalog read is public but canonical writes require server secret',async()
  assert.equal((await call(e,'PUT','/v1/catalog',{items:[{type:'snack',name:'Almonds'}]},'bad')).status,403);
  assert.equal((await call(e,'PUT','/v1/catalog',{items:[{type:'snack',name:'Almonds'}]},e.CATALOG_WRITE_TOKEN)).status,200);
  const data=await (await call(e,'GET','/v1/catalog')).json();
- assert.equal(data.items.length,1);
+ assert.ok(data.items.some(x=>x.type==='snack'&&x.name==='Almonds'));
+ assert.ok(data.items.some(x=>x.type==='condiment'&&x.name==='Coffee creamer'));
 });
 test('deduplicates case-insensitive names by food type',async()=>{
  const e=env(),token=e.CATALOG_WRITE_TOKEN;
  let r=await call(e,'PUT','/v1/catalog',{items:[{type:'snack',name:' Almonds '},{type:'snack',name:'almonds'},{type:'condiment',name:'Almonds'}]},token);
  assert.equal(r.status,200);
- assert.equal((await r.json()).total,2);
+ assert.equal((await r.json()).added,2);
  r=await call(e,'PUT','/v1/catalog',{items:[{type:'snack',name:'ALMONDS'}]},token);
  assert.equal((await r.json()).added,0);
 });
@@ -37,7 +38,7 @@ test('public submissions stay pending and never expose private fields',async()=>
  const e=env();
  const r=await call(e,'POST','/v1/catalog',{type:'snack',name:'Walnuts',serving:'1 oz',private:'secret',userId:'private'});
  assert.equal(r.status,202);
- assert.deepEqual((await (await call(e,'GET','/v1/catalog')).json()).items,[]);
+ assert.equal((await (await call(e,'GET','/v1/catalog')).json()).items.some(x=>x.name==='Walnuts'),false);
  const duplicate=await call(e,'POST','/v1/catalog',{type:'snack',name:'walnuts'});
  assert.equal((await duplicate.json()).status,'exists');
 });

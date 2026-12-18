@@ -1070,16 +1070,6 @@ function refreshExtraFavorites(kind){
  }
  updateExtraSelection();
 }
-// Keep original names for matching, synced records and nutritional data.
-// Both lists share a sentence-case product label and the recorded serving size.
-function productName(value){
- const names={'blue diamond':'Blue Diamond','mentos':'Mentos','planters':'Planters','optavia':'OPTAVIA','trilivy':'Trilivy','bbq':'BBQ','usda':'USDA','m&m':'M&M','m&ms':'M&Ms','splenda':'Splenda','great value':'Great Value','coffee mate':'Coffee Mate','starbucks':'Starbucks','chobani':'Chobani','nature valley':'Nature Valley','kirkland':'Kirkland','kraft':'Kraft','cheez-it':'Cheez-It','oreo':'Oreo','clif':'Clif','greek':'Greek','italian':'Italian','mexican':'Mexican','french':'French','dijon':'Dijon','parmesan':'Parmesan'};
- return String(value||'').trim().replace(/\s+/g,' ').toLowerCase()
-  .replace(/\b(?:blue diamond|great value|coffee mate|nature valley|cheez-it|m&ms?|\w+)\b/g,w=>Object.hasOwn(names,w)?names[w]:w)
-  .replace(/\p{L}/u,c=>c.toUpperCase());
-}
-function productSize(food){return String(food.serving||'').trim().replace(/\s+/g,' ')}
-function productLabel(food){return [productName(food.name),productSize(food)].filter(Boolean).join(' · ')}
 let catalogRead;
 function readMasterCatalog(){
  if(!catalogRead)catalogRead=(async()=>{
@@ -2193,6 +2183,16 @@ function parseScanAmount(value){
 
 const MEAL_VISION_URL='https://fuel-forward-meal-vision.harrisj1122.workers.dev/analyze';
 const scanFields=['calories','grams','fiber','sugar','protein','fat','sugarAlcohol'];
+// Keep original names for matching, synced records and nutritional data.
+// Both lists share a sentence-case product label and the recorded serving size.
+function productName(value){
+ const names={'blue diamond':'Blue Diamond','mentos':'Mentos','planters':'Planters','optavia':'OPTAVIA','trilivy':'Trilivy','bbq':'BBQ','usda':'USDA','m&m':'M&M','m&ms':'M&Ms','splenda':'Splenda','great value':'Great Value','coffee mate':'Coffee Mate','starbucks':'Starbucks','chobani':'Chobani','nature valley':'Nature Valley','kirkland':'Kirkland','kraft':'Kraft','cheez-it':'Cheez-It','oreo':'Oreo','clif':'Clif','greek':'Greek','italian':'Italian','mexican':'Mexican','french':'French','dijon':'Dijon','parmesan':'Parmesan'};
+ return String(value||'').trim().replace(/\s+/g,' ').toLowerCase()
+  .replace(/\b(?:blue diamond|great value|coffee mate|nature valley|cheez-it|m&ms?|\w+)\b/g,w=>Object.hasOwn(names,w)?names[w]:w)
+  .replace(/\p{L}/u,c=>c.toUpperCase());
+}
+function productSize(food){return String(food.serving||'').trim().replace(/\s+/g,' ')}
+function productLabel(food){return [productName(food.name),productSize(food)].filter(Boolean).join(' · ')}
 const scanStateLabels={reported:'Printed on label',notListed:'Not listed',notSignificant:'Not significant',unreadable:'Unreadable',unknown:'Not detected',database:'Database — verify',estimated:'Estimated',manual:'Entered manually'};
 function setScanField(k,v,state){
  const el=$('scan_'+k);el.value=v??'';el.dataset.nutrientStatus=Object.hasOwn(scanStateLabels,state)?state:'unknown';el.placeholder=el.value===''?scanStateLabels[el.dataset.nutrientStatus]:'Unknown';
@@ -2384,7 +2384,7 @@ function renderFoodSearch(foods,unavailable,typicalOnly=false){
   const b=document.createElement('button');b.type='button';b.className='scan-result';
   const title=document.createElement('strong');title.textContent=productName(food.name);
   const details=document.createElement('small');
-  details.textContent=productSize(food);
+  details.textContent=(food.typical?'Typical food · USDA':food.source.split(' (')[0])+' · '+food.serving+(food.calories!==null?' · '+food.calories+' kcal':'');
   b.append(title,details);
   b.onclick=()=>{
    if(scanPending!==null||!$('scanFoodDialog').open)return;

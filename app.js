@@ -1019,8 +1019,50 @@ function updateExtraSelection(){
  const count=extraPickerRows.filter(x=>x.check.checked).length,b=$('logSelectedExtras');
  b.disabled=!count;b.textContent=count?'Log selected ('+count+')':'Log selected';
 }
+// Browse the shared catalog without changing other users' favorites or logs.
+async function browseSharedFoods(kind){
+ const dialog=document.createElement('dialog');
+ dialog.style.cssText='width:min(94vw,520px);max-height:85vh;overflow:auto';
+ const heading=document.createElement('h2');heading.textContent='Master '+(kind==='snack'?'snacks':'condiments');
+ const search=document.createElement('input');search.type='search';search.placeholder='Search all '+kind+'s';search.setAttribute('aria-label','Search master catalog');search.style.width='100%';
+ const status=document.createElement('p');status.setAttribute('role','status');status.textContent='Loading shared catalog…';
+ const results=document.createElement('div');
+ const close=document.createElement('button');close.type='button';close.textContent='Close';close.onclick=()=>dialog.close();
+ dialog.append(heading,search,status,results,close);document.body.append(dialog);
+ dialog.onclose=()=>dialog.remove();dialog.showModal();
+ let foods=[];
+ const draw=()=>{
+  results.replaceChildren();
+  const q=search.value.trim().toLocaleLowerCase();
+  const matches=foods.filter(x=>x.type===kind&&x.name.toLocaleLowerCase().includes(q));
+  status.textContent=matches.length+' matching '+kind+(matches.length===1?'':'s');
+  for(const food of matches){
+   const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #7775';
+   const label=document.createElement('span');label.textContent=food.name+(food.serving?' · '+food.serving:'');
+   const button=document.createElement('button');button.type='button';
+   const favorite=()=>routine.extraFoods[kind].some(x=>x.name.trim().toLocaleLowerCase()===food.name.trim().toLocaleLowerCase());
+   const paint=()=>{button.textContent=favorite()?'Unfavorite':'Favorite';button.setAttribute('aria-pressed',String(favorite()))};paint();
+   button.onclick=()=>{
+    const list=routine.extraFoods[kind],index=list.findIndex(x=>x.name.trim().toLocaleLowerCase()===food.name.trim().toLocaleLowerCase());
+    if(index>=0)list.splice(index,1);else list.push({...food});
+    routineSave();renderExtraPicker(kind);paint();
+   };
+   row.append(label,button);results.append(row);
+  }
+ };
+ search.oninput=draw;
+ try{
+  const response=await fetch('https://fuel-forward-record-sync.harrisj1122.workers.dev/v1/catalog',{method:'GET',mode:'cors',cache:'no-store'});
+  if(!response.ok)throw Error('Catalog unavailable ('+response.status+')');
+  const data=await response.json();
+  if(!Array.isArray(data.items))throw Error('Invalid catalog response');
+  foods=data.items.filter(x=>x&&typeof x.name==='string'&&['snack','condiment'].includes(x.type));draw();
+ }catch(e){status.textContent='Shared catalog unavailable. Your existing favorites are unchanged.'}
+}
 function renderExtraPicker(kind){
  const box=$('snackOptions');box.replaceChildren();extraPickerRows=[];
+ const browse=document.createElement('button');browse.type='button';browse.textContent='Browse master catalog';browse.onclick=()=>browseSharedFoods(kind);box.append(browse);
+
  for(const food of routine.extraFoods[kind]){
   const row=document.createElement('div');row.className='extra-pick-row';
   const label=document.createElement('label');label.className='extra-pick-label';

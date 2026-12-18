@@ -502,3 +502,17 @@ body::before{content:'';position:fixed;inset:0 0 auto;height:var(--ff-safe-top);
 #scanFoodDialog #scanTypicalPortionWrap{margin:2px 0}
 #scanFoodDialog #scanTypicalPortionStatus{display:block;margin-top:3px;font-size:12px}
 #scanFoodDialog #scanTypicalGramsWrap{margin-top:5px}
+
+/* Shared food list */
+dialog.catalog-dialog{width:min(94vw,480px);box-sizing:border-box;padding:16px;max-height:85vh;max-height:85dvh;overflow:hidden}
+dialog.catalog-dialog[open]{display:flex;flex-direction:column;gap:10px}
+.catalog-dialog h2{font-size:20px;margin:0}
+.catalog-dialog input{box-sizing:border-box;width:100%;font-size:16px}
+.catalog-dialog small{display:block;color:var(--muted);line-height:1.4}
+.catalog-results{overflow:auto;min-height:0;overscroll-behavior:contain}
+.catalog-row,.saved-food-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.catalog-row{padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.catalog-row button,.saved-food-row button{font-size:13px;padding:7px 10px;min-height:42px;width:auto}
+.catalog-row .catalog-submit{grid-column:1/-1;justify-self:start}
+.catalog-row button[aria-pressed=true]{color:var(--muted);background:transparent;border:1px solid var(--line)}
+.saved-food-row button:first-child{overflow-wrap:anywhere;text-align:left}

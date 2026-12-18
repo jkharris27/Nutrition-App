@@ -1,0 +1,42 @@
+name: Shared catalog regression tests
+on:
+  pull_request:
+    paths:
+      - 'shared-sync/**'
+      - 'tests/shared-catalog.mjs'
+      - 'tests/catalog-ui.cjs'
+      - 'tests/live-catalog.mjs'
+      - 'app.js'
+      - 'web-test/app.js'
+      - '.github/workflows/shared-catalog-tests.yml'
+  push:
+    branches:
+      - 'feature/shared-food-catalog-20261218'
+    paths:
+      - 'shared-sync/**'
+      - '.github/workflows/shared-catalog-tests.yml'
+permissions:
+  contents: read
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: shared-sync
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+      - run: node tests/shared-catalog.mjs
+        working-directory: .
+      - name: Check live catalog for both mobile origins
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        run: node tests/live-catalog.mjs
+      - name: Exercise the mobile picker in Chrome with isolated test data
+        working-directory: .
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ff-browser" --no-save --ignore-scripts playwright-core@1.56.1
+          NODE_PATH="$RUNNER_TEMP/ff-browser/node_modules" node tests/catalog-ui.cjs

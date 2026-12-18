@@ -674,7 +674,8 @@ class MainActivity : ComponentActivity() {
                         when (request.optString("action")) {
                             "readScaleImage" -> readScaleImage(request)
                             "testVaultRequest" -> testVaultRequest(request)
-                            "communityIssues" -> testVaultRequest(request, true)
+                            "communityIssues" -> testVaultRequest(request, issues = true)
+                            "foodCatalog" -> testVaultRequest(request, catalog = true)
                             "testVaultDiscover" -> {
                                 val id = request.optString("id")
                                 val code = TestSyncIdentityProvider.discover(this)
@@ -777,12 +778,20 @@ class MainActivity : ComponentActivity() {
 
 
     // The WebView remains network-blocked. Only this fixed encrypted vault API is proxied.
-    private fun testVaultRequest(request: JSONObject, issues: Boolean = false) {
+    private fun testVaultRequest(request: JSONObject, issues: Boolean = false, catalog: Boolean = false) {
         val id = request.optString("id")
         val method = if (issues) "GET" else request.optString("method")
         val auth = request.optString("auth")
         val body = request.optString("body")
-        if ((!issues && !Regex("^[a-f0-9]{64}$").matches(auth)) || method !in setOf("GET", "PUT") || body.length > 2_000_000) {
+        // Catalog requests can only read published items or submit a small suggestion.
+        // Never forward a personal vault credential, query string or caller-provided URL.
+        val valid = when {
+            catalog -> auth.isEmpty() && ((method == "GET" && body.isEmpty()) ||
+                (method == "POST" && body.length in 1..4096))
+            issues -> true
+            else -> Regex("^[a-f0-9]{64}$").matches(auth) && method in setOf("GET", "PUT") && body.length <= 2_000_000
+        }
+        if (!valid) {
             send(JSONObject().put("type", "testVaultResponse").put("id", id).put("status", 400).put("body", "{}"))
             return
         }
@@ -792,6 +801,7 @@ class MainActivity : ComponentActivity() {
                 try {
                     val page = request.optInt("page", 1).coerceIn(1, 10)
                     val address = if (issues) "https://api.github.com/repos/jkharris27/Nutrition-App/issues?state=all&per_page=50&creator=github-actions%5Bbot%5D&page=$page"
+                        else if (catalog) "https://fuel-forward-record-sync.harrisj1122.workers.dev/v1/catalog"
                         else "https://fuel-forward-record-sync.harrisj1122.workers.dev/v1/vault"
                     val c = URL(address).openConnection() as HttpURLConnection
                     conn = c
@@ -800,9 +810,9 @@ class MainActivity : ComponentActivity() {
                     c.readTimeout = 15000
                     c.requestMethod = method
                     c.setRequestProperty("Origin", origin)
-                    if (issues) c.setRequestProperty("User-Agent", "Fuel-Forward") else c.setRequestProperty("Authorization", "Bearer " + auth)
+                    if (issues || catalog) c.setRequestProperty("User-Agent", "Fuel-Forward") else c.setRequestProperty("Authorization", "Bearer " + auth)
                     c.setRequestProperty("Cache-Control", "no-store")
-                    if (method == "PUT") {
+                    if (method == "PUT" || (catalog && method == "POST")) {
                         c.doOutput = true
                         c.setRequestProperty("Content-Type", "application/json")
                         c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }

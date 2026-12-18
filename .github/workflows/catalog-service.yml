@@ -1,0 +1,17 @@
+name: Verify live catalog
+on:
+  push:
+    branches: [feature/shared-food-catalog-20261218, main]
+    paths: ['.github/workflows/catalog-service.yml', 'shared-sync/**', 'tests/live-catalog.mjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: node tests/live-catalog.mjs

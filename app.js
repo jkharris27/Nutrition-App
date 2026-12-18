@@ -3255,7 +3255,7 @@ function mergeRecords(base,local,remote){
   const nearby=list.find(x=>sameMeal(x,meal));
   if(nearby&&!manual)return false;
   if(nearby&&!nearby.sharedId&&confirm('Link your existing '+foodLabel(nearby)+' at '+originalLabel(nearby)+' to this shared entry? Cancel to keep it separate.')){
-   nearby.sharedId=meal.id;nearby.sharedDirection='incoming';return true
+   nearby.sharedId=meal.id;nearby.sharedDirection='incoming';favoriteIncomingFood(meal);return true
   }
   if(nearby&&!confirm('A similar entry is already logged. Add another?'))return false;
   list.push({...foodFields(meal),time:meal.time,...(isMain(meal.type)?{type:meal.type}:{}),zone,localDate,sharedId:meal.id,sharedDirection:'incoming'});

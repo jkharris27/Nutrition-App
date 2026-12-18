@@ -3239,6 +3239,16 @@ function mergeRecords(base,local,remote){
   const list=isMain(meal.type)?d.fuel:meal.type==='snack'?d.snacks:d.condiments;
   return {zone,localDate,list}
  }
+ // Keep incoming named foods in this user's own favorites; do not favorite generic fuelings.
+ function favoriteIncomingFood(meal){
+  if(!['snack','condiment'].includes(meal.type)||typeof meal.name!=='string'||!meal.name.trim())return false;
+  const list=routine.extraFoods[meal.type]||(routine.extraFoods[meal.type]=[]);
+  const key=meal.name.trim().toLocaleLowerCase();
+  if(list.some(food=>typeof food.name==='string'&&food.name.trim().toLocaleLowerCase()===key))return false;
+  const {name,serving,grams,calories,fiber,sugar,protein,fat,sugarAlcohol,estimated}=foodFields(meal);
+  list.push({name,serving:serving||'',grams:grams??null,...(calories==null?{}:{calories}),...(fiber==null?{}:{fiber}),...(sugar==null?{}:{sugar}),...(protein==null?{}:{protein}),...(fat==null?{}:{fat}),...(sugarAlcohol==null?{}:{sugarAlcohol}),...(estimated?{estimated:true}:{})});
+  return true;
+ }
  function addIncoming(meal,manual=false){
   if(findShared(meal.id))return true;
   const {zone,localDate,list}=destinationFor(meal);
@@ -3249,7 +3259,7 @@ function mergeRecords(base,local,remote){
   }
   if(nearby&&!confirm('A similar entry is already logged. Add another?'))return false;
   list.push({...foodFields(meal),time:meal.time,...(isMain(meal.type)?{type:meal.type}:{}),zone,localDate,sharedId:meal.id,sharedDirection:'incoming'});
-  list.sort((a,b)=>a.time-b.time);return true
+  list.sort((a,b)=>a.time-b.time);favoriteIncomingFood(meal);return true
  }
  function showMissing(p,room){
   const box=$('partnerMissing');

@@ -1,6 +1,19 @@
 // The service stores ciphertext only. Possession of a high-entropy pairing key authorizes a vault.
 const ALLOWED=new Set(['https://jkharris27.github.io','https://appassets.androidplatform.net','https://fuel-forward-health-test.harrisj1122.workers.dev']);
 const MAX=2_000_000;
+const BASE_CATALOG=[
+ {type:'snack',name:'Cheese stick',serving:'1 stick (~25 g)',grams:0.5,calories:85,fat:6.5,protein:6},
+ {type:'snack',name:'Mentos gum',serving:'1 piece',grams:1},
+ {type:'snack',name:'Blue Diamond Smokehouse Almonds',serving:'1 packet (1.5 oz / 43 g)',grams:7,calories:260,fat:23,protein:9,fiber:4},
+ {type:'snack',name:'Planters Dry Roasted Peanuts',serving:'1 packet (1.75 oz / 49 g)',grams:9,calories:290,fat:24,protein:13,fiber:4},
+ {type:'condiment',name:'Coffee creamer',serving:'1 packet or pod',grams:0.4,calories:10,fat:1,protein:0.3}
+];
+const catalogItems=stored=>{
+ const items=BASE_CATALOG.map(x=>({...x})),keys=new Set(items.map(x=>x.type+':'+x.name.toLocaleLowerCase()));
+ for(const item of stored||[]){const key=item.type+':'+item.name.trim().toLocaleLowerCase();if(!keys.has(key)){items.push(item);keys.add(key)}}
+ return items;
+};
+
 const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
 export default {async fetch(req,env){
@@ -44,7 +57,7 @@ export class Vault {
    if(typeof body.serving==='string')item.serving=body.serving.slice(0,120);
    for(const field of ['grams','calories','fiber','sugar','protein','fat','sugarAlcohol'])if(Number.isFinite(body[field])&&body[field]>=0&&body[field]<=100000)item[field]=body[field];
    const result=await this.state.storage.transaction(async tx=>{
-    const catalog=await tx.get('catalog')||[];
+    const catalog=catalogItems(await tx.get('catalog'));
     const pending=await tx.get('pending')||[];
     const key=x=>x.type+':'+x.name.trim().toLocaleLowerCase();
     if(catalog.some(x=>key(x)===key(item))||pending.some(x=>key(x)===key(item)))return {status:'exists'};
@@ -54,7 +67,7 @@ export class Vault {
    return json(result,result.error?429:202);
   }
   if(new URL(req.url).pathname==='/catalog'){
-   if(req.method==='GET')return json({items:await this.state.storage.get('catalog')||[]});
+   if(req.method==='GET')return json({items:catalogItems(await this.state.storage.get('catalog'))});
    if(req.method!=='PUT')return json({error:'method'},405);
    let incoming;try{incoming=await req.json()}catch{return json({error:'json'},400)}
    if(!incoming||!Array.isArray(incoming.items)||incoming.items.length>100)return json({error:'validation'},400);
@@ -67,7 +80,7 @@ export class Vault {
     clean.push(normalized);
    }
    const result=await this.state.storage.transaction(async tx=>{
-    const items=await tx.get('catalog')||[];
+    const items=catalogItems(await tx.get('catalog'));
     const keys=new Set(items.map(x=>x.type+':'+x.name.trim().toLocaleLowerCase()));
     let added=0;
     for(const item of clean){const key=item.type+':'+item.name.toLocaleLowerCase();if(!keys.has(key)){items.push(item);keys.add(key);added++}}

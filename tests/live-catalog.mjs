@@ -14,7 +14,9 @@ for(const origin of ['https://jkharris27.github.io','https://appassets.androidpl
  assert.equal((await call('GET','?pending')).status,403);
  assert.equal((await call('PUT','',{items:[]})).status,403);
  assert.equal((await call('POST','',{name:'',type:'snack'})).status,400);
- const pre=await call('OPTIONS');
+ const pre=await fetch(endpoint,{method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type'},signal:AbortSignal.timeout(15000)});
+ assert.equal(pre.headers.get('access-control-allow-origin'),origin);
+ assert.match(pre.headers.get('access-control-allow-headers'),/content-type/i);
  assert.equal(pre.status,204);
  assert.match(pre.headers.get('access-control-allow-methods'),/POST/);
  assert.equal((await call('POST','',{type:'snack',name:'Mentos gum'}).then(x=>x.json())).status,'exists');

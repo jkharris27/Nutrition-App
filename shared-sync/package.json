@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test merge.test.mjs worker.test.mjs",
+    "test": "node --test merge.test.mjs worker.test.mjs catalog.test.mjs",
     "deploy": "npm test && wrangler deploy"
   },
   "devDependencies": {

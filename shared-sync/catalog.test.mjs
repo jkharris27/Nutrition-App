@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import worker,{Vault} from './worker.mjs';
+const origin='https://jkharris27.github.io';
+function storage(){
+ const values=new Map();
+ return {get:async k=>values.get(k),put:async(k,v)=>values.set(k,v),transaction:async fn=>fn({get:async k=>values.get(k),put:async(k,v)=>values.set(k,v)})};
+}
+function env(){
+ const state={storage:storage()};
+ const vault=new Vault(state);
+ return {CATALOG_WRITE_TOKEN:'x'.repeat(40),VAULT:{idFromName:x=>x,get:()=>({fetch:req=>vault.fetch(req)})}};
+}
+async function call(e,method,path,body,token){
+ const headers={Origin:origin,'Content-Type':'application/json'};
+ if(token)headers.Authorization='Bearer '+token;
+ return worker.fetch(new Request('https://sync.example'+path,{method,headers,...(body?{body:JSON.stringify(body)}:{})}),e);
+}
+test('catalog read is public but canonical writes require server secret',async()=>{
+ const e=env();
+ assert.equal((await call(e,'GET','/v1/catalog')).status,200);
+ assert.equal((await call(e,'PUT','/v1/catalog',{items:[{type:'snack',name:'Almonds'}]})).status,403);
+ assert.equal((await call(e,'PUT','/v1/catalog',{items:[{type:'snack',name:'Almonds'}]},'bad')).status,403);
+ assert.equal((await call(e,'PUT','/v1/catalog',{items:[{type:'snack',name:'Almonds'}]},e.CATALOG_WRITE_TOKEN)).status,200);
+ const data=await (await call(e,'GET','/v1/catalog')).json();
+ assert.equal(data.items.length,1);
+});
+test('deduplicates case-insensitive names by food type',async()=>{
+ const e=env(),token=e.CATALOG_WRITE_TOKEN;
+ let r=await call(e,'PUT','/v1/catalog',{items:[{type:'snack',name:' Almonds '},{type:'snack',name:'almonds'},{type:'condiment',name:'Almonds'}]},token);
+ assert.equal(r.status,200);
+ assert.equal((await r.json()).total,2);
+ r=await call(e,'PUT','/v1/catalog',{items:[{type:'snack',name:'ALMONDS'}]},token);
+ assert.equal((await r.json()).added,0);
+});
+test('public submissions stay pending and never expose private fields',async()=>{
+ const e=env();
+ const r=await call(e,'POST','/v1/catalog',{type:'snack',name:'Walnuts',serving:'1 oz',private:'secret',userId:'private'});
+ assert.equal(r.status,202);
+ assert.deepEqual((await (await call(e,'GET','/v1/catalog')).json()).items,[]);
+ const duplicate=await call(e,'POST','/v1/catalog',{type:'snack',name:'walnuts'});
+ assert.equal((await duplicate.json()).status,'exists');
+});
+test('rejects invalid input and unknown origins',async()=>{
+ const e=env();
+ assert.equal((await call(e,'POST','/v1/catalog',{type:'snack',name:''})).status,400);
+ assert.equal((await call(e,'PUT','/v1/catalog',{items:[{type:'snack',name:''}]},e.CATALOG_WRITE_TOKEN)).status,400);
+ const r=await worker.fetch(new Request('https://sync.example/v1/catalog',{headers:{Origin:'https://attacker.example'}}),e);
+ assert.equal(r.status,403);
+});

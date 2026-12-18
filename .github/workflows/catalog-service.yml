@@ -1,26 +1,17 @@
-name: Catalog service preflight
+name: Verify live catalog
 on:
   push:
-    branches: [feature/shared-food-catalog-20261218]
-    paths: ['.github/workflows/catalog-service.yml']
+    branches: [feature/shared-food-catalog-20261218, main]
+    paths: ['.github/workflows/catalog-service.yml', 'shared-sync/**', 'tests/live-catalog.mjs']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 4
     steps:
-      - name: Check deployment configuration
-        env:
-          TOKEN_CONFIGURED: ${{ secrets.CLOUDFLARE_API_TOKEN != '' || secrets.CF_API_TOKEN != '' }}
-          ACCOUNT_CONFIGURED: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' || vars.CLOUDFLARE_ACCOUNT_ID != '' || secrets.CF_ACCOUNT_ID != '' }}
-          MODERATION_CONFIGURED: ${{ secrets.CATALOG_WRITE_TOKEN != '' }}
-        run: |
-          echo "Deploy token configured: $TOKEN_CONFIGURED"
-          echo "Account configured: $ACCOUNT_CONFIGURED"
-          echo "Catalog moderation configured: $MODERATION_CONFIGURED"
-      - name: Check catalog availability for both production clients
-        run: |
-          for origin in https://jkharris27.github.io https://appassets.androidplatform.net; do
-            curl --max-time 15 --silent --show-error -H "Origin: $origin" -o /dev/null -w "$origin catalog HTTP %{http_code}\n" https://fuel-forward-record-sync.harrisj1122.workers.dev/v1/catalog
-          done
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: node tests/live-catalog.mjs

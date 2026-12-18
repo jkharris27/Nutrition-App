@@ -49,3 +49,19 @@ test('rejects invalid input and unknown origins',async()=>{
  const r=await worker.fetch(new Request('https://sync.example/v1/catalog',{headers:{Origin:'https://attacker.example'}}),e);
  assert.equal(r.status,403);
 });
+test('pending submissions require moderation, strip private data, and leave queue after approval',async()=>{
+ const e=env(),token=e.CATALOG_WRITE_TOKEN,food={type:'fuel',name:'Test  Bar',gramsUpperBound:1};
+ const url='/v1/catalog',queue=url+'?pending';
+ assert.equal((await call(e,'GET',queue)).status,403);
+ assert.equal((await call(e,'POST',url,{...food,by:'secret',notes:'private',time:10})).status,202);
+ assert.equal((await (await call(e,'POST',url,{...food,name:'test bar'})).json()).status,'exists');
+ const get=async path=>(await (await call(e,'GET',path,null,token)).json()).items;
+ assert.deepEqual(await get(queue),[food]);
+ assert.equal((await get(url)).some(x=>x.name===food.name),false);
+ assert.equal((await call(e,'PUT',url,{items:[food]},token)).status,200);
+ assert.deepEqual(await get(queue),[]);
+ assert.deepEqual((await get(url)).at(-1),food);
+ delete e.CATALOG_WRITE_TOKEN;
+ assert.equal((await call(e,'GET',queue)).status,403);
+ assert.equal((await call(e,'PUT',url,{items:[food]},token)).status,403);
+});

@@ -4,6 +4,8 @@ on:
     paths:
       - 'shared-sync/**'
       - 'tests/shared-catalog.mjs'
+      - 'tests/catalog-ui.cjs'
+      - 'tests/live-catalog.mjs'
       - 'app.js'
       - 'web-test/app.js'
       - '.github/workflows/shared-catalog-tests.yml'
@@ -33,3 +35,8 @@ jobs:
         if: github.event_name == 'pull_request'
         working-directory: .
         run: node tests/live-catalog.mjs
+      - name: Exercise the mobile picker in Chrome with isolated test data
+        working-directory: .
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ff-browser" --no-save --ignore-scripts playwright-core@1.56.1
+          NODE_PATH="$RUNNER_TEMP/ff-browser/node_modules" node tests/catalog-ui.cjs

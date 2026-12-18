@@ -516,3 +516,10 @@ dialog.catalog-dialog[open]{display:flex;flex-direction:column;gap:10px}
 .catalog-row .catalog-submit{grid-column:1/-1;justify-self:start}
 .catalog-row button[aria-pressed=true]{color:var(--muted);background:transparent;border:1px solid var(--line)}
 .saved-food-row button:first-child{overflow-wrap:anywhere;text-align:left}
+
+.catalog-actions{display:grid;grid-template-columns:1.4fr 1fr;gap:6px}
+.catalog-actions button{font-size:13px;text-align:center;padding:6px 3px;min-width:0}
+.catalog-dialog small[hidden]{display:none}
+.catalog-state{grid-column:1/-1}
+.extra-pick-label .extra-pick-name{white-space:normal;overflow-wrap:anywhere;line-height:1.25;padding:4px 0}
+.extra-pick-name small{display:block;font-size:12px;color:var(--muted);margin-top:2px}

@@ -12,8 +12,12 @@ on:
   push:
     branches:
       - 'feature/shared-food-catalog-20261218'
+      - 'feature/catalog-favorites-1126'
     paths:
       - 'shared-sync/**'
+      - 'tests/catalog-ui.cjs'
+      - 'app.js'
+      - 'styles.css'
       - '.github/workflows/shared-catalog-tests.yml'
 permissions:
   contents: read

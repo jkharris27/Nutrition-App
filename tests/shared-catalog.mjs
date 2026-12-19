@@ -9,6 +9,7 @@ for(const path of ['../app.js','../web-test/app.js']){
   const ctx=vm.createContext({localStorage:{getItem:()=>saved},window:{ThriveHealth:native},Response,AbortController,setTimeout,clearTimeout,fetch:request,routineSave:()=>{},request});
   return vm.runInContext(block('const routineKey=', 'function routineSave(){')+
    block('let nativeCatalogCall;', 'function refreshExtraFavorites')+
+   block('const catalogKinds=', 'function collectProducts(')+
    block('function scanCatalog(kind)', 'function scanCatalogIndex')+
    block(' function isMain(type)', ' function sameMeal')+
    block(' function favoriteIncomingFood(meal)', ' function addIncoming(')+
@@ -33,7 +34,7 @@ for(const path of ['../app.js','../web-test/app.js']){
   const after=build(JSON.stringify(a.routine));
   for(const kind of ['snack','condiment']){
    assert.equal(after.scanCatalog(kind).length,0);
-   assert.ok(b.scanCatalog(kind).length);
+   assert.equal(b.scanCatalog(kind).length,0);
   }
   assert.equal(after.favoriteIncomingFood(incoming),false);
   after.allowFavorite('snack',incoming.name);

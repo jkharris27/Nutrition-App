@@ -8,7 +8,7 @@ const nodes=new Map([...ids].map(id=>[id,fakeNode(id)]));const $=id=>{assert.ok(
 const calls=[],resolvers=[];
 const a={products:[{code:'012345678905',brands:'Example',product_name:'Food',serving_size:'30 g',nutriments:{'energy-kcal_serving':120,'carbohydrates-total_serving':12,'proteins_serving':4,'sugars_serving':0}}]};
 const b={foods:[{description:'Apple raw',foodNutrients:[{nutrientId:1008,unitName:'KCAL',value:52},{nutrientId:1005,unitName:'G',value:14},{nutrientId:1079,unitName:'G',value:2.4},{nutrientId:1003,unitName:'G',value:0}]}]};
-const context={$,console,Map,Set,Date,AbortController,setTimeout,clearTimeout,URL,window:{},document:{createElement:()=>fakeNode()},routine:{extraFoods:{snack:[],condiment:[]},mealCatalog:{fuel:[],lean:[]},days:{test:{fuel:[1]}}},clearMealPhoto(){},fetch:async(url)=>{calls.push(url);const data=url.includes('openfoodfacts')?a:b;if(context.slow)await new Promise(resolve=>resolvers.push(resolve));return {ok:true,json:async()=>data}},slow:false};
+const context={$,parseScanAmount:()=>({value:null}),rememberProduct(){},routineSave(){},console,Map,Set,Date,AbortController,setTimeout,clearTimeout,URL,window:{},document:{createElement:()=>fakeNode()},routine:{extraFoods:{snack:[],condiment:[]},mealCatalog:{fuel:[],lean:[]},days:{test:{fuel:[1]}}},clearMealPhoto(){},fetch:async(url)=>{calls.push(url);const data=url.includes('openfoodfacts')?a:b;if(context.slow)await new Promise(resolve=>resolvers.push(resolve));return {ok:true,json:async()=>data}},slow:false};
 vm.createContext(context);
 vm.runInContext(code,context);
 vm.runInContext(source.slice(source.indexOf('function normalizeNutritionRows('),source.indexOf('function parseScanAmount(')),context);

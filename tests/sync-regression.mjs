@@ -378,7 +378,7 @@ console.log('PASS: syrup compact label, zero vs absent vs unreadable, and sugar 
 for(const relative of ['../app.js','../web-test/app.js']){
  const src=readFileSync(new URL(relative,import.meta.url),'utf8');
  const start=src.indexOf('function applyLabelValues('),end=src.indexOf('async function lookupFoodBarcode(',start);
- const fields=['calories','grams','fiber','sugar','protein','fat','sugarAlcohol'];const els={};const $=id=>els[id]??=( {value:'',dataset:{},textContent:''} );
+ const fields=['calories','grams','fiber','sugar','protein','fat','sugarAlcohol'];const els={};const $=id=>els[id]??=( {value:'',dataset:{},textContent:'',scrollIntoView(){this.scrolled=true}} );
  const meta={barcode:'074683005546',source:'Open Food Facts (review package)'};const set=(k,v,state)=>{const el=$('scan_'+k);el.value=v??'';el.dataset.nutrientStatus=state};
  const fill=food=>{meta.source=food.source; $('scanServing').value=food.serving;for(const k of fields)set(k,food[k], 'database');};
  let clearedTypical=0;
@@ -386,7 +386,7 @@ for(const relative of ['../app.js','../web-test/app.js']){
  $('scanServing').value='30 g';set('grams',1,'database');set('fiber',0,'database');
  api.applyLabelValues({serving:'2 tbsp (30 mL)',grams:3,states:{grams:'reported',fiber:'notSignificant',protein:'unreadable'}});
  assert.equal(clearedTypical,1);assert.equal($('scan_grams').value,3);assert.equal($('scan_fiber').value,'');assert.equal($('scan_fiber').dataset.nutrientStatus,'notSignificant');assert.equal($('scan_protein').dataset.nutrientStatus,'unreadable');
- set('grams',4,'manual');api.lookupResult({source:'Open Food Facts',serving:'30 g',grams:1,fiber:0},meta.barcode);
+ set('grams',4,'manual');api.lookupResult({source:'Open Food Facts',serving:'30 g',grams:1,fiber:0},meta.barcode);assert.equal($('scanStatus').scrolled,true);
  assert.equal($('scan_grams').value,4);assert.equal($('scan_grams').dataset.nutrientStatus,'manual');assert.equal($('scan_fiber').value,'');assert.equal($('scanServing').value,'2 tbsp (30 mL)');
  api.applyLabelValues({states:{}});assert.equal($('scan_grams').value,'');assert.equal($('scan_grams').dataset.nutrientStatus,'unknown');
 }
@@ -780,7 +780,7 @@ for(const relative of ['../app.js','../web-test/app.js']){
  const start=js.indexOf('function logExtraBatch('),end=js.indexOf('let extraPickerRows=',start);
  const day={snacks:[],condiments:[]},notice={},counts=new Map(),shared=[],partner={active:()=>null,queueFood:(item,kind)=>{shared.push({item,kind});return true}};
  let saves=0,renders=0,alerts=0;
- const batch=new Function('$','routineDay','extraMessages','extraKind','extraSessionCounts','newFoodTime','routineSave','renderRoutine','partnerFood','alertExtras','num','alert',js.slice(start,end)+';return logExtraBatch;')(id=>id==='snackDialog'?{}:notice,()=>day,()=>({over:[]}),'snack',counts,()=>({time:123}),()=>saves++,()=>renders++,partner,()=>alerts++,String,()=>{throw Error('Unexpected alert')});
+ const batch=new Function('$','routineDay','extraMessages','extraKind','extraSessionCounts','newFoodTime','routineSave','renderRoutine','partnerFood','alertExtras','num','alert','rememberProduct',js.slice(start,end)+';return logExtraBatch;')(id=>id==='snackDialog'?{}:notice,()=>day,()=>({over:[]}),'snack',counts,()=>({time:123}),()=>saves++,()=>renders++,partner,()=>alerts++,String,()=>{throw Error('Unexpected alert')},()=>{});
  assert.equal(batch([{food:{name:'Gum',grams:1},quantity:3},{food:{name:'Cheese',grams:.5},quantity:1}]),true);
  assert.deepEqual(day.snacks.map(x=>[x.name,x.quantity]),[['Gum',3],['Cheese',1]]);
  assert.equal(saves,1);assert.equal(renders,1);assert.equal(alerts,1);assert.equal(day.condiments.length,0);

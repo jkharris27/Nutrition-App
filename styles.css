@@ -529,3 +529,10 @@ dialog.catalog-dialog[open]{display:flex;flex-direction:column;gap:10px}
 
 #snackDialog .extra-pick-row{border-bottom:1px solid var(--line)}
 #snackDialog .extra-pick-controls .extra-pick-qty{min-height:36px;box-sizing:border-box;text-align:center;font-size:15px}
+
+.catalog-dialog .catalog-row:has(.catalog-submit),.catalog-dialog .catalog-row:has(.catalog-state){grid-template-columns:minmax(0,1fr) auto auto}
+.catalog-dialog .catalog-row .catalog-submit,.catalog-dialog .catalog-row .catalog-state{grid-column:2;grid-row:1}
+.catalog-dialog .catalog-row .favorite-star{grid-column:-2;grid-row:1}
+.catalog-dialog .catalog-row select{min-width:0;width:100%}
+.food-numbers{max-width:84%;text-overflow:ellipsis;overflow:hidden}
+#snackDialog .food-facts,.catalog-dialog .food-facts{cursor:pointer}

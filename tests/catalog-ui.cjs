@@ -77,6 +77,10 @@ const {chromium}=require('playwright-core'),fs=require("fs"),assert=require("nod
  await browse();await row('Scan alone').waitFor();await row('Saved alone').waitFor();
  await done();
  assert.equal(posts,0);
+ assert.equal(await page.getByText('Catalog publishing',{exact:true}).count(),1);
+ assert.equal(await page.locator('input[aria-label="Publisher code"]').count(),1);
+ await page.evaluate(()=>{const before=routineDay().snacks.length;logExtra({name:'History sample',grams:4},1,false);if(routineDay().snacks.length!==before+1)throw Error('Log failed')});
+ await page.setViewportSize({width:320,height:700});assert.ok(await layout());
  assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(routine.catalogProducts)),/PRIVATE|sharedId|quantity|time":/);
  await page.locator('#snackOptions .catalog-actions button').last().click();
  await row('Saved alone').locator('.catalog-submit').click();

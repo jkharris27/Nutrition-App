@@ -386,7 +386,7 @@ for(const relative of ['../app.js','../web-test/app.js']){
  $('scanServing').value='30 g';set('grams',1,'database');set('fiber',0,'database');
  api.applyLabelValues({serving:'2 tbsp (30 mL)',grams:3,states:{grams:'reported',fiber:'notSignificant',protein:'unreadable'}});
  assert.equal(clearedTypical,1);assert.equal($('scan_grams').value,3);assert.equal($('scan_fiber').value,'');assert.equal($('scan_fiber').dataset.nutrientStatus,'notSignificant');assert.equal($('scan_protein').dataset.nutrientStatus,'unreadable');
- set('grams',4,'manual');api.lookupResult({source:'Open Food Facts',serving:'30 g',grams:1,fiber:0},meta.barcode);
+ set('grams',4,'manual');api.lookupResult({source:'Open Food Facts',serving:'30 g',grams:1,fiber:0},meta.barcode);assert.equal($('scanStatus').scrolled,true);
  assert.equal($('scan_grams').value,4);assert.equal($('scan_grams').dataset.nutrientStatus,'manual');assert.equal($('scan_fiber').value,'');assert.equal($('scanServing').value,'2 tbsp (30 mL)');
  api.applyLabelValues({states:{}});assert.equal($('scan_grams').value,'');assert.equal($('scan_grams').dataset.nutrientStatus,'unknown');
 }

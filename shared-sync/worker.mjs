@@ -9,6 +9,20 @@ const BASE_CATALOG=[
  {type:'condiment',name:'Coffee creamer',serving:'1 packet or pod',estimated:true,grams:0.4,calories:10,fat:1,protein:0.3}
 ];
 const key=x=>x.type+':'+x.name.trim().normalize('NFKC').replace(/\s+/g,' ').toLowerCase();
+// Retired OCR duplicate. Prevent old phones and queued reviews from re-adding it.
+const retiredKey='snack:ranch flavored net wt1207';
+const retired=x=>key(x)===retiredKey;
+async function readProducts(storage){
+ const stored=await storage.get('catalog')||[];
+ if(!stored.some(retired))return catalogItems(stored);
+ // Re-read under the lock to preserve concurrent catalog additions.
+ return storage.transaction(async tx=>{
+  const rows=await tx.get('catalog')||[];
+  const kept=rows.filter(x=>!retired(x));
+  if(kept.length!==rows.length)await tx.put('catalog',kept);
+  return catalogItems(kept);
+ });
+}
 const fits=items=>new TextEncoder().encode(JSON.stringify(items)).length<=1500000;
 function normalizeFood(body){
  if(!body||!['snack','condiment','fuel','lean','food'].includes(body.type)||typeof body.name!=='string'||!body.name.trim()||body.name.length>120)return null;
@@ -80,24 +94,24 @@ export class Vault {
    const result=await this.state.storage.transaction(async tx=>{
     const catalog=catalogItems(await tx.get('catalog'));
     const pending=await tx.get('pending')||[];
-    if(catalog.some(x=>key(x)===key(item))||pending.some(x=>key(x)===key(item)))return {status:'exists'};
+    if(retired(item)||catalog.some(x=>key(x)===key(item))||pending.some(x=>key(x)===key(item)))return {status:'exists'};
     if(pending.length>=5000)return {error:'capacity'};
     pending.push(item);if(!fits(pending))return {error:'capacity'};await tx.put('pending',pending);return {status:'pending'};
    });
    return json(result,result.error?429:202);
   }
   if(new URL(req.url).pathname==='/catalog'){
-   if(req.method==='GET')return json({items:catalogItems(await this.state.storage.get('catalog'))});
+   if(req.method==='GET')return json({items:await readProducts(this.state.storage)});
    if(req.method!=='PUT')return json({error:'method'},405);
    let incoming;try{incoming=await boundedJson(req,409600)}catch{return json({error:'json'},400)}
    if(!incoming||!Array.isArray(incoming.items)||incoming.items.length>100)return json({error:'validation'},400);
    const clean=incoming.items.map(normalizeFood);
    if(clean.some(item=>!item))return json({error:'validation'},400);
    const result=await this.state.storage.transaction(async tx=>{
-    const items=catalogItems(await tx.get('catalog'));
+    const items=catalogItems(await tx.get('catalog')).filter(item=>!retired(item));
     const keys=new Set(items.map(key));
     let added=0;
-    for(const item of clean){if(!keys.has(key(item))){items.push(item);keys.add(key(item));added++}}
+    for(const item of clean){if(!retired(item)&&!keys.has(key(item))){items.push(item);keys.add(key(item));added++}}
     if(items.length>10000||!fits(items))return {error:'capacity'};
     const pending=await tx.get('pending')||[];
     await tx.put('pending',pending.filter(x=>!keys.has(key(x))));

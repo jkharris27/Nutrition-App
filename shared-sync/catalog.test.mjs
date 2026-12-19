@@ -65,3 +65,20 @@ test('pending submissions require moderation, strip private data, and leave queu
  assert.equal((await call(e,'GET',queue)).status,403);
  assert.equal((await call(e,'PUT',url,{items:[food]},token)).status,403);
 });
+
+test('retire just the sparse ranch record in storage, including retries from older clients',async()=>{
+ const db=storage(),vault=new Vault({storage:db});
+ const e={...env(),VAULT:{idFromName:x=>x,get:()=>vault}};
+ const sparse={type:'snack',name:' Ranch flavored NET  wt1207 ',calories:160,protein:20};
+ const keep={type:'snack',name:'Ranch net nt 12 flavored',serving:'1 Bag (36g)',grams:4,fat:8,calories:160,protein:20};
+ const other={...sparse,type:'condiment'};
+ await db.put('catalog',[sparse,keep,other]);
+ const url='/v1/catalog';
+ const {items}=await (await call(e,'GET',url)).json();
+ assert.deepEqual(await db.get('catalog'),[keep,other]);
+ assert.ok(items.some(x=>x.name===keep.name));
+ assert.ok(!items.some(x=>x.type==='snack'&&x.name===sparse.name));
+ assert.equal((await (await call(e,'POST',url,sparse)).json()).status,'exists');
+ assert.equal((await (await call(e,'PUT',url,{items:[sparse]},e.CATALOG_WRITE_TOKEN)).json()).added,0);
+ assert.equal((await db.get('catalog')).filter(f=>f.type==='snack'&&f.name===sparse.name).length,0);
+});

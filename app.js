@@ -144,6 +144,7 @@ if(gumIndex>=0&&routine.extraFoods.snack[gumIndex].grams==null&&!routine.extraFo
 if(Array.isArray(routine.removedFavorites)){
  for(const kind of ['snack','condiment'])routine.extraFoods[kind]=routine.extraFoods[kind].filter(food=>!routine.removedFavorites.includes(favoriteKey(kind,food.name)));
 }
+removeRetiredSnack();
 function routineSave(){clearAdaptiveCache();try{localStorage.setItem(routineKey,JSON.stringify(routine))}catch(e){$('storageWarning').hidden=false}}
 const meals=[{name:'Meal 1',lo:360,hi:390},{name:'Meal 2',lo:540,hi:600},{name:'Meal 3',lo:720,hi:750},{name:'Meal 4',lo:870,hi:900},{name:'Meal 5',lo:1050,hi:1080},{name:'Meal 6',lo:1230,hi:1230}];
 const preferred=[390,540,720,870,1050,1230];
@@ -1034,6 +1035,13 @@ async function catalogRequest(item){
 }
 function foodKey(name){return (name||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()}
 function favoriteKey(kind,name){return kind+':'+foodKey(name)}
+function retiredSnack(kind,name){return kind==='snack'&&foodKey(name)==='ranch flavored net wt1207'}
+function removeRetiredSnack(){
+ const isRetired=food=>retiredSnack('snack',food.name);
+ const favorites=routine.extraFoods?.snack;
+ if(favorites?.some(isRetired))routine.extraFoods.snack=favorites.filter(food=>!isRetired(food));
+ delete routine.catalogProducts?.['snack:ranch flavored net wt1207'];
+}
 function allowFavorite(kind,name){
  if(routine.removedFavorites)routine.removedFavorites=routine.removedFavorites.filter(k=>k!==favoriteKey(kind,name));
 }
@@ -1074,7 +1082,7 @@ function readMasterCatalog(){
   const data=await response.json();
   if(!Array.isArray(data.items))throw Error('Invalid catalog response');
   const approved=new Map();
-  for(const item of data.items)if(item&&typeof item.name==='string'&&item.name.trim()&&catalogKinds.includes(item.type)){
+  for(const item of data.items)if(item&&typeof item.name==='string'&&item.name.trim()&&catalogKinds.includes(item.type)&&!retiredSnack(item.type,item.name)){
    approved.set(favoriteKey(item.type,item.name),{...catalogFields(item),type:item.type});
   }
   return approved;
@@ -1093,7 +1101,7 @@ function rememberSubmission(id){
 const catalogKinds=['snack','condiment','fuel','lean','food'];
 let publishCatalogItem=()=>{},isCatalogPublisher=()=>false;
 function rememberProduct(kind,food,send=true){
- if(!catalogKinds.includes(kind)||typeof food?.name!=='string'||!food.name.trim())return;
+ if(!catalogKinds.includes(kind)||typeof food?.name!=='string'||!food.name.trim()||retiredSnack(kind,food.name))return;
  const id=favoriteKey(kind,food.name),entry={type:kind,...catalogFields(food)};
  const book=routine.catalogProducts??={};
  if(kind!=='food')delete book[favoriteKey('food',food.name)];
@@ -1197,7 +1205,15 @@ async function browseSharedFoods(kind,personal=false,scanner=false){
     if(scanner)renderScanCatalog();else refreshExtraFavorites(kind);
     if(personal||food.type==='food')draw();else paint();
    };
-   row.append(label,button,compactInfo(food));
+   let title=label;
+   if(personal){
+    title=document.createElement('div');title.className='catalog-editable';
+    const edit=document.createElement('button');edit.type='button';edit.textContent='Edit';
+    edit.setAttribute('aria-label','Edit '+productName(food.name));
+    edit.onclick=()=>{const saved=current();if(saved)openFavoriteEditor(saved,draw);else draw()};
+    title.append(label,edit);
+   }
+   row.append(title,button,compactInfo(food));
 
    if(personal&&!approved.has(id)&&!isCatalogPublisher()){
     if(sentForReview(id)||sendingFoods.has(id)){
@@ -1304,11 +1320,80 @@ function openExtra(kind,shared=false){
  extraKind=kind;$('extraLogged').textContent='';$('snackTitle').textContent=kind==='snack'?'Log snack or gum':'Log condiment';
  if(shared===true)$('snackTitle').textContent+=' · For both';
  renderExtraPicker(kind);
- $('snackCustom').value='';$('extraServing').value='';$('extraGrams').value='';$('extraQuantity').value=1;$('extraDetails').open=false;
  if(!$('snackDialog').open)$('snackDialog').showModal()
 }
-function readExtra(){let name=$('snackCustom').value.trim();if(!name)return null;return {name,serving:$('extraServing').value.trim(),grams:$('extraGrams').value===''?null:$('extraGrams').valueAsNumber}}
-$('snackNow').onclick=()=>openExtra('snack');$('condimentNow').onclick=()=>openExtra('condiment');$('snackClose').onclick=()=>$('snackDialog').close();$('snackForm').onsubmit=e=>{e.preventDefault();let f=readExtra();if(f)logExtra(f,$('extraQuantity').valueAsNumber)};$('snackFavorite').onclick=()=>{if(!$('snackForm').reportValidity())return;let f=readExtra();if(!f)return;allowFavorite(extraKind,f.name);let a=routine.extraFoods[extraKind],i=a.findIndex(x=>foodKey(x.name)===foodKey(f.name));if(i<0)a.push(f);else a[i]=f;rememberProduct(extraKind,f);routineSave();refreshExtraFavorites(extraKind);$('extraLogged').textContent='Saved to My favorites.'};
+$('snackNow').onclick=()=>openExtra('snack');
+$('condimentNow').onclick=()=>openExtra('condiment');
+$('snackClose').onclick=()=>$('snackDialog').close();
+const extraNutrients={calories:'extraCalories',fat:'extraFat',grams:'extraGrams',protein:'extraProtein'};
+let editTarget=null;
+function openFavoriteEditor(food=null,redraw=null){
+ const editing=!!food;
+ editTarget={food,kind:extraKind,redraw};
+ $('snackForm').reset();
+ $('extraHeading').textContent=editing?'Edit favorite':'Add manually';
+ $('snackCustom').value=food?.name||'';
+ $('extraServing').value=food?extraPickerDetails(food).size.replace(/^Size unknown$/,''):'';
+ for(const [key,id] of Object.entries(extraNutrients)){
+  const limit=food?.[key+'UpperBound'];
+  $(id).value=food?.[key]??(limit!=null?'<'+limit:'');
+ }
+ $('extraCount').hidden=$('extraQuantity').disabled=$('extraLog').hidden=editing;
+ $('snackFavorite').textContent=editing?'Save changes':'Save favorite';
+ $('extraError').hidden=true;
+ $('extraDetails').showModal();$('extraDetails').scrollTop=0;
+}
+function extraError(message,field){
+ $('extraError').textContent=message;$('extraError').hidden=false;
+ $(field).focus();return null;
+}
+function readExtra(){
+ const name=$('snackCustom').value.trim(),original=editTarget.food;
+ if(!name)return extraError('Enter a food name.','snackCustom');
+ if(retiredSnack(editTarget.kind,name))return extraError('That duplicate was removed. Choose the 36 g ranch snack.','snackCustom');
+ // Only change the fields shown in this form. Keep the barcode, fiber, sugars and label metadata.
+ const food={...original,name,serving:$('extraServing').value.trim()};
+ for(const [key,id] of Object.entries(extraNutrients)){
+  const value=parseScanAmount($(id).value);
+  if(value.invalid)return extraError('Enter a nonnegative amount, a value like <1, or leave it blank.',id);
+  const limit=key+'UpperBound';
+  if(original&&(original[key]??null)===value.value&&(original[limit]??null)===(value.upperBound??null))continue;
+  food[key]=value.value;
+  if(value.upperBound!=null)food[limit]=value.upperBound;else delete food[limit];
+  food.nutrientStatus={...food.nutrientStatus,[key]:$(id).value.trim()?'manual':'unknown'};
+ }
+ return food;
+}
+$('extraAdd').onclick=()=>openFavoriteEditor();
+$('extraCancel').onclick=()=>$('extraDetails').close();
+$('extraLog').onclick=()=>{
+ if(editTarget.food||!$('snackForm').reportValidity())return;
+ const food=readExtra();
+ if(food&&logExtra(food,$('extraQuantity').valueAsNumber))$('extraDetails').close();
+};
+$('snackForm').onsubmit=e=>{
+ e.preventDefault();
+ const {food:original,kind,redraw}=editTarget;
+ const food=readExtra();if(!food)return;
+ const list=scanCatalog(kind),key=foodKey(food.name);
+ if(original&&!list.includes(original))return extraError('Favorites changed. Reopen this item to edit it.','snackCustom');
+ if(list.some(f=>f!==original&&foodKey(f.name)===key))return extraError('Already a favorite. Choose Edit in My favorites.','snackCustom');
+ if(original){
+  if(foodKey(original.name)!==key){
+   const old=favoriteKey(kind,original.name);
+   delete routine.catalogProducts?.[old];
+   routine.removedFavorites=[...new Set([...(routine.removedFavorites||[]),old])];
+  }
+  // Replace only the favorite. Keep the current selection and leave prior food logs alone.
+  list[list.indexOf(original)]=food;
+  for(const row of extraPickerRows)if(row.food===original)row.food=food;
+ }else list.push(food);
+ allowFavorite(kind,food.name);rememberProduct(kind,food);routineSave();
+ const scroll=$('snackOptions').scrollTop;
+ refreshExtraFavorites(kind);$('snackOptions').scrollTop=scroll;
+ $('extraDetails').close();redraw?.();
+ $('extraLogged').textContent=original?'Favorite updated.':'Saved to My favorites.';
+};
 const fuelAlarmStartup=Date.now();
 let nativeFuelAlarms=false,lastFuelAlarmPayload='',webAlarmContext=null,webAlarmTarget=0;
 routine.fuelAlerts={sound:true,vibrate:true,volume:80,...(routine.fuelAlerts||{})};
@@ -3501,7 +3586,7 @@ function mergeRecords(base,local,remote){
    const channel=await publisherChannel(cfg.secret);
    if(read(publisherKey)?.secret!==cfg.secret)return;
    const items=new Map();
-   for(const food of [...(channel.data?.items||[]),...cfg.queue])items.set(favoriteKey(food.type,food.name),{type:food.type,...catalogFields(food)});
+   for(const food of [...(channel.data?.items||[]),...cfg.queue])if(!retiredSnack(food.type,food.name))items.set(favoriteKey(food.type,food.name),{type:food.type,...catalogFields(food)});
    await channel.commit({items:[...items.values()]});
    const current=read(publisherKey);
    if(current?.secret!==cfg.secret)return;
@@ -3736,7 +3821,7 @@ function mergeRecords(base,local,remote){
   if(!['snack','condiment','lean','fuel'].includes(meal.type)||typeof meal.name!=='string'||!meal.name.trim())return false;
   const key=foodKey(meal.name);
   if(isMain(meal.type)&&/^(?:fuel(?:ing)?|lean (?:&|and) green|meal)(?:\s*#?\d+)?$/.test(key))return false;
-  if(routine.removedFavorites?.includes(favoriteKey(meal.type,meal.name)))return false;
+  if(retiredSnack(meal.type,meal.name)||routine.removedFavorites?.includes(favoriteKey(meal.type,meal.name)))return false;
   const list=scanCatalog(meal.type);
   if(list.some(food=>foodKey(food.name)===key))return false;
   list.push(catalogFields(meal));return true;
@@ -5460,7 +5545,7 @@ module.exports = QRCode;
   // Always preserve the pre-sync snapshot before modifying either local record.
   write(recoveryKey,before);
   const oldState=state,oldRoutine=routine;
-  try{state=clone(value.workout);routine=clone(value.routine);for(const field of deviceFields)if(Object.hasOwn(oldRoutine,field))routine[field]=oldRoutine[field];routine.notified=routine.notified||{};localStorage.setItem(key,JSON.stringify(state));localStorage.setItem(routineKey,JSON.stringify(routine))}
+  try{state=clone(value.workout);routine=clone(value.routine);removeRetiredSnack();for(const field of deviceFields)if(Object.hasOwn(oldRoutine,field))routine[field]=oldRoutine[field];routine.notified=routine.notified||{};localStorage.setItem(key,JSON.stringify(state));localStorage.setItem(routineKey,JSON.stringify(routine))}
   catch(e){state=oldState;routine=oldRoutine;try{localStorage.setItem(key,JSON.stringify(state));localStorage.setItem(routineKey,JSON.stringify(routine))}catch{}throw e}
   render();renderRoutine();fuelTick();if($('wakeTime'))refreshWakingSettings();
   document.dispatchEvent(new Event('ff-profile-sync'));

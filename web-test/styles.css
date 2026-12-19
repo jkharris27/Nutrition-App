@@ -544,7 +544,12 @@ dialog.catalog-dialog[open]{display:flex;flex-direction:column;gap:10px}
 #snackDialog .extra-pick-controls button:active{color:#fff}
 #snackDialog .extra-pick-controls .extra-pick-qty{box-sizing:border-box;height:24px;min-height:0;line-height:22px;width:44px;min-width:44px;margin:0;padding:0 1px;border-radius:6px;text-align:center;font-size:16px;font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
 #snackDialog .extra-pick-row{row-gap:0}
-#snackDialog #extraAdd{background:none;border:0;color:var(--accent);padding:0 2px;font-weight:600}
+#scanFoodDialog #extraAdd{width:100%;margin:0 0 8px;min-height:40px}
+.catalog-rename h2{margin:0 0 14px}
+.catalog-rename input{display:block;width:100%;font-size:16px;margin-top:5px}
+.catalog-rename [role=alert]:not(:empty){display:block;color:#ffb9a0;margin-bottom:14px}
+.catalog-rename .row button{flex:1}
+.catalog-dialog .catalog-editable button.catalog-name{padding:0;color:inherit;font-size:inherit}
 .catalog-dialog .catalog-editable{display:flex;align-items:center;gap:4px;min-width:0}
 .catalog-dialog .catalog-editable .catalog-name{min-width:0;flex:1}
 .catalog-dialog .catalog-editable button{background:transparent;border:none;min-height:38px;padding:4px;color:var(--accent);font-size:14px;font-weight:600}

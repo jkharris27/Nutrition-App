@@ -1171,6 +1171,38 @@ async function browseSharedFoods(kind,personal=false){
  search.oninput=()=>{draw();results.scrollTop=0};draw();
  await refresh();
 }
+// Values are for one recorded serving. The quantity controls affect the log only.
+function extraPickerDetails(food){
+ const text=value=>typeof value==='string'?value.trim().replace(/\s+/g,' '):'';
+ const portion=productSize(food)||text(food.servingSize)||text(food.productSize)||text(food.packageSize)||text(food.size);
+ const size=portion==='1'?'1 serving':portion||'Size unknown';
+ const fields=[['calories','Calories'],['fat','Fat'],['grams','Carbs'],['protein','Protein']];
+ const nutrients=fields.map(([key,label])=>{
+  const amount=food[key],limit=food[key+'UpperBound'],unit=key==='calories'?'':' g';
+  const value=Number.isFinite(amount)&&amount>=0?amount+unit:
+   Number.isFinite(limit)&&limit>0?'<'+limit+unit:'—';
+  return {label,value};
+ });
+ return {size,estimated:food.estimated===true,nutrients};
+}
+function extraPickerLabel(food,check){
+ const details=extraPickerDetails(food);
+ const body=document.createElement('span');body.className='extra-pick-body';
+ const name=document.createElement('span');name.className='extra-pick-name';name.textContent=productName(food.name);
+ const size=document.createElement('small');size.className='extra-pick-size';
+ size.textContent=details.size+(details.estimated?' · Estimated':'');
+ const stats=document.createElement('span');stats.className='extra-pick-stats';
+ const description=[];
+ for(const {label,value} of details.nutrients){
+  const cell=document.createElement('span'),heading=document.createElement('small'),amount=document.createElement('span');
+  heading.textContent=label;amount.textContent=value;
+  if(value==='—')amount.className='muted';
+  cell.append(heading,amount);stats.append(cell);
+  description.push(label+' '+(value==='—'?'unknown':value));
+ }
+ check.setAttribute('aria-label','Select '+name.textContent+' ('+size.textContent+'), '+description.join(', '));
+ body.append(name,size,stats);return body;
+}
 function renderExtraPicker(kind){
  const box=$('snackOptions');box.replaceChildren();extraPickerRows=[];
  const browse=document.createElement('button');browse.type='button';browse.textContent='Browse master catalog';browse.onclick=()=>browseSharedFoods(kind);const mine=document.createElement('button');mine.type='button';mine.textContent='My favorites';mine.onclick=()=>browseSharedFoods(kind,true);
@@ -1179,16 +1211,15 @@ function renderExtraPicker(kind){
  for(const food of routine.extraFoods[kind]){
   const row=document.createElement('div');row.className='extra-pick-row';
   const label=document.createElement('label');label.className='extra-pick-label';
-  const check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label','Select '+productName(food.name)+(food.serving?' ('+food.serving+')':''));
-  const name=document.createElement('span');name.className='extra-pick-name';name.textContent=productName(food.name);
-  if(productSize(food)){const size=document.createElement('small');size.textContent=productSize(food);name.append(size)}
+  const check=document.createElement('input');check.type='checkbox';
+  const description=extraPickerLabel(food,check);
   const qty=document.createElement('input');qty.type='number';qty.className='extra-pick-qty';qty.min='0.25';qty.step='0.25';qty.value='1';qty.required=true;qty.setAttribute('aria-label','Servings of '+productName(food.name)+(food.serving?' ('+food.serving+')':''));
   label.title=productLabel(food);
   const controls=document.createElement('div');controls.className='extra-pick-controls';controls.hidden=true;
   const minus=document.createElement('button'),plus=document.createElement('button');minus.type=plus.type='button';minus.textContent='−';plus.textContent='+';minus.setAttribute('aria-label','Remove one serving of '+productName(food.name));plus.setAttribute('aria-label','Add one serving of '+productName(food.name));
   const adjust=delta=>{const next=extraAdjustedQuantity(qty.valueAsNumber,delta);if(next===0){check.checked=false;controls.hidden=true;qty.value='1';updateExtraSelection()}else qty.value=String(next)};
   minus.onclick=()=>adjust(-1);plus.onclick=()=>adjust(1);controls.append(minus,qty,plus);
-  label.append(check,name);row.append(label,controls);box.append(row);
+  label.append(check,description);row.append(label,controls);box.append(row);
   check.onchange=()=>{controls.hidden=!check.checked;if(!check.checked)qty.value='1';updateExtraSelection()};
   extraPickerRows.push({food,check,qty,controls});
  }

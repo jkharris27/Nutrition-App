@@ -439,12 +439,18 @@ body::before{content:'';position:fixed;inset:0 0 auto;height:var(--ff-safe-top);
 
 /* Compact multi-select snack and condiment picker; scanner catalog stays unchanged. */
 #snackDialog{width:min(94vw,540px);padding:16px;box-sizing:border-box}
-#snackDialog #snackOptions{display:grid;gap:0;margin:8px 0;max-height:45dvh;overflow:auto}
-#snackDialog .extra-pick-row{display:flex;align-items:center;gap:7px;min-height:42px;border-bottom:1px solid var(--line);min-width:0}
-#snackDialog .extra-pick-label{display:flex;align-items:center;gap:7px;flex:1;min-width:0;min-height:42px;color:inherit;cursor:pointer}
-#snackDialog .extra-pick-label input{margin:0;flex:none}
-#snackDialog .extra-pick-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;font-size:14px}
-#snackDialog .extra-pick-meta{white-space:nowrap;flex:none;font-size:11px;color:var(--muted)}
+#snackDialog #snackOptions{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:8px 0;max-height:45dvh;overflow:auto}
+#snackDialog .extra-pick-row{min-width:0;border-bottom:1px solid var(--line);padding:8px 0}
+#snackDialog .extra-pick-label{display:flex;align-items:flex-start;gap:8px;min-width:0;color:inherit;cursor:pointer}
+#snackDialog .extra-pick-label input{margin:4px 0 0;flex:none}
+#snackDialog .extra-pick-body{flex:1;min-width:0;line-height:1.25}
+#snackDialog .extra-pick-name{display:block;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#snackDialog .extra-pick-size{display:block;font-size:12px;color:var(--muted);margin-top:1px;overflow-wrap:anywhere}
+#snackDialog .extra-pick-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:5px;font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#snackDialog .extra-pick-stats small{display:block;font-size:11px;color:var(--muted)}
+#snackDialog .extra-pick-stats>span>span{display:block;font-weight:500}
+#snackDialog .extra-pick-controls{margin-top:6px;justify-content:flex-end}
+@media(max-width:320px){#snackDialog .extra-pick-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #snackDialog .extra-pick-qty{width:64px;min-width:64px;min-height:36px;box-sizing:border-box;padding:4px;text-align:center}
 #snackDialog .extra-pick-qty[hidden]{display:none!important}
 #snackDialog #logSelectedExtras{width:100%;margin:4px 0}
@@ -454,7 +460,7 @@ body::before{content:'';position:fixed;inset:0 0 auto;height:var(--ff-safe-top);
 #snackDialog .extra-pick-controls button{padding:0;width:31px;min-width:31px;height:36px;min-height:36px;font-size:20px;line-height:1}
 #snackDialog .extra-pick-controls .extra-pick-qty{width:43px;min-width:43px;padding:2px;font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
 #snackDialog .extra-pick-qty::-webkit-inner-spin-button,#snackDialog .extra-pick-qty::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
-@media(max-width:390px){#snackDialog{padding:12px}#snackDialog .extra-pick-row,#snackDialog .extra-pick-label{gap:4px}#snackDialog .extra-pick-controls button{width:29px;min-width:29px}}
+@media(max-width:390px){#snackDialog{padding:12px}#snackDialog .extra-pick-label{gap:6px}#snackDialog .extra-pick-controls button{width:29px;min-width:29px}}
 
 /* Flat food lookup: one dialog, simple separators, no stacked cards. */
 #scanFoodDialog{padding:16px;overflow-x:hidden}
@@ -516,5 +522,3 @@ dialog.catalog-dialog[open]{display:flex;flex-direction:column;gap:10px}
 .catalog-actions button{font-size:13px;text-align:center;padding:6px 3px;min-width:0}
 .catalog-dialog small[hidden]{display:none}
 .catalog-state{grid-column:1/-1}
-.extra-pick-label .extra-pick-name{white-space:normal;overflow-wrap:anywhere;line-height:1.25;padding:4px 0}
-.extra-pick-name small{display:block;font-size:12px;color:var(--muted);margin-top:2px}

@@ -68,7 +68,7 @@ const run=(s)=>vm.runInContext(s,context);
  await front('Pack of fun!\nSnack Pack\nZERO SUGAR\nDeliciousness');
  assert.equal($('scanSearchResults').children.length,2);
  run('resetScanEntry()');
- for(const raw of ['SnackPack®\nZERO SUGAR\nMmm...delicious', 'nack\nPack\nZero Sugar','Snack\nPack\nZer0 Sugar', 'Snack Pack Zero Sugar\n3.25 oz (92g)']){
+ for(const raw of ['Snack Pack CERO SUGAR Allcious','Snack Pack CER0 SUGAR Allicious','Snack Pack CERO SUGAR','SnackPack®\nZERO SUGAR\nMmm...delicious', 'nack\nPack\nZero Sugar','Snack\nPack\nZer0 Sugar', 'Snack Pack Zero Sugar\n3.25 oz (92g)']){
   await front(raw);
   assert.equal($('scanSearchResults').children.length,2,raw);
   assert.equal($('scan_calories').value,'');
@@ -128,15 +128,40 @@ const run=(s)=>vm.runInContext(s,context);
  await front('Snack Pack Zero Sugar');
  assert.equal($('scan_calories').value,'95');assert.ok($('scanSearchResults').hidden);
  // Simulate both photo entry points after OCR. Neither should need an online search for this lid.
- const lid='~%\n\nS\n\nnack\n\nP\n\nack\n\nZERO sUGAR';
+ const lid='Snack\nPack\nCERO SUGAR\nAllcious';
  run("resetScanEntry();applyFoodScan({type:'foodScanCapability',available:true,autoPhoto:true,foodSearch:true});startFoodScan('scanFoodGallery')");
- assert.equal(context.bridge.action,'scanFoodGallery');
+ assert.equal(context.bridge.action,'scanFoodGallery');run('scanSearchLast=0');
  context.reply={type:'foodScanResult',id:context.bridge.id,text:lid,barcodes:[]};
  run('applyFoodScan(reply)');
  assert.equal($('scanPhotoMode').value,'front');
  assert.equal($('scanSearchResults').children.length,2);
- $('scanSearchResults').children[1].onclick();
+ assert.equal(context.bridge.action,'scanFoodGallery','recognized lid should work offline');
+ assert.equal($('scanName').value,'Snack Pack Zero Sugar');
+ assert.equal($('scanSearchQuery').value,'Snack Pack Zero Sugar');
+ assert.equal($('scanFrontText').textContent,lid,'preserve actual OCR in the disclosure');
+ assert.match($('scanStatus').textContent,/5 kcal.*1 g carbs/);
+ assert.equal($('scanNameChoices').children.length,2);
+ assert.equal($('scanNameChoices').children[1].textContent,'Strawberry');
+ $('scanNameChoices').children[1].onclick();
  assert.match($('scanName').value,/strawberry/i);assert.equal($('scan_grams').value,1);
+ run('resetScanEntry()');
+ $('scanSearchQuery').value='Snack Pack CERO SUGAR';await run('searchFoodByName()');
+ assert.equal($('scanSearchResults').children.length,2);
+ assert.match($('scanSearchStatus').textContent,/5 kcal · 1 g carbs/);
+ assert.equal(context.bridge.action,'scanFoodGallery');
+ run('resetScanEntry()');
+ for(const q of ['Snack Pack CERO SUGAR Chocolate Pudding','Snack Pack CERO SUGAR Cherry','Snack Pack Original','Snack Pack reduced sugar','Snack Pack Allcious','ZERO SUGAR']){
+  context.q=q;assert.equal(run('packageMatches(q).length'),0,q);
+ }
+ run('scanSearchLast=0');await front('Snack\nPack\nCERO SUGAR\nChocolate pudding');
+ assert.equal(context.bridge.action,'searchFoodByName');
+ assert.equal(context.bridge.query,'Snack Pack Zero Sugar Chocolate pudding');
+ assert.ok($('scanSearchResults').hidden);
+ run('resetScanEntry()');
+ context.dbFoods=['Snacks, granola bar, chewy, reduced sugar','Corn, sweet, yellow, canned, vacuum pack','Snack Pack Chocolate Pudding','Snack Pack Sugar Free Chocolate Pudding'].map(description=>({...b.foods[0],description,dataType:'Branded'}));
+ run("finishSearchSources('Snack Pack Zero Sugar chocolate pudding',null,dbFoods)");
+ assert.equal($('scanSearchResults').children.length,1);
+ assert.match($('scanSearchResults').children[0].children[0].textContent,/sugar free chocolate pudding/i);
  run('resetScanEntry()');
  delete context.window.ThriveHealth;
  context.URL={createObjectURL:()=>'blob:test',revokeObjectURL(){}};

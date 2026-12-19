@@ -2238,6 +2238,7 @@ function resetMealReview(){
  $('mealCorrection').value='';
 }
 function fillScanFood(food){
+ $('scanNameChoices').replaceChildren();
  if(!food.typical)clearTypicalPortion();
  resetMealReview();
  scanMeta={barcode:normalizeBarcode(food.barcode),source:food.source||'saved catalog',estimated:!!food.estimated,notes:food.notes||''};
@@ -2382,7 +2383,7 @@ async function scanSearchFetch(url,signal,options={}){
 function packageText(raw){
  return String(raw||'').replace(/[®™©]/g,'').replace(/\s+/g,' ').trim()
   .replace(/\b(?:s\s*)?nack\s*p\s*ack\b/i,'Snack Pack')
-  .replace(/\b(?:zer[o0]\s*sugar|sugar[ -]*free|0\s*g?\s*sugar)\b/i,'Zero Sugar');
+  .replace(/\b(?:[zc]er[o0]\s*sugar|sugar[ -]*free|0\s*g?\s*sugar)\b/i,'Zero Sugar');
 }
 function packageMatches(query){
  // Conagra 027000419199, 3.25 oz Juicy Gels. The multipack code is not a cup barcode.
@@ -2391,7 +2392,7 @@ function packageMatches(query){
  const q=packageText(query).toLowerCase();
  if(!/\bsnack pack\b/.test(q)||!/\bzero sugar\b/.test(q))return [];
  // A shared lid identifies possible gels only. Other products still use the online search.
- const rest=q.replace(/\b(?:snack pack|zero sugar|orange|strawberry|juicy|gels?|gelatin|cups?|oz|g|fun|more|pack|made|with|mmm|delicious(?:ness)?|low calorie|the|of|flavored|and)\b/g,'');
+ const rest=q.replace(/\b(?:snack pack|zero sugar|orange|strawberry|juicy|gels?|gelatin|cups?|oz|g|fun|more|pack|made|with|mmm|(?:delicious|[ai][li]{2,3}cious)(?:ness)?|low calorie|the|of|flavored|and)\b/g,'');
  if(/[a-z]{3}/.test(rest))return [];
  const named=['orange','strawberry'].filter(f=>q.split(/[^a-z]+/).includes(f));
  const flavors=named.length?named:['orange','strawberry'];
@@ -2399,9 +2400,19 @@ function packageMatches(query){
   const food=scanSearchFood('Snack Pack zero sugar '+flavor+' juicy gel','1 cup (92 g)','Snack Pack label',
    {calories:5,grams:1,fiber:0,sugar:0,protein:0,fat:0});
   food.nutrientStatus.sugarAlcohol='notListed';
-  food.kind='snack';
+  food.kind='snack';food.flavor=flavor;
   return food;
  });
+}
+function selectSearchFood(food){
+ if(scanPending!==null||!$('scanFoodDialog').open)return;
+ const kind=$('scanKind').value||food.kind||'';
+ resetScanEntry();$('scanKind').value=kind;renderScanCatalog();
+ fillScanFood(food);
+ $('scanStatus').textContent=food.source+' · Values for '+food.serving+'. Check serving size and review before logging.';
+ if(food.typical)loadTypicalPortions(food);
+ if(!food.flavor)$('scanName').focus({preventScroll:true});
+ $('scanFoodForm').scrollIntoView({block:'nearest'});
 }
 function renderFoodSearch(foods,unavailable,typicalOnly=false){
  const box=$('scanSearchResults');box.replaceChildren();
@@ -2411,25 +2422,24 @@ function renderFoodSearch(foods,unavailable,typicalOnly=false){
   const details=document.createElement('small');
   details.textContent=(food.typical?'Typical food · USDA':food.source.split(' (')[0])+' · '+food.serving+(food.calories!==null?' · '+food.calories+' kcal':'')+(food.grams!=null?' · '+food.grams+' g carbs':'');
   if(food.source==='Snack Pack label')b.append(title);else b.append(title,details);
-  b.onclick=()=>{
-   if(scanPending!==null||!$('scanFoodDialog').open)return;
-   const kind=$('scanKind').value||food.kind||'';
-   resetScanEntry();$('scanKind').value=kind;renderScanCatalog();
-   fillScanFood(food);
-   $('scanStatus').textContent=food.source+' · Values for '+food.serving+'. Check serving size and review before logging.';
-   if(food.typical)loadTypicalPortions(food);
-   $('scanName').focus({preventScroll:true});
-   $('scanFoodForm').scrollIntoView({block:'nearest'});
-  };box.append(b);
+  b.onclick=()=>selectSearchFood(food);box.append(b);
  }
  box.hidden=!foods.length;
  $('scanSearchStatus').textContent=foods.length?((typicalOnly?'Choose a representative food and serving size.':'Choose a match to fill the nutrition fields.')+(unavailable?' One database is unavailable.':'')):(unavailable?'Food database unavailable. Try again or enter values manually.':typicalOnly?'No typical food found. Try a simpler food name or uncheck Typical food.':'No matching foods. Try a brand name or a simpler food name.');
 }
 function finishSearchSources(query,off,usda,typicalOnly=false){
  const foods=[],seen=new Set();
+ const packageQuery=typicalOnly?'':packageText(query);
+ const snackPack=/\bsnack pack\b/i.test(packageQuery),zeroSugar=/\bzero sugar\b/i.test(packageQuery);
  const usdaFoods=Array.isArray(usda)?usda.filter(p=>!typicalOnly||isTypicalUSDA(p)).sort((a,b)=>Number(!isTypicalUSDA(a))-Number(!isTypicalUSDA(b))).map(scanSearchUSDA).filter(Boolean):[];
  const offFoods=!typicalOnly&&Array.isArray(off)?off.map(scanSearchOFF).filter(Boolean):[];
  for(const food of [...usdaFoods,...offFoods]){
+  // A single overlapping word such as "snacks" or "pack" is not a brand match.
+  if(snackPack||zeroSugar){
+   const name=packageText(food.name);
+   if(snackPack&&!/\bsnack pack\b/i.test(name))continue;
+   if(zeroSugar&&!/\bzero sugar\b/i.test(name))continue;
+  }
   const unique=food.name.toLowerCase()+'|'+food.serving.toLowerCase();if(!seen.has(unique)){seen.add(unique);foods.push(food)}
  }
  const unavailable=!Array.isArray(usda)||(!typicalOnly&&!Array.isArray(off));
@@ -2437,18 +2447,26 @@ function finishSearchSources(query,off,usda,typicalOnly=false){
  if(foods.length){if(scanSearchCache.size>=20)scanSearchCache.delete(scanSearchCache.keys().next().value);scanSearchCache.set(cacheKey,{time:Date.now(),foods,unavailable})}
  renderFoodSearch(foods,unavailable,typicalOnly);
 }
-async function searchFoodByName(){
+function showGelMatches(matches,fromPhoto){
+ renderFoodSearch(matches,false);
+ const cup=matches[0];
+ const preview='Juicy Gel · '+cup.serving+' · '+cup.calories+' kcal · '+cup.grams+' g carbs · '+cup.sugar+' g sugar · '+cup.protein+' g protein · '+cup.fat+' g fat · '+cup.fiber+' g fiber. Tap your flavor to fill the form.';
+ $('scanSearchStatus').textContent=preview;
+ if(!fromPhoto)return;
+ $('scanStatus').textContent=preview;
+ const box=$('scanNameChoices');box.replaceChildren();
+ for(const food of matches){
+  const b=document.createElement('button');b.type='button';b.textContent=productName(food.flavor);
+  b.onclick=()=>selectSearchFood(food);box.append(b);
+ }
+}
+async function searchFoodByName(checkedFront=false){
  const q=$('scanSearchQuery').value.trim(),typicalOnly=$('scanTypicalOnly').checked===true;
  if(q.length<2){$('scanSearchStatus').textContent='Enter at least two letters.';return}
  if(scanPending!==null)return;
- const matches=typicalOnly?[]:packageMatches(q);
- if(matches.length){
-  renderFoodSearch(matches,false);
-  // Display the shared cup nutrition before asking which gel the user has.
-  const cup=matches[0];
-  $('scanSearchStatus').textContent='Juicy Gel · '+cup.serving+' · '+cup.calories+' kcal · '+cup.grams+' g carbs · '+cup.sugar+' g sugar · '+cup.protein+' g protein · '+cup.fat+' g fat · '+cup.fiber+' g fiber. Tap your flavor to fill the form.';
-  return;
- }
+ // A shortened search term may omit a conflicting flavor on the original label.
+ const matches=typicalOnly||checkedFront===true?[]:packageMatches(q);
+ if(matches.length){showGelMatches(matches,false);return}
  const key=(typicalOnly?'typical:':'all:')+q.toLowerCase(),cached=scanSearchCache.get(key);
  if(cached&&Date.now()-cached.time<300000){renderFoodSearch(cached.foods,cached.unavailable,typicalOnly);return}
  if(Date.now()-(typicalOnly?scanTypicalSearchLast:scanSearchLast)<6500){$('scanSearchStatus').textContent='Please wait a few seconds before searching again.';return}
@@ -2689,12 +2707,12 @@ function showScanPhoto(photo){
 }
 function searchPackageFront(raw,candidates){
  const local=packageMatches(raw);
- const variant=/^(?:zero sugar|sugar[ -]free)$/i;
+ const variant=/^(?:[zc]er[o0]\s*sugar|sugar[ -]free)$/i;
  const hasName=candidates.some(l=>!variant.test(l));
  const count=candidates.some(l=>variant.test(l))?4:3;
  const q=local.length?(local.length===1?local[0].name:'Snack Pack Zero Sugar'):
   candidates.slice(0,count).join(' ').replace(/[®™©]/g,'').trim();
- const suggestions=[...new Set([q,...candidates.slice(0,4)])].filter(Boolean);
+ const suggestions=local.length?[]:[...new Set([q,...candidates.slice(0,4)])].filter(Boolean);
  const box=$('scanNameChoices');box.replaceChildren();
  const hasValues=scanLabel.states||scanMeta.barcode||$('scanBarcode').value||$('scanServing').value||scanFields.some(k=>$('scan_'+k).value!=='');
  function choose(name){
@@ -2710,18 +2728,25 @@ function searchPackageFront(raw,candidates){
   if(!$('scanName').value.trim())$('scanName').value=q.slice(0,80);
   $('scanStatus').textContent='Kept your nutrition details. Check the product name and serving size.';return;
  }
- choose(q);
+ choose(q.replace(/\bcer[o0]\s*sugar\b/i,'Zero Sugar'));
+ if(local.length){
+  $('scanTypicalOnly').checked=false;
+  showGelMatches(local,true);
+  $('scanFoodDialog').scrollTop=0;
+  return;
+ }
  // Limit automatic searches to short names and screen for common contact or document text.
- if(!local.length&&(!hasName||q.length<3||q.length>80||!/[a-z]{3}/i.test(q)||
-  /@|https?:|www\.|\d[\d ()+.-]{5,}\d|\b(?:receipt|patient|prescription|address|phone|email|account|invoice|order)\b/i.test(raw))){
+ if(!hasName||q.length<3||q.length>80||!/[a-z]{3}/i.test(q)||
+  /@|https?:|www\.|\d[\d ()+.-]{5,}\d|\b(?:receipt|patient|prescription|address|phone|email|account|invoice|order)\b/i.test(raw)){
   $('scanStatus').textContent='Check the product name in Find a food, then tap Search.';return;
  }
  $('scanTypicalOnly').checked=false;
  $('scanStatus').textContent='Check the matches under Find a food or scan the nutrition panel.';
  $('scanFoodDialog').scrollTop=0;
- return searchFoodByName();
+ return searchFoodByName(true);
 }
 function applyRecognizedPhoto(type,raw,codes,photo){
+ $('scanNameChoices').replaceChildren();
  $('scanSearchResults').replaceChildren();$('scanSearchResults').hidden=true;$('scanSearchStatus').textContent='';
  if(type!=='meal'&&scanMeta.estimated){scanLabel={};fillScanFood({});}
  if(type!=='meal'){resetMealReview();$('scanAnalyzeMeal').hidden=true;}

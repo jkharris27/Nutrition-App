@@ -327,7 +327,6 @@ main>header h1{font-size:clamp(19px,5.5vw,28px);white-space:nowrap}main>header #
 #scanFoodDialog .scan-field-state{display:block;font-size:11px;line-height:1.2;color:var(--muted);margin-top:3px}
 #scanFoodDialog .scan-field-state:empty{display:none}
 #scanFoodDialog .scan-nutrients input[data-nutrient-status="notListed"],#scanFoodDialog .scan-nutrients input[data-nutrient-status="notSignificant"]{border-color:var(--line)}
-#scanFoodDialog #scanNameChoices button{font-size:12px;min-height:32px;padding:6px 8px;white-space:normal}
 
 [data-level=blue]{color:#52c4f2}[data-level=orange]{color:#f3cf59}
 .scale-bands{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin:6px 0 9px}
@@ -489,13 +488,12 @@ body::before{content:'';position:fixed;inset:0 0 auto;height:var(--ff-safe-top);
 
 /* A single photo entry, followed only by relevant review controls. */
 #scanFoodDialog #scanPhotoSection .row.wrap{gap:8px}
-#scanFoodDialog .scan-upc-row{margin-top:8px}
-#scanFoodDialog .scan-upc-row input{flex:1;min-width:0;width:100%}
 #scanFoodDialog #scanMealPhoto{display:block;max-width:100%;max-height:145px;object-fit:contain;border-radius:6px;margin:8px 0}
 #scanFoodDialog .scan-detected-label{display:flex;align-items:center;gap:6px;justify-content:space-between;margin:6px 0;font-size:13px}
 #scanFoodDialog .scan-detected-label select{max-width:48%;font-size:13px}
 #scanFoodDialog #scanMealNoteWrap{margin:5px 0}
-#scanFoodDialog #scanLabelState:empty,#scanFoodDialog #scanFrontState:empty,#scanFoodDialog #scanBarcodeState:empty{display:none}
+#scanFoodDialog #scanStatus:empty{display:none}
+#scanFoodDialog #scanStatus{scroll-margin-top:64px;margin:8px 0}
 
 #scanFoodDialog .scan-typical-toggle{display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0}
 #scanFoodDialog .scan-typical-toggle input{width:17px;height:17px;flex:0 0 auto;margin:0}

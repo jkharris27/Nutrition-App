@@ -43,7 +43,9 @@ const {chromium}=require('playwright-core'),fs=require("fs"),assert=require("nod
   const qty=row.querySelector('.extra-pick-qty').getBoundingClientRect();
   const controls=[...row.querySelectorAll('.extra-pick-controls button')];
   return {height:row.getBoundingClientRect().height,qty:qty.height,buttons:controls.every(b=>{
-   const css=getComputedStyle(b),box=b.getBoundingClientRect();
+   const css=getComputedStyle(b),box=b.getBoundingClientRect(),stroke=getComputedStyle(b,'::before');
+   const center=(coord,margin,size)=>parseFloat(coord)+parseFloat(margin)+parseFloat(size)/2;
+   if(Math.abs(center(stroke.left,stroke.marginLeft,stroke.width)-box.width/2)>.5||Math.abs(center(stroke.top,stroke.marginTop,stroke.height)-box.height/2)>.5)return false;
    return css.borderTopWidth==='0px'&&css.backgroundColor==='rgba(0, 0, 0, 0)'&&css.display==='grid'&&css.alignItems==='center'&&css.justifyItems==='center'&&Math.abs(box.y+box.height/2-qty.y-qty.height/2)<1;
   })};
  });

@@ -82,3 +82,33 @@ test('retire just the sparse ranch record in storage, including retries from old
  assert.equal((await (await call(e,'PUT',url,{items:[sparse]},e.CATALOG_WRITE_TOKEN)).json()).added,0);
  assert.equal((await db.get('catalog')).filter(f=>f.type==='snack'&&f.name===sparse.name).length,0);
 });
+
+import {createHmac} from 'node:crypto';
+test('paired publisher renames a built-in, preserves details, prevents duplicates and replays',async()=>{
+ const e=env(),url='/v1/catalog',type='snack';
+ const secret=createHmac('sha256',e.CATALOG_WRITE_TOKEN).update('ff-publisher-1:inbox').digest('base64url');
+ const change=(from,to,version=0,time=Date.now())=>{
+  const proof=createHmac('sha256',secret).update(JSON.stringify(['rename-v1',type,from,to,version,time])).digest('hex');
+  return {action:'rename',type,from,to,version,time,proof};
+ };
+ const post=x=>call(e,'POST',url,x);
+ const read=async()=>(await (await call(e,'GET',url)).json()).items;
+ const before=await read(),from='Cheese stick',to='String Cheese';
+ const msg=change(from,to);
+ assert.equal((await post({...msg,to:'Something Else'})).status,403);
+ assert.equal((await post({...msg,proof:undefined})).status,403);
+ assert.equal((await post(change(from,to,0,Date.now()-600000))).status,403);
+ assert.equal((await post(change(from,'  '))).status,400);
+ assert.equal((await post(change(from,'MENTOS GUM'))).status,409);
+ assert.equal((await post(msg)).status,200);
+ const renamed=(await read()).find(x=>x.name===to);
+ assert.deepEqual(renamed,{...before.find(x=>x.name===from),name:to,previousNames:[from],nameVersion:1});
+ assert.equal((await post(msg)).status,409);
+ assert.equal((await (await post({type,name:from})).json()).status,'exists');
+ assert.equal((await (await call(e,'PUT',url,{items:[{type,name:from}]},e.CATALOG_WRITE_TOKEN)).json()).added,0);
+ assert.equal((await read()).length,before.length);
+ assert.equal((await post(change(to,from,1))).status,200);
+ assert.equal((await post(msg)).status,409);
+ assert.equal((await read()).filter(x=>x.name===from).length,1);
+ assert.equal((await post(change(from,'Cheese Snack',2))).status,200);
+});

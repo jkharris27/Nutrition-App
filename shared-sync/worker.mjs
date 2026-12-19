@@ -44,11 +44,40 @@ async function boundedJson(req,max){
  }
  return JSON.parse(text+decoder.decode());
 }
+// Older devices and publishing queues may still use a previous name.
+const identities=item=>[key(item),...(item.previousNames||[]).map(name=>key({type:item.type,name}))];
 const catalogItems=stored=>{
- const items=BASE_CATALOG.map(x=>({...x})),keys=new Set(items.map(key));
+ const replaced=new Set((stored||[]).filter(item=>item.previousNames?.length).flatMap(identities));
+ const items=BASE_CATALOG.filter(x=>!replaced.has(key(x))).map(x=>({...x})),keys=new Set(items.map(key));
  for(const item of stored||[]){if(!keys.has(key(item))){items.push(item);keys.add(key(item))}}
  return items;
 };
+
+// The paired publisher proves possession of its inbox key. Neither key travels with a rename.
+const utf8=s=>new TextEncoder().encode(s);
+const hmacKey=(value,usage)=>crypto.subtle.importKey('raw',utf8(value),{name:'HMAC',hash:'SHA-256'},false,[usage]);
+async function verifyRename(body,token){
+ if(typeof token!=='string'||token.length<32||!Number.isSafeInteger(body.time)||Math.abs(Date.now()-body.time)>300000||
+    typeof body.proof!=='string'||!/^[a-f0-9]{64}$/.test(body.proof))return false;
+ const bytes=await crypto.subtle.sign('HMAC',await hmacKey(token,'sign'),utf8('ff-publisher-1:inbox'));
+ const secret=btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+ const message=JSON.stringify(['rename-v1',body.type,body.from,body.to,body.version,body.time]);
+ return crypto.subtle.verify('HMAC',await hmacKey(secret,'verify'),Uint8Array.from(body.proof.match(/../g),x=>parseInt(x,16)),utf8(message));
+}
+async function renameFood(tx,change){
+ const items=catalogItems(await tx.get('catalog')).filter(x=>!retired(x));
+ const before=key({type:change.type,name:change.from}),after=key({type:change.type,name:change.to});
+ const index=items.findIndex(x=>key(x)===before),item=items[index];
+ if(!item||(item.nameVersion||0)!==change.version)return {error:'stale'};
+ if(before===after||after===retiredKey||items.some((x,i)=>i!==index&&identities(x).includes(after)))return {error:'duplicate'};
+ const previousNames=[...(item.previousNames||[]),item.name].filter(name=>key({type:item.type,name})!==after);
+ items[index]={...item,name:change.to,previousNames,nameVersion:change.version+1};
+ if(!fits(items))return {error:'capacity'};
+ const pending=await tx.get('pending')||[];
+ await tx.put('pending',pending.filter(x=>key(x)!==after));
+ await tx.put('catalog',items);
+ return {status:'renamed',item:items[index]};
+}
 
 const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
@@ -64,7 +93,14 @@ export default {async fetch(req,env){
    // Public contributions are moderated separately from the canonical catalog.
    // Only normalized names and nutrition facts are accepted, never meal logs or user identifiers.
    const target=env.VAULT.get(env.VAULT.idFromName('global-food-catalog-v1'));
-   return wrap(await target.fetch(new Request('https://vault.internal/suggest',{method:'POST',headers:{'Content-Type':'application/json'},body:req.body,duplex:'half'})));
+   let body;try{body=await boundedJson(req,4096)}catch{return wrap(json({error:'json'},400))}
+   if(body?.action==='rename'){
+    if(!await verifyRename(body,env.CATALOG_WRITE_TOKEN))return wrap(json({error:'publisher'},403));
+    if(!normalizeFood({type:body.type,name:body.from})||!normalizeFood({type:body.type,name:body.to})||
+       !Number.isSafeInteger(body.version)||body.version<0||body.to!==body.to.trim().replace(/\s+/g,' ')||/[\p{Cc}]/u.test(body.to))return wrap(json({error:'validation'},400));
+    return wrap(await target.fetch(new Request('https://vault.internal/rename',{method:'POST',body:JSON.stringify({type:body.type,from:body.from,to:body.to,version:body.version})})));
+   }
+   return wrap(await target.fetch(new Request('https://vault.internal/suggest',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})));
   }
   const review=req.method==='GET'&&u.searchParams.has('pending');
   if(req.method==='PUT'||review){
@@ -86,6 +122,11 @@ export default {async fetch(req,env){
 export class Vault {
  constructor(state){this.state=state}
  async fetch(req){
+  if(new URL(req.url).pathname==='/rename'){
+   const change=await req.json();
+   const result=await this.state.storage.transaction(tx=>renameFood(tx,change));
+   return json(result,result.error?409:200);
+  }
   if(new URL(req.url).pathname==='/pending')return json({items:await this.state.storage.get('pending')||[]});
   if(new URL(req.url).pathname==='/suggest'){
    if(req.method!=='POST')return json({error:'method'},405);
@@ -94,14 +135,14 @@ export class Vault {
    const result=await this.state.storage.transaction(async tx=>{
     const catalog=catalogItems(await tx.get('catalog'));
     const pending=await tx.get('pending')||[];
-    if(retired(item)||catalog.some(x=>key(x)===key(item))||pending.some(x=>key(x)===key(item)))return {status:'exists'};
+    if(retired(item)||catalog.some(x=>identities(x).includes(key(item)))||pending.some(x=>key(x)===key(item)))return {status:'exists'};
     if(pending.length>=5000)return {error:'capacity'};
     pending.push(item);if(!fits(pending))return {error:'capacity'};await tx.put('pending',pending);return {status:'pending'};
    });
    return json(result,result.error?429:202);
   }
   if(new URL(req.url).pathname==='/catalog'){
-   if(req.method==='GET')return json({items:await readProducts(this.state.storage)});
+   if(req.method==='GET')return json({items:await readProducts(this.state.storage),renameVersion:1});
    if(req.method!=='PUT')return json({error:'method'},405);
    let incoming;try{incoming=await boundedJson(req,409600)}catch{return json({error:'json'},400)}
    if(!incoming||!Array.isArray(incoming.items)||incoming.items.length>100)return json({error:'validation'},400);
@@ -109,7 +150,7 @@ export class Vault {
    if(clean.some(item=>!item))return json({error:'validation'},400);
    const result=await this.state.storage.transaction(async tx=>{
     const items=catalogItems(await tx.get('catalog')).filter(item=>!retired(item));
-    const keys=new Set(items.map(key));
+    const keys=new Set(items.flatMap(identities));
     let added=0;
     for(const item of clean){if(!retired(item)&&!keys.has(key(item))){items.push(item);keys.add(key(item));added++}}
     if(items.length>10000||!fits(items))return {error:'capacity'};

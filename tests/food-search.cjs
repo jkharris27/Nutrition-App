@@ -47,6 +47,7 @@ const run=(s)=>vm.runInContext(s,context);
  assert.equal($('scanSearchResults').children.length,2);
  assert.equal(calls.length,4);
  assert.equal($('scan_calories').value,'','a shared lid needs confirmation');
+ assert.match($('scanSearchStatus').textContent,/5 kcal.*1 g carbs.*0 g sugar.*0 g protein.*0 g fat/);
  $('scanSearchResults').children[0].onclick();
  assert.match($('scanName').value,/orange/i);
  assert.equal($('scanKind').value,'snack');
@@ -61,12 +62,18 @@ const run=(s)=>vm.runInContext(s,context);
  assert.equal($('scanSearchResults').children.length,1);
  assert.match($('scanSearchResults').children[0].children[0].textContent,/strawberry/i);
  run('resetScanEntry()');
- for(const q of ['Snack Pack','Snack Pack Zero Sugar Chocolate Pudding','Snack Pack vanilla zero sugar','Snack Pack Orange','Zero Sugar']) {
+ for(const q of ['Snack Pack','Snack Pack Zero Sugar Chocolate Pudding','Snack Pack vanilla zero sugar','Snack Pack Orange','Zero Sugar','Snack Pack zero sugar banana pudding','Back Pack Zero Sugar','Snack Pack Zero Sugar Fudge','Snack Pack Zero Sugar cherry gel']) {
   context.q=q;assert.equal(run('packageMatches(q).length'),0);
  }
  await front('Pack of fun!\nSnack Pack\nZERO SUGAR\nDeliciousness');
  assert.equal($('scanSearchResults').children.length,2);
  run('resetScanEntry()');
+ for(const raw of ['SnackPack®\nZERO SUGAR\nMmm...delicious', 'nack\nPack\nZero Sugar','Snack\nPack\nZer0 Sugar', 'Snack Pack Zero Sugar\n3.25 oz (92g)']){
+  await front(raw);
+  assert.equal($('scanSearchResults').children.length,2,raw);
+  assert.equal($('scan_calories').value,'');
+  run('resetScanEntry()');
+ }
  run('scanSearchLast=0');await front('Example Brand\nOatmeal Cookies');
  assert.equal(calls.length,6);assert.ok(calls[4].includes('Example%20Brand%20Oatmeal%20Cookies'));
  assert.equal($('scanSearchResults').children.length,2);
@@ -140,7 +147,7 @@ const run=(s)=>vm.runInContext(s,context);
  await run("scanWebPhoto({type:'image/webp'})");
  assert.equal($('scanPhotoMode').value,'front');
  assert.equal($('scanSearchResults').children.length,2);
- assert.match($('scanSearchResults').children[0].children[1].textContent,/5 kcal · 1 g carbs/);
+ assert.match($('scanSearchStatus').textContent,/5 kcal · 1 g carbs/);
  $('scanSearchResults').children[0].onclick();
  assert.match($('scanName').value,/orange/i);assert.equal($('scan_calories').value,5);
  assert.equal(calls.length,6);assert.equal(JSON.stringify(context.routine.days),before);

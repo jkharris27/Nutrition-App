@@ -2381,8 +2381,8 @@ async function scanSearchFetch(url,signal,options={}){
 // Keep variant words even when a logo or its qualifier occupies several lines.
 function packageText(raw){
  return String(raw||'').replace(/[®™©]/g,'').replace(/\s+/g,' ').trim()
-  .replace(/\bs\s*nack\s*p\s*ack\b/i,'Snack Pack')
-  .replace(/\b(?:zero\s*sugar|sugar[ -]*free|0\s*g?\s*sugar)\b/i,'Zero Sugar');
+  .replace(/\b(?:s\s*)?nack\s*p\s*ack\b/i,'Snack Pack')
+  .replace(/\b(?:zer[o0]\s*sugar|sugar[ -]*free|0\s*g?\s*sugar)\b/i,'Zero Sugar');
 }
 function packageMatches(query){
  // Conagra 027000419199, 3.25 oz Juicy Gels. The multipack code is not a cup barcode.
@@ -2391,7 +2391,7 @@ function packageMatches(query){
  const q=packageText(query).toLowerCase();
  if(!/\bsnack pack\b/.test(q)||!/\bzero sugar\b/.test(q))return [];
  // A shared lid identifies possible gels only. Other products still use the online search.
- const rest=q.replace(/\b(?:snack pack|zero sugar|orange|strawberry|juicy|gels?|gelatin|cups?|oz|g|fun|more|pack|made|with|delicious(?:ness)?|low calorie|the|of|flavored|and)\b/g,'');
+ const rest=q.replace(/\b(?:snack pack|zero sugar|orange|strawberry|juicy|gels?|gelatin|cups?|oz|g|fun|more|pack|made|with|mmm|delicious(?:ness)?|low calorie|the|of|flavored|and)\b/g,'');
  if(/[a-z]{3}/.test(rest))return [];
  const named=['orange','strawberry'].filter(f=>q.split(/[^a-z]+/).includes(f));
  const flavors=named.length?named:['orange','strawberry'];
@@ -2410,7 +2410,7 @@ function renderFoodSearch(foods,unavailable,typicalOnly=false){
   const title=document.createElement('strong');title.textContent=productName(food.name);
   const details=document.createElement('small');
   details.textContent=(food.typical?'Typical food · USDA':food.source.split(' (')[0])+' · '+food.serving+(food.calories!==null?' · '+food.calories+' kcal':'')+(food.grams!=null?' · '+food.grams+' g carbs':'');
-  b.append(title,details);
+  if(food.source==='Snack Pack label')b.append(title);else b.append(title,details);
   b.onclick=()=>{
    if(scanPending!==null||!$('scanFoodDialog').open)return;
    const kind=$('scanKind').value||food.kind||'';
@@ -2444,7 +2444,9 @@ async function searchFoodByName(){
  const matches=typicalOnly?[]:packageMatches(q);
  if(matches.length){
   renderFoodSearch(matches,false);
-  $('scanSearchStatus').textContent='Tap the matching Juicy Gel. For pudding, add “pudding” to your search.';
+  // Display the shared cup nutrition before asking which gel the user has.
+  const cup=matches[0];
+  $('scanSearchStatus').textContent='Juicy Gel · '+cup.serving+' · '+cup.calories+' kcal · '+cup.grams+' g carbs · '+cup.sugar+' g sugar · '+cup.protein+' g protein · '+cup.fat+' g fat · '+cup.fiber+' g fiber. Tap your flavor to fill the form.';
   return;
  }
  const key=(typicalOnly?'typical:':'all:')+q.toLowerCase(),cached=scanSearchCache.get(key);

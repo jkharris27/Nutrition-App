@@ -41,6 +41,16 @@ for(const path of ['../app.js','../web-test/app.js']){
   assert.equal(after.favoriteIncomingFood(incoming),true);
   assert.match(src,/favoriteIncomingFood\(meal\);return true/);
  });
+ test(path+' removes only the sparse ranch snack without rewriting history',()=>{
+  const bad={type:'snack',name:'RANCH FLAVORED NET WT1207',calories:160,protein:20};
+  const good={type:'snack',name:'Ranch net nt 12 flavored',serving:'1 Bag (36g)',grams:4,fat:8};
+  const data={days:{today:{snacks:[bad]}},extraFoods:{snack:[bad,good],condiment:[]},catalogProducts:{'snack:ranch flavored net wt1207':bad,'snack:ranch net nt 12 flavored':good}};
+  const a=build(JSON.stringify(data));
+  assert.equal(a.scanCatalog('snack').length,1);assert.equal(a.scanCatalog('snack')[0].serving,good.serving);
+  assert.equal(a.routine.days.today.snacks[0].name,bad.name);
+  assert.equal(a.favoriteIncomingFood(bad),false);
+  assert.equal(Object.keys(a.routine.catalogProducts).length,1);
+ });
  for(const native of [true,false])test(path+' '+(native?'Android':'web')+' catalog transport and privacy',async()=>{
   const calls=[];
   const a=build(null,native,async(url,options)=>{

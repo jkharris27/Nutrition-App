@@ -18,6 +18,9 @@ for(const dir of ['','web-test']){
   return {check,controls,name:body.children[0].textContent,size:size.textContent,values:stats.textContent};
  };
  const rows=render('snack').map(data);
+ assert.equal(rows[0].name,'Snack Pack Zero Sugar Juicy Gel');
+ assert.equal(c.productName("  JOHN'S    mAc and CHEESE with BBQ  "), "John's Mac And Cheese With BBQ");
+ assert.equal(c.productName("low-fat crème brûlée / optavia 2 oz"), "Low-Fat Crème Brûlée / OPTAVIA 2 oz");
  assert.equal(rows[0].size,'1 cup (92g)');
  assert.equal(rows[0].values,'5 Cal · F 0g · C 1g · P 0g');
  assert.equal(rows[1].size,'Size unknown');

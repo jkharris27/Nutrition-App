@@ -2484,6 +2484,16 @@ function scanCatalogIndex(list,food){
  const id=barcodeIdentity(food.barcode);
  return list.findIndex(x=>id&&barcodeIdentity(x.barcode)?id===barcodeIdentity(x.barcode):x.name.trim().toLowerCase()===food.name.trim().toLowerCase());
 }
+// Package-specific values, never applied by brand or flavor alone.
+// https://smartlabel.myproduct.info/028400801553-0002-en-US/index.html
+function verifiedPackage(code){
+ if(barcodeIdentity(code)!=='00028400801553')return null;
+ const food=scanSearchFood('Doritos Protein Nacho Cheese','1 package (1.3 oz / 36.8 g)','Doritos package label',
+  {calories:190,fat:11,grams:10,fiber:1,protein:13},'028400801553');
+ food.sugarUpperBound=1;food.nutrientStatus.sugar='database';food.nutrientStatus.sugarAlcohol='notListed';
+ food.kind='snack';
+ return food;
+}
 function catalogBarcode(code){const id=barcodeIdentity(code);if(!id)return null;for(const kind of scanKinds){const food=scanCatalog(kind).find(x=>barcodeIdentity(x.barcode)===id);if(food)return {food,kind}}return null}
 function renderScanCatalog(){
  const kind=$('scanKind').value,box=$('scanSaved');box.replaceChildren();if(!kind)return;
@@ -2773,6 +2783,10 @@ async function searchFoodByName(photoQuery){
  const status=photo?$('scanStatus'):$('scanSearchStatus');
  if(q.length<2){status.textContent='Enter at least two letters.';return}
  if(scanPending!==null)return;
+ if(!photo&&!typicalOnly){
+  const exact=verifiedPackage(q)||(/^doritos protein nacho cheese(?: (?:1 3 oz|36 8 g))?$/.test(photoKey(q))&&verifiedPackage('028400801553'));
+  if(exact){renderFoodSearch([exact],false);return}
+ }
  const matches=typicalOnly||photo?[]:packageMatches(q);
  if(matches.length){showGelMatches(matches);return}
  const key=(typicalOnly?'typical:':'all:')+q.toLowerCase(),cached=scanSearchCache.get(key);
@@ -2843,7 +2857,7 @@ function offProduct(p,code){
  food.nutrientStatus={};for(const k of scanFields){food[k]=round(fields[k]);food.nutrientStatus[k]=food[k]===null?'unknown':'database';}
  return food;
 }
-function sameServing(a,b){const norm=s=>String(s||'').toLowerCase().replace(/[\s.,()]/g,'');return !!norm(a)&&norm(a)===norm(b)}
+function sameServing(a,b){const norm=s=>String(s||'').toLowerCase().replace(/(\d),(\d)/g,'$1.$2').replace(/[\s()]/g,'');return !!norm(a)&&norm(a)===norm(b)}
 function applyLabelValues(parsed){
  if(!parsed||!parsed.states)return;
  $('scanFlavorWrap').hidden=true;
@@ -2856,15 +2870,34 @@ function applyLabelValues(parsed){
 function missingScan(){return !$('scanName').value.trim()||!$('scanServing').value.trim()||scanFields.some(k=>k!=='sugarAlcohol'&&scanNeedsReview(k))}
 function lookupResult(food,code,kind){
  const same=barcodeIdentity(scanMeta.barcode)===barcodeIdentity(code);
- const prior=same&&scanMeta.source==='photographed nutrition label'?{serving:$('scanServing').value,fields:Object.fromEntries(scanFields.map(k=>[k,[$('scan_'+k).value,$('scan_'+k).dataset.nutrientStatus]]))}:null;
+ const panel=same&&scanLabel.states?scanLabel:null;
  const manual=same?Object.fromEntries(scanFields.filter(k=>$('scan_'+k).dataset.nutrientStatus==='manual').map(k=>[k,$('scan_'+k).value])):{};
  const priorName=same?$('scanName').value:'';
  if(food){fillScanFood({...food,barcode:code});scanMeta.identified=true;if(kind){$('scanKind').value=kind;renderScanCatalog()}}
  else scanMeta.barcode=code;
- if(prior){$('scanServing').value=prior.serving;for(const k of scanFields)setScanField(k,...prior.fields[k]);scanMeta.source='photographed nutrition label';scanMeta.estimated=false;}else if(scanLabel.states)applyLabelValues(scanLabel);
+ if(panel&&!panel.ambiguous){
+  const printed=scanFields.filter(k=>panel.states[k]==='reported');
+  const pack=verifiedPackage(code);
+  const verified=pack&&food&&sameServing(food.serving,pack.serving);
+  const wholeBag=/^(?:1\s*(?:package|bag)(?:\s*\((?:36\.8\s*g|1\.3\s*oz)\))?|36\.8\s*g|1\.3\s*oz)$/i.test(panel.serving||'');
+  const matches=food&&(sameServing(panel.serving,food.serving)||(verified&&wholeBag));
+  const agrees=verified&&!panel.serving&&printed.every(k=>String(panel[k])===String(pack[k]??'<'+pack[k+'UpperBound']));
+  // Never combine quantities across serving sizes. Don't erase a database
+  // result on empty OCR. Printed numbers, bounds and manual edits take priority.
+  if(!food||(!matches&&!agrees&&(printed.length||(!food.serving&&panel.serving)))){
+   applyLabelValues(panel);
+  }else if(matches||agrees){
+   for(const k of scanFields){
+    const state=panel.states[k];
+    if(state==='reported'||state==='notSignificant'||(state==='notListed'&&$('scan_'+k).value===''))setScanField(k,panel[k],state);
+   }
+   if(printed.length){scanMeta.source='photographed nutrition label';scanMeta.estimated=false}
+  }
+ }
  for(const [k,v] of Object.entries(manual))setScanField(k,v,'manual');
  if(priorName)$('scanName').value=priorName;
- $('scanStatus').textContent=scanMeta.source==='photographed nutrition label'?'Nutrition panel applied. Check the serving size.':
+ $('scanStatus').textContent=panel?.ambiguous?'Multiple columns detected. Verify the serving and values before logging.':
+  scanMeta.source==='photographed nutrition label'?'Nutrition panel applied. Check the serving size.':
   !food?'Product not found. Scan the nutrition panel.':
   missingScan()?'Some details are missing. Scan the nutrition panel.':'Check the serving size before logging.';
  $('scanStatus').scrollIntoView({block:'start'});
@@ -2873,20 +2906,40 @@ async function lookupFoodBarcode(raw,parsed={}){
  const code=normalizeBarcode(raw);if(!code){$('scanStatus').textContent='Take another photo showing the entire barcode.';return}
  if(scanPending!==null)return;
  const existingId=barcodeIdentity(scanMeta.barcode);const changed=existingId&&existingId!==barcodeIdentity(code);
- if(changed)scanLabel={};else if(!scanLabel.states&&parsed.states&&(parsed.serving||Object.values(parsed.states).some(x=>x==='reported')))scanLabel=parsed;
- if(existingId&&existingId!==barcodeIdentity(code)){fillScanFood({barcode:code});$('scanKind').value='';renderScanCatalog()}
+ if(changed){scanLabel={};fillScanFood({barcode:code});$('scanKind').value='';renderScanCatalog()}
+ if(parsed.states)scanLabel=parsed;
  scanMeta.barcode=code;
- const hit=catalogBarcode(code);if(hit){lookupResult(hit.food,code,hit.kind);return}
+ const hit=catalogBarcode(code),pack=verifiedPackage(code);
+ if(hit&&(!pack||hit.food.serving&&['calories','fat','grams','protein'].every(k=>validNumber(hit.food[k])))){lookupResult(hit.food,code,hit.kind);return}
+ if(pack){lookupResult(pack,code,pack.kind);return}
  const id=++scanSerial;scanPending=id;scanControls();$('scanStatus').textContent='Looking up product…';
  if(window.ThriveHealth){
   if(!scanBarcodeSupported){scanPending=null;scanControls();lookupResult(null,code);return}
   try{window.ThriveHealth.postMessage(JSON.stringify({action:'lookupFoodBarcode',id,code}))}catch(e){scanPending=null;scanControls();lookupResult(null,code)}return;
  }
+ let food=null;
  try{
   const response=await fetch('https://world.openfoodfacts.org/api/v2/product/'+code+'.json?fields=code,product_name,product_name_en,brands,serving_size,nutriments',{signal:AbortSignal.timeout(12000),credentials:'omit',referrerPolicy:'no-referrer'});
   const data=response.ok?await response.json():null;
-  if(scanPending!==id||!$('scanFoodDialog').open)return;scanPending=null;scanControls();lookupResult(data?.status===1?offProduct(data.product,code):null,code);
- }catch(e){if(scanPending!==id)return;scanPending=null;scanControls();lookupResult(null,code)}
+  if(data?.status===1)food=offProduct(data.product,code);
+ }catch{}
+ if(scanPending!==id||!$('scanFoodDialog').open)return;
+ // A barcode and a panel can share a photo. Retry the same web image in
+ // label mode if the online lookup lacks per-serving values.
+ const current=scanAutoPhoto;
+ if(!scanLabel.states&&current?.photo&&current.codes.some(c=>barcodeIdentity(c)===barcodeIdentity(code))&&
+   (!food?.serving||['calories','fat','grams','protein','fiber','sugar'].some(k=>food[k]==null))){
+  $('scanStatus').textContent='Reading nutrition panel…';
+  try{
+   const raw=await scanWebOCR(current.photo,'label',id);
+   if(scanPending!==id||!$('scanFoodDialog').open)return;
+   if(scanLooksPanel(raw)){
+    current.raw=raw;scanLabel=parseNutritionLabel(raw);setPhotoType('nutrition');
+   }
+  }catch{}
+ }
+ if(scanPending!==id||!$('scanFoodDialog').open)return;
+ scanPending=null;scanControls();lookupResult(food,code);
 }
 function mealResult(obj){
  const correction=$('mealEditPanel').hidden ? '' : $('mealCorrection').value.trim();
@@ -2984,12 +3037,83 @@ async function analyzeSelectedMeal(){
 // reads package text with the existing vision service and estimates meals only
 // after checking for a panel, a validated UPC, and product text.
 function scanPhotoCodes(raw,codes=[]){
- const found=new Set((Array.isArray(codes)?codes:[]).map(normalizeBarcode).filter(Boolean));
- for(const line of String(raw||'').split(/\r?\n/)){
-  const clean=line.replace(/^\s*(?:UPC(?:\s*[- ]?[AE])?|EAN(?:-13)?|barcode)\s*[:#]?\s*/i,'').trim();
-  if(/^[\d\s-]+$/.test(clean)){const code=normalizeBarcode(clean);if(code)found.add(code);}
+ const found=new Map();
+ const add=value=>{
+  const code=normalizeBarcode(value),id=barcodeIdentity(code);
+  if(id&&!found.has(id))found.set(id,code);
+ };
+ if(Array.isArray(codes))codes.forEach(add);
+ const lines=String(raw||'').split(/\r?\n/).map(s=>s.replace(/^\s*(?:UPC(?:\s*[- ]?[AE])?|EAN(?:-13)?|barcode)\s*[:#]?\s*/i,'').trim());
+ for(let i=0;i<lines.length;i++){
+  const line=lines[i];
+  if(/^[\d\s-]+$/.test(line))add(line);
+  // OCR often puts the outside UPC digits on separate lines.
+  if(/^\d(?:\s|$)/.test(line)){
+   for(let end=i+2;end<=Math.min(i+4,lines.length);end++){
+    const joined=lines.slice(i,end).join(' ');
+    if(/^\d\s+\d{5}\s+\d{5}\s+\d$/.test(joined))add(joined);
+   }
+  }
  }
- return [...found];
+ return [...found.values()];
+}
+// Local UPC-A fallback for browsers without BarcodeDetector and curved labels
+// missed by Android. Measure each digit independently as the scale can change.
+function scanUPCRows(width,height,pixel){
+ const patterns=['3211','2221','2122','1411','1132','1231','1114','1312','1213','3112'].map(s=>Array.from(s,Number));
+ const votes=new Map(),row=new Uint8Array(width);
+ function read(edges,start){
+  const scale=(edges[start+59]-edges[start])/95;
+  if(scale<1.15)return '';
+  for(const i of [0,1,2,27,28,29,30,31,56,57,58]){
+   const w=(edges[start+i+1]-edges[start+i])/scale;
+   if(w<.42||w>1.7)return '';
+  }
+  let code='',error=0;
+  for(let k=0;k<12;k++){
+   const offset=start+3+k*4+(k>=6?5:0),unit=(edges[offset+4]-edges[offset])/7;
+   if(unit<scale*.62||unit>scale*1.45)return '';
+   let best=Infinity,digit;
+   for(let d=0;d<10;d++){
+    let score=0;
+    for(let j=0;j<4;j++)score+=((edges[offset+j+1]-edges[offset+j])/unit-patterns[d][j])**2;
+    if(score<best){best=score;digit=d}
+   }
+   if(best>1.3)return '';
+   code+=digit;error+=best;
+  }
+  return error<6&&code!=='000000000000'?normalizeBarcode(code):'';
+ }
+ for(let y=0;y<height;y+=Math.max(2,Math.floor(height/400))){
+  for(let x=0;x<width;x++)row[x]=pixel(y*width+x);
+  // Find transitions halfway between neighboring light and dark peaks.
+  const edges=[];let peak=0,previous=-1,sign=1;
+  for(let x=1;x<=width;x++){
+   if(x<width&&(row[x]-row[peak])*sign>=0){peak=x;continue}
+   if(x<width&&(row[peak]-row[x])*sign<18)continue;
+   if(previous>=0){
+    const mid=(row[previous]+row[peak])/2;
+    let j=previous+1;
+    while(j<peak&&(row[j]-mid)*sign<0)j++;
+    edges.push(j-(row[j]-mid)/(row[j]-row[j-1]));
+   }
+   previous=peak;peak=x;sign=-sign;
+  }
+  const seen=new Set();
+  for(let i=0;i+59<edges.length;i+=2){
+   const w=(edges[i+59]-edges[i])/95;
+   if(edges[i]-(edges[i-1]??0)<w*4||(edges[i+60]??width)-edges[i+59]<w*4)continue;
+   const code=read(edges,i);if(code)seen.add(code);
+  }
+  for(const code of seen)votes.set(code,(votes.get(code)||0)+1);
+ }
+ return [...votes].filter(([,n])=>n>=3).map(([code])=>code);
+}
+function canvasUPCs(canvas){
+ try{
+  const {width,height}=canvas,data=canvas.getContext('2d').getImageData(0,0,width,height).data;
+  return scanUPCRows(width,height,i=>data[i*4+1]);
+ }catch{return []}
 }
 function scanLooksPanel(raw){
  const s=String(raw||'');
@@ -3055,13 +3179,15 @@ function applyRecognizedPhoto(type,raw,codes,photo){
  const barcodeList=scanPhotoCodes(raw,codes);
  if(type==='nutrition'){
   if(!scanLooksPanel(raw)){$('scanStatus').textContent='Try a closer photo of the nutrition panel.';return}
-  const parsed=parseNutritionLabel(raw);scanLabel=parsed;applyLabelValues(parsed);
+  const parsed=parseNutritionLabel(raw);
+  if(barcodeList.length===1)return lookupFoodBarcode(barcodeList[0],parsed);
+  scanLabel=parsed;applyLabelValues(parsed);
   $('scanStatus').textContent=parsed.ambiguous?'Multiple nutrition columns detected. Enter the correct per-serving values.':'Check the serving size and nutrition.';
-  if(barcodeList.length===1)lookupFoodBarcode(barcodeList[0],parsed);else $('scanStatus').scrollIntoView({block:'start'});
+  $('scanStatus').scrollIntoView({block:'start'});
   return;
  }
  if(type==='barcode'){
-  if(barcodeList.length===1){lookupFoodBarcode(barcodeList[0]);return}
+  if(barcodeList.length===1)return lookupFoodBarcode(barcodeList[0]);
   $('scanStatus').textContent=barcodeList.length>1?'Multiple barcodes found. Photograph just one.':'Barcode not read. Try a closer photo.';return;
  }
  if(type==='front'){
@@ -3105,14 +3231,19 @@ async function scanWebPhoto(file){
   let codes=[];
   if(typeof BarcodeDetector!=='undefined')try{const found=await new BarcodeDetector({formats:['upc_a','ean_13','ean_8']}).detect(canvas);codes=scanPhotoCodes('',found.map(x=>x.rawValue))}catch{}
   if(scanPending!==id)return;
+  if(!codes.length)codes=canvasUPCs(canvas);
   scanAutoPhoto={photo,raw:'',codes};showScanPhoto(photo);
   let raw='',type='barcode';
   if(!codes.length){
    raw=await scanWebOCR(photo,'front',id);if(scanPending!==id)return;
-   type=scanPhotoType(raw,codes);
-   if(type==='nutrition'){const panel=await scanWebOCR(photo,'label',id);if(scanPending!==id)return;if(panel.trim())raw=panel}
+   codes=scanPhotoCodes(raw,codes);type=scanPhotoType(raw,codes);
+   if(type==='nutrition'){
+    const panel=await scanWebOCR(photo,'label',id).catch(()=>'');
+    if(scanPending!==id)return;
+    if(scanLooksPanel(panel))raw=panel;
+   }
   }
-  scanAutoPhoto={photo,raw,codes};scanPending=null;scanControls();applyRecognizedPhoto(type,raw,codes,photo);
+  scanAutoPhoto={photo,raw,codes};scanPending=null;scanControls();return applyRecognizedPhoto(type,raw,codes,photo);
  }catch(e){if(scanPending===id){$('scanStatus').textContent=e?.message||'Could not identify photo. Use the type selector or enter values.'}}
  finally{URL.revokeObjectURL(url);if(scanPending===id){scanPending=null;scanControls()}}
 }
@@ -3126,6 +3257,19 @@ async function reprocessScanPhoto(){
   finally{if(scanPending===id){scanPending=null;scanControls()}}
  }
  applyRecognizedPhoto(type,raw,codes,photo);
+}
+async function readNativePreview(photo,raw){
+ const id=++scanSerial;scanPending=id;scanControls();
+ let codes=[];
+ try{
+  const img=new Image();img.src=photo;await img.decode();
+  if(scanPending!==id)return;
+  const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+  canvas.getContext('2d').drawImage(img,0,0);codes=canvasUPCs(canvas);
+ }catch{}
+ if(scanPending!==id||!$('scanFoodDialog').open)return;
+ scanPending=null;scanControls();scanAutoPhoto={photo,raw,codes};
+ applyRecognizedPhoto(scanPhotoType(raw,codes),raw,codes,photo);
 }
 function applyFoodScan(msg){
  if(msg.type==='foodScanCapability'){
@@ -3152,6 +3296,7 @@ function applyFoodScan(msg){
   const photo=typeof msg.photo==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(msg.photo)?msg.photo:'';
   if(!photo&&!raw&&!codes.length){$('scanStatus').textContent=msg.status||'Photo could not be read.';return}
   scanAutoPhoto={photo,raw,codes};if(photo)showScanPhoto(photo);
+  if(photo&&!scanPhotoCodes(raw,codes).length)return readNativePreview(photo,raw);
   applyRecognizedPhoto(scanPhotoType(raw,codes),raw,codes,photo);
  }
 }

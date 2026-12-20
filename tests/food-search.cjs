@@ -203,5 +203,53 @@ const run=(s)=>vm.runInContext(s,context);
  assert.equal(run("photoProductMatch('Example Fruit Cup',[],branded).grams"),7);
  assert.equal(run("photoProductMatch('Example Fruit Cup Vanilla',[],branded)"),null);
  assert.equal(run("photoProductMatch('Example Food',[...off,{...off[0],serving_size:'60 g'}],[])"),null);
+ // BAG TESTS
+ // This bag has both a UPC and a label. Do not need an online match for either UPC representation.
+ const upc='028400801553';
+ assert.deepEqual([...run("scanPhotoCodes('0\\n28400 80155\\n3',['0028400801553'])")],['0028400801553']);
+ assert.equal(run("verifiedPackage('028400801554')"),null);
+ const checkBag=()=>{
+  assert.equal($('scanName').value,'Doritos Protein Nacho Cheese');
+  assert.equal($('scanServing').value,'1 package (1.3 oz / 36.8 g)');
+  assert.equal($('scanKind').value,'snack');
+  for(const [k,n] of Object.entries({calories:190,fat:11,grams:10,protein:13,fiber:1,sugar:'<1',sugarAlcohol:''}))assert.equal($('scan_'+k).value,n,k);
+ };
+ const beforeBag=calls.length;
+ run("resetScanEntry();applyRecognizedPhoto('barcode','',['028400801553'],'')");
+ checkBag();
+ context.panel='Nutrition Facts\nServing size 1 package\nCalories 190\nProtein 13g\nTotal Sugars less than 1g';
+ run("resetScanEntry();applyRecognizedPhoto('nutrition',panel,['0028400801553'],'')");
+ checkBag();
+ assert.equal($('scan_calories').dataset.nutrientStatus,'reported');
+ assert.equal($('scan_fat').dataset.nutrientStatus,'database');
+ run("setScanField('fat','10','manual');applyRecognizedPhoto('nutrition',panel,['028400801553'],'')");
+ assert.equal($('scan_fat').value,'10');
+ context.panel='Nutrition Facts\nServing size 100 g\nCalories 516\nDietary Fiber 0g';
+ run("resetScanEntry();applyRecognizedPhoto('nutrition',panel,['028400801553'],'')");
+ assert.equal($('scan_fiber').value,0);
+ assert.equal($('scan_grams').value,'');
+ assert.equal($('scanServing').value,'100 g');
+ assert.equal(calls.length,beforeBag);
+ assert.equal(run("sameServing('1.5 g','15 g')"),false);
+ // Exercise the local decoder with another UPC, its invalid checksum, and an empty frame.
+ const widths=['3211','2221','2122','1411','1132','1231','1114','1312','1213','3112'];
+ for(const [digits,expected] of [[upc,[upc]],['012345678905',['012345678905']],['012345678906',[]],['',[]]]){
+  const digitsToRuns=s=>Array.from(s,d=>widths[+d]).join('');
+  const runs='111'+digitsToRuns(digits.slice(0,6))+'11111'+digitsToRuns(digits.slice(6))+'111';
+  const row=Array(30).fill(255);
+  Array.from(runs,(n,i)=>row.push(...Array(Number(n)*3).fill(i%2?255:0)));
+  row.push(...Array(30).fill(255));context.row=row;
+  assert.deepEqual([...run('scanUPCRows(row.length,12,i=>row[i%row.length])')],expected);
+ }
+ // A web barcode miss should reuse the image to read the visible panel.
+ run('resetScanEntry()');
+ context.BarcodeDetector=class{async detect(){return [{rawValue:'012345678905'}]}};
+ context.scanWebOCR=async (_,mode)=>{assert.equal(mode,'label');return 'Nutrition Facts\nServing size 30 g\nCalories 120\nTotal Fat 0g\nTotal Carbohydrate 12g'};
+ await run("scanWebPhoto({type:'image/webp'})");
+ assert.equal($('scan_calories').value,120);
+ assert.equal($('scan_fat').value,0);
+ assert.equal($('scanPhotoMode').value,'nutrition');
+ delete context.BarcodeDetector;
+ run('resetScanEntry()');
  console.log('PASS — web and Android package searches, serving sizes, photo classification, clearing, and missing values');
 })().catch(e=>{console.error(e);process.exitCode=1});

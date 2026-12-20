@@ -2870,12 +2870,20 @@ function applyLabelValues(parsed){
 function missingScan(){return !$('scanName').value.trim()||!$('scanServing').value.trim()||scanFields.some(k=>k!=='sugarAlcohol'&&scanNeedsReview(k))}
 function lookupResult(food,code,kind){
  const same=barcodeIdentity(scanMeta.barcode)===barcodeIdentity(code);
+ // A separate barcode lookup may finish after label review has already
+ // started. Keep the displayed serving, missing states and user corrections.
+ const reviewed=same&&scanMeta.source==='photographed nutrition label'&&!scanLabel.states;
+ const prior=reviewed?{serving:$('scanServing').value,fields:scanFields.map(k=>[k,$('scan_'+k).value,$('scan_'+k).dataset.nutrientStatus])}:null;
  const panel=same&&scanLabel.states?scanLabel:null;
  const manual=same?Object.fromEntries(scanFields.filter(k=>$('scan_'+k).dataset.nutrientStatus==='manual').map(k=>[k,$('scan_'+k).value])):{};
  const priorName=same?$('scanName').value:'';
  if(food){fillScanFood({...food,barcode:code});scanMeta.identified=true;if(kind){$('scanKind').value=kind;renderScanCatalog()}}
  else scanMeta.barcode=code;
- if(panel&&!panel.ambiguous){
+ if(prior){
+  $('scanServing').value=prior.serving;
+  for(const field of prior.fields)setScanField(...field);
+  scanMeta.source='photographed nutrition label';scanMeta.estimated=false;
+ }else if(panel&&!panel.ambiguous){
   const printed=scanFields.filter(k=>panel.states[k]==='reported');
   const pack=verifiedPackage(code);
   const verified=pack&&food&&sameServing(food.serving,pack.serving);
@@ -2908,6 +2916,7 @@ async function lookupFoodBarcode(raw,parsed={}){
  const existingId=barcodeIdentity(scanMeta.barcode);const changed=existingId&&existingId!==barcodeIdentity(code);
  if(changed){scanLabel={};fillScanFood({barcode:code});$('scanKind').value='';renderScanCatalog()}
  if(parsed.states)scanLabel=parsed;
+ else if(scanMeta.source==='photographed nutrition label')scanLabel={};
  scanMeta.barcode=code;
  const hit=catalogBarcode(code),pack=verifiedPackage(code);
  if(hit&&(!pack||hit.food.serving&&['calories','fat','grams','protein'].every(k=>validNumber(hit.food[k])))){lookupResult(hit.food,code,hit.kind);return}

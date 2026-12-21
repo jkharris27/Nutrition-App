@@ -186,6 +186,15 @@ class MainActivity : ComponentActivity() {
         dispatchWidgetAction()
     }
 
+    private val checkQuickMeals: () -> Unit = {
+        if (widgetReady && !isDestroyed && !isFinishing && web.url == "$origin/assets/index.html") {
+            val events = QuickMeals.pending(this)
+            if (events.length() > 0) {
+                web.evaluateJavascript("window.ffImportMeals && window.ffImportMeals(" + events + ")", null)
+            }
+        }
+    }
+
     private fun dispatchWidgetAction() {
         if (!widgetReady || widgetBusy || widgetQueue.isEmpty() || isFinishing || isDestroyed) return
         if (web.url != "$origin/assets/index.html") return
@@ -599,6 +608,8 @@ class MainActivity : ComponentActivity() {
                 widgetReady = url == "$origin/assets/index.html" && view.url == url
                 if (widgetReady) {
                     rootLayout.removeView(splash)
+                    QuickMeals.wake = checkQuickMeals
+                    checkQuickMeals()
                     dispatchScaleShares()
                     dispatchWidgetAction()
                 }
@@ -707,8 +718,9 @@ class MainActivity : ComponentActivity() {
                                 send(JSONObject().put("type", "suggestionResult").put("copied", copied))
                             }
                             "fuelAlarmStatus" -> send(FuelAlarms.status(this))
-                            "scheduleFuelAlarm" -> FuelAlarms.sync(this, request)
-                            "homeWidgetSnapshot" -> FuelForwardWidget.save(this, request)
+                            "scheduleFuelAlarm" -> QuickMeals.acceptSchedule(this, request)
+                            "quickMealsSaved" -> QuickMeals.acknowledge(this, request.optString("id"))
+                            "homeWidgetSnapshot" -> if (!QuickMeals.hasPending(this)) FuelForwardWidget.save(this, request)
                             "fuelNotificationPermission" -> {
                                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                                     fuelNotificationRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -881,6 +893,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        checkQuickMeals()
+        QuickMeals.restore(this)
         FuelAlarms.restore(this)
         if (reply != null) { refresh(false); send(FuelAlarms.status(this)) }
     }
@@ -1141,6 +1155,7 @@ class MainActivity : ComponentActivity() {
         reply = null
         fileCallback?.onReceiveValue(null)
         fileCallback = null
+        if (QuickMeals.wake === checkQuickMeals) QuickMeals.wake = null
         web.destroy()
         super.onDestroy()
     }

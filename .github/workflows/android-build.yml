@@ -2,7 +2,7 @@ name: Fuel Forward production APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, android/watch7-1133]
     paths:
       - 'android/**'
       - 'index.html'
@@ -31,6 +31,7 @@ jobs:
         run: |
           node tests/sync-regression.mjs
           node tests/launch-refresh.mjs
+          node tests/watch-log.cjs
       - name: Verify photo service regression tests
         run: node --test meal-vision/worker.test.js
       - uses: actions/setup-java@v5
@@ -73,9 +74,13 @@ jobs:
           if n1 != 1 or n2 != 1:
               raise SystemExit("Android version fields not found uniquely")
           gradle.write_text(src)
+          watch = pathlib.Path("android/wear/build.gradle.kts")
+          data = re.sub(r'versionCode\s*=\s*\d+',f'versionCode = {code}',watch.read_text())
+          watch.write_text(re.sub(r'versionName\s*=\s*"[^"]+"',f'versionName = "{major}.{minor}.{patch}"',data))
           PY
-      - run: gradle -p android :app:testReleaseUnitTest :app:assembleRelease --no-daemon
+      - run: gradle -p android :app:testReleaseUnitTest :app:assembleRelease :wear:assembleRelease --no-daemon
       - name: Sign with permanent Fuel Forward key
+        if: github.ref == 'refs/heads/main'
         shell: bash
         env:
           FUEL_FORWARD_SIGNING: ${{ secrets.FUEL_FORWARD_SIGNING }}
@@ -97,7 +102,7 @@ jobs:
           (folder / "key-password").write_text(bundle["password"] + "\n")
           PY
           SIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          for APK in android/app/build/outputs/apk/release/app-release-unsigned.apk; do
+          for APK in android/app/build/outputs/apk/release/app-release-unsigned.apk android/wear/build/outputs/apk/release/wear-release-unsigned.apk; do
             "$SIGNER" sign --ks "$KEY_DIR/signing.p12" --ks-key-alias fuel-forward \
               --ks-pass "file:$KEY_DIR/password" --key-pass "file:$KEY_DIR/key-password" \
               --out "$KEY_DIR/signed.apk" "$APK"
@@ -121,11 +126,13 @@ jobs:
           fi
           VERSION=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' android/app/build.gradle.kts)
           TAG="v$VERSION"
+          cp android/wear/build/outputs/apk/release/wear-release-unsigned.apk Fuel-Forward-Wear.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging Fuel-Forward-Wear.apk | grep "^package: name='com.thrivestride.app' "
           cp android/app/build/outputs/apk/release/Fuel-Forward.apk Fuel-Forward.apk
           cp Fuel-Forward.apk "Fuel-Forward-$VERSION.apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Fuel-Forward.apk "Fuel-Forward-$VERSION.apk" --clobber
+            gh release upload "$TAG" Fuel-Forward.apk "Fuel-Forward-$VERSION.apk" Fuel-Forward-Wear.apk --clobber
             gh release edit "$TAG" --latest
           else
-            gh release create "$TAG" Fuel-Forward.apk "Fuel-Forward-$VERSION.apk" --target "$GITHUB_SHA" --title "Fuel Forward $VERSION" --notes "Signed production Android installer. Existing local records preserved. Legacy TEST installers remain available in historical releases." --latest
+            gh release create "$TAG" Fuel-Forward.apk "Fuel-Forward-$VERSION.apk" Fuel-Forward-Wear.apk --target "$GITHUB_SHA" --title "Fuel Forward $VERSION" --notes "Install Fuel-Forward.apk on the phone for quick logging from notifications. Fuel-Forward-Wear.apk is optional and adds the Wear OS tile. Open the phone app once after updating." --latest
           fi

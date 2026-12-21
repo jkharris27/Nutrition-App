@@ -22,6 +22,7 @@ import org.json.JSONObject
 internal object FuelAlarms {
     private const val CHANNEL = "fuel_due_v1"
     private const val NOTICE = 715
+    const val QUICK = "com.thrivestride.app.QUICK_MEAL"
     private const val MINUTE = 60_000L
     private const val FIRE = "com.thrivestride.app.FUEL_ALARM"
     private const val SNOOZE = "com.thrivestride.app.FUEL_SNOOZE"
@@ -147,16 +148,25 @@ internal object FuelAlarms {
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val snooze = PendingIntent.getBroadcast(c, 981, Intent(c, FuelAlarmReceiver::class.java)
-            .setAction(SNOOZE).putExtra("target", target), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            .setAction(SNOOZE).setData(android.net.Uri.parse("ffquick://snooze/$target")).putExtra("target", target), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val base = if (optional) "Consider another fueling if you expect to stay awake." else if (strong) "Your next $kind is due." else "Your next $kind is due in about 15 minutes."
         val checkin = if (strong && !optional) p.getString("checkin", "").orEmpty() else ""
         val text = listOf(base, checkin).filter { it.isNotBlank() }.joinToString(" ")
+        val token = QuickMeals.token(c)
+        fun quick(kind: String) = PendingIntent.getBroadcast(c, 982, Intent(c, FuelAlarmReceiver::class.java)
+            .setAction(QUICK).setData(android.net.Uri.parse("ffquick://meal/$token/$target/$kind"))
+            .putExtra("kind",kind).putExtra("target",target).putExtra("token",token), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(c, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(if (optional) "Still awake?" else if (strong) "Time to fuel!" else "Fueling coming up")
             .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_REMINDER)
-            .addAction(Notification.Action.Builder(null, "Open app", open).build())
+            .apply {
+                if (token.isNotBlank()) {
+                    addAction(Notification.Action.Builder(null, "Log Fueling", quick("fuel")).build())
+                    if (!optional) addAction(Notification.Action.Builder(null, "Lean & Green", quick("lean")).build())
+                }
+            }
             .apply { if (!optional) addAction(Notification.Action.Builder(null, "Snooze 10 min", snooze).build()) }
             .build()
         try { notifications(c).notify(NOTICE, n) } catch (_: SecurityException) { return false }
@@ -194,9 +204,15 @@ class FuelAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val c = context.applicationContext
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            QuickMeals.restore(c)
             FuelAlarms.restore(c); return
         }
         val target = intent.getLongExtra("target", 0)
+        if (intent.action == FuelAlarms.QUICK) {
+            val result = QuickMeals.log(c,intent.getStringExtra("kind").orEmpty(),intent.getStringExtra("token").orEmpty(),target)
+            if (result != "Saved") android.widget.Toast.makeText(c,result,android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         if (FuelAlarms.isSnooze(intent)) { FuelAlarms.snooze(c, target); return }
         if (!FuelAlarms.isFire(intent)) return
         FuelForwardWidget.refresh(c)

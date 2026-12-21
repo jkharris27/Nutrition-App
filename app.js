@@ -1500,6 +1500,30 @@ function fuelCheckinText(day,logs,first=false){
  if(steps!==null&&steps>=goal&&(wg===0||oz>=wg)&&!pending)parts.push('Great work today!');
  return parts.join(' ');
 }
+// Native background actions are committed on the phone before a watch gets a response.
+// IDs survive reloads and retries. Acknowledge only after durable local storage succeeds.
+window.ffImportMeals=function(events){
+ if(!window.ThriveHealth||!Array.isArray(events)||!events.length)return;
+ const seen=new Set(routine.quickMealIds||[]);
+ for(const e of events){
+  if(!/^[a-f0-9-]{36}$/.test(e.id)||!['lean','fuel'].includes(e.type)||!Number.isSafeInteger(e.time)||
+     !/^\d{4}-\d{2}-\d{2}$/.test(e.day)||typeof e.zone!=='string')return;
+  if(seen.has(e.id))continue;
+  const d=foodDay(e.day);
+  if(!d.fuel.some(x=>x.quickId===e.id)){
+   d.fuel.push({time:e.time,zone:e.zone,localDate:e.localDate,type:e.type,quickId:e.id});
+   d.fuel.sort((a,b)=>a.time-b.time);
+  }
+  seen.add(e.id);
+ }
+ routine.quickMealIds=[...seen].slice(-128);
+ clearAdaptiveCache();
+ try{localStorage.setItem(routineKey,JSON.stringify(routine))}
+ catch(e){$('storageWarning').hidden=false;return}
+ alarmBridge('quickMealsSaved',{id:events.at(-1).id});
+ lastFuelAlarmPayload='';
+ renderRoutine();
+};
 function syncFuelAlarm(force=false){
  const day=activeFoodDate(),d=foodDay(day),next=nextFuel(day,d.fuel,d.snacks),now=Date.now();
  // Stop old alerts after the meal is recorded; after the final meal schedule tomorrow's first reminder.
@@ -1508,6 +1532,8 @@ function syncFuelAlarm(force=false){
  const kind=target===next?(optionalLongDayFueling(d.fuel)?'optional':' '+nextName(d.fuel)).trim():'meal';
  const checkin=kind==='optional'?'':target===next?fuelCheckinText(day,d.fuel):fuelCheckinText(tomorrow,[],true);
  const p={target,kind,checkin,fallbackCheckin:fuelCheckinText(tomorrow,[],true),fallbackTarget:kind==='optional'?dayTime(tomorrow,preferredForDay(tomorrow)[0]):0,sound:!!routine.fuelAlerts.sound,vibrate:!!routine.fuelAlerts.vibrate,volume:Math.min(100,Math.max(10,Number(routine.fuelAlerts.volume)||80))};
+ p.quickPlan={day,local:today(),carry:!!routine.activeFood?.carry,last:d.fuel.at(-1)?.time||0,
+  ...mealCounts(d.fuel),first:preferredForDay(tomorrow)[0],exact:routine.exactFuelTimer===true};
  if(webAlarmTarget&&webAlarmTarget!==next){if($('fuelAlarmDialog').open)$('fuelAlarmDialog').close();webAlarmTarget=0}
  if(nativeFuelAlarms){const key=JSON.stringify(p);if(force||key!==lastFuelAlarmPayload){lastFuelAlarmPayload=key;alarmBridge('scheduleFuelAlarm',p)}}
 }
@@ -1846,7 +1872,7 @@ function readingWeightInsight(p,prior){
  const extras=facts.find(x=>x.extra.over.length);
  if(change>0&&elevated)observations.push('Extra carbs on '+readingDateLabel(elevated.date)+' may have replenished glycogen and increased water retention.');
  else if(change<0&&consistent.length>=2)observations.push('Consistent planned meals on '+consistent.length+' of the last 3 days may be supporting fat loss and lower glycogen-related water weight.');
- else if(change>0&&recentWorkout)observations.push('Recent exercise may have contributed to temporary fluid retention during recovery.');
+ else if(change>0&&recentWorkout)observations.push('You may be retaining water temporarily after recent exercise.');
  if(gap>2&&extras&&!elevated&&change>0){const details=readingExtraDetails(extras.d,extras.extra);if(details.length)observations.push('Recent extra intake: '+details.join('; ')+'.');}
  const steps=facts.filter(x=>Number.isFinite(x.d.steps)&&x.d.steps>0),stepGoal=routine.goal;
  if(steps.length>=2&&Number.isFinite(stepGoal)&&stepGoal>0){

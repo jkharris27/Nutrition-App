@@ -394,7 +394,7 @@ function planExtraAssessment(d){
  else if(snackUnits>=1-1e-8)hit.push('Optional snack allowance reached');
  if(condimentUnits>3+1e-8)over.push('Condiment allowance exceeded');
  else if(condimentUnits>=3-1e-8)hit.push('Condiment allowance reached');
- return {gumPieces,solidSnacks,snackUnits,condimentUnits,snackLoad,condimentLoad,customLoad,load,over,hit,extraCarbs,extraCalories,unknownNutrition};
+ return {gumPieces,solidSnacks,snackUnits,condimentUnits,snackLoad,condimentLoad,customLoad,load,over,hit,extraCarbs,extraCalories,unknownNutrition,snackCarbs,snackCalories,condimentCarbs,condimentCalories};
 }
 function extraMessages(d){const {over,hit}=planExtraAssessment(d);return {over,hit}}
 // Estimate future eating opportunities at the normal 2.5-hour interval, through the last preferred meal time.
@@ -1808,6 +1808,60 @@ function metricRangeModel(key,m,date,context){
 }
 function metricNode(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n}
 function metricSvg(tag,attrs){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));return e}
+function readingDateLabel(day){
+ const d=parse(day),current=today(),n=d.getDate(),suffix=n%100>=11&&n%100<=13?'th':({1:'st',2:'nd',3:'rd'}[n%10]||'th');
+ const label=fmt(d,{month:'long'})+' '+n+suffix+(d.getFullYear()!==parse(current).getFullYear()?', '+d.getFullYear():'');
+ return label+(day===current?' (Today)':day===iso(add(parse(current),-1))?' (Yesterday)':'');
+}
+function readingExtraDetails(d,extras){
+ const lines=[];
+ for(const [kind,items,carbs,calories,carbLimit,calLimit,exceeded] of [
+  ['Snacks',d.snacks||[],extras.snackCarbs,extras.snackCalories,3,100,extras.snackUnits>1+1e-8],
+  ['Condiments',d.condiments||[],extras.condimentCarbs,extras.condimentCalories,3,30,extras.condimentUnits>3+1e-8]
+ ]){
+  if(!exceeded)continue;
+  const reasons=[];
+  if(carbs>carbLimit+1e-8)reasons.push(num(carbs-carbLimit)+' g carbs over the allowance');
+  if(calories>calLimit+1e-8)reasons.push((items.some(x=>!Number.isFinite(x.calories)||x.calories<0||x.estimated)?'about ':'')+num(calories-calLimit)+' calories over');
+  const foods=[...new Set(items.map(x=>String(x.name||x.food||'').trim()).filter(Boolean))];
+  const names=foods.slice(0,3).join(', ')+(foods.length>3?' and '+(foods.length-3)+' more':'');
+  if(reasons.length)lines.push(kind+': '+(names?names+' — ':'')+reasons.join(' and '));
+ }
+ return lines;
+}
+function readingWeightInsight(p,prior){
+ if(p.key!=='weightLb'||!prior)return '';
+ const change=Math.round((p.value-prior.value)*10)/10,gap=diff(parse(p.date),parse(prior.date));
+ if(!change)return 'Your weight held steady between readings.';
+ const recent=Array.from({length:Math.min(7,Math.max(3,gap))},(_,i)=>iso(add(parse(p.date),-i-1))).map(date=>({date,d:routine.days[date]||{},workout:state.logs[date]}));
+ const facts=recent.map(x=>({...x,n:coachingNutrition(x.d),extra:planExtraAssessment(x.d)}));
+ const last3=facts.slice(0,3),observations=[];
+ const curr=compositionDay(p.date,routine.days[p.date]||{}),prev=compositionDay(prior.date,routine.days[prior.date]||{});
+ const delta=key=>Number.isFinite(curr[key]?.value)&&Number.isFinite(prev[key]?.value)?Math.round((curr[key].value-prev[key].value)*10)/10:null;
+ const water=delta('waterLb'),fat=delta('fatMassLb');
+ if(water!==null&&Math.sign(water)===Math.sign(change)&&Math.abs(water)>=.4&&Math.abs(water)>=Math.abs(change)*.35)observations.push('Your scale estimates '+num(Math.abs(water))+' lb '+(water>0?'more':'less')+' body water, suggesting fluid shifts contributed.');
+ const elevated=last3.find(x=>x.extra.extraCarbs>=10||(!x.n.unknown.grams&&x.n.hasFood&&x.n.sum.grams>100));
+ const consistent=last3.filter(x=>x.n.complete&&!x.extra.over.length&&!x.extra.unknownNutrition);
+ const recentWorkout=last3.find(x=>x.workout?.checks?.some(Boolean)||x.workout?.checks2?.some(Boolean));
+ const extras=facts.find(x=>x.extra.over.length);
+ if(change>0&&elevated)observations.push('Extra carbs on '+readingDateLabel(elevated.date)+' may have replenished glycogen and increased water retention.');
+ else if(change<0&&consistent.length>=2)observations.push('Consistent planned meals on '+consistent.length+' of the last 3 days may be supporting fat loss and lower glycogen-related water weight.');
+ else if(change>0&&recentWorkout)observations.push('Recent exercise may have contributed to temporary fluid retention during recovery.');
+ if(gap>2&&extras&&!elevated&&change>0){const details=readingExtraDetails(extras.d,extras.extra);if(details.length)observations.push('Recent extra intake: '+details.join('; ')+'.');}
+ const steps=facts.filter(x=>Number.isFinite(x.d.steps)&&x.d.steps>0),stepGoal=routine.goal;
+ if(steps.length>=2&&Number.isFinite(stepGoal)&&stepGoal>0){
+  const avg=Math.round(steps.reduce((n,x)=>n+x.d.steps,0)/steps.length);
+  if(change>0&&avg<stepGoal*.65&&gap>1)observations.push('Activity was below your goal, averaging '+avg.toLocaleString()+' logged steps.');
+  else if(change<0&&avg>=stepGoal)observations.push('Activity averaged '+avg.toLocaleString()+' logged steps, supporting your progress.');
+ }
+ const hydration=last3.map(x=>(x.d.water||[]).reduce((n,v)=>n+(Number.isFinite(v.oz)?v.oz:0),0)).filter(v=>v>0);
+ if(change<0&&hydration.length>=2&&Number.isFinite(routine.waterGoal)&&routine.waterGoal>0&&hydration.reduce((a,b)=>a+b,0)/hydration.length<routine.waterGoal*.65)observations.push('Water intake logged below your goal makes a fluid-related drop possible.');
+ if(!observations.length)observations.push(gap<=2?'A change this quickly is more likely to reflect water balance, glycogen or digestion than body fat alone.':'The logged history does not point to one strong explanation; both fluid changes and longer-term energy balance may contribute.');
+ const old=Object.keys(routine.days).filter(d=>d<p.date&&diff(parse(p.date),parse(d))>=5&&diff(parse(p.date),parse(d))<=10).sort().reverse().map(d=>compositionDay(d,routine.days[d]).weightLb?.value).find(Number.isFinite);
+ if(Number.isFinite(old)){const trend=Math.round((p.value-old)*10)/10;observations.push('Compared with roughly a week earlier, weight is '+(trend===0?'steady':num(Math.abs(trend))+' lb '+(trend>0?'higher':'lower'))+'.');}
+ if(gap>=7&&fat!==null&&Math.sign(fat)===Math.sign(change)&&Math.abs(fat)>=1)observations.push('Estimated fat mass also moved '+(fat>0?'up':'down')+' over this interval.');
+ return observations.slice(0,4).join(' ');
+}
 function readingLog(date){
  if(!Object.entries(routine.days).some(([day,log])=>day<=date&&log?.fuel?.length))return 'Tracking history unavailable';
  const key=n=>iso(add(parse(date),-n)),d=routine.days[date]||{},entry=state.logs[date];
@@ -1817,7 +1871,7 @@ function readingLog(date){
  lean?num(lean)+' Lean & Green'+(lean===1?'':'s'):'No Lean & Green recorded'];
  if(n.complete)lines.push(n.plan+' complete');
  else if(lean>2||lean===2&&fuel>4)lines.push('Above plan for Lean & Greens');
- lines.push(...extras.over);
+ lines.push(...readingExtraDetails(d,extras));
  if(extras.unknownNutrition)lines.push('Some snack or condiment details missing');
  if(n.complete&&n.plan==='5&1'&&!extras.over.length&&!extras.unknownNutrition&&
     metabolicCoaching(d,[1,2,3].map(i=>routine.days[key(i)]||{})).favorable)
@@ -1833,7 +1887,7 @@ function showReading(series,index,unit){
  function draw(i){
   const p=series[i],prior=series[i-1],before=iso(add(parse(p.date),-1));
   const label=compositionFields().find(f=>f[0]===p.key)[1];
-  const date=d=>fmt(parse(d),{month:'short',day:'numeric',year:'numeric'});
+  const date=readingDateLabel;
   const title=metricNode('h2','',label+' · '+metricFormat(p.value,unit));
   title.id='readingTitle';
   dlg.replaceChildren(metricNode('strong','',date(p.date)),title);
@@ -1841,10 +1895,11 @@ function showReading(series,index,unit){
    const delta=Math.round((p.value-prior.value)*10)/10;
    dlg.append(metricNode('p','muted',(delta?(delta>0?'Up ':'Down ')+metricFormat(Math.abs(delta),unit==='%'?' percentage points':unit):'Unchanged')+' since '+date(prior.date)));
   }
+  const insight=readingWeightInsight(p,prior);
+  if(insight)dlg.append(metricNode('strong','','Likely explanation'),metricNode('p','',insight));
   for(const day of [p.date,before]){
    dlg.append(metricNode('strong','',day===p.date?'Reading day':'Previous day · '+date(day)),metricNode('p','',readingLog(day)));
   }
-  dlg.append(metricNode('p','muted','Daily logs can include entries after the reading. They can’t confirm a cause.'));
   const nav=metricNode('div','');
   function button(name,action,disabled=false){
    const b=metricNode('button','',name);b.type='button';b.disabled=disabled;b.onclick=action;nav.append(b);return b;

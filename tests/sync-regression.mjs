@@ -404,6 +404,25 @@ for(const relative of ['../app.js','../web-test/app.js']){
  const args={dayTime:at,dailyPosition:(_,now)=>Math.max(0,Math.min(100,100*(now/minute-300)/1020)),preferredForDay:()=>[360,510,660,810,960,1110],activeFoodDate:()=>day,mealCounts:counts,extraStats:()=>({snack:0,condiment:0,carb:0}),eligibleLongDayFuelings:()=>0,planExtraAssessment:extras,plannedMealsComplete:complete,optionalLongDayFueling:optional,nextFuel:next,baseNextFuel:next,snackTimingAssessment:logs=>({effectiveGaps:logs.slice(1).map((x,i)=>(x.time-logs[i].time)/minute),debt:0}),snackAdjustedTarget:t=>({shifted:false,target:t}),num:String,timeLabel:()=> '12:00 PM'};
  const api=new Function(...Object.keys(args),slice('function projectMealPace(','function nutritionBarVisual(')+slice('function nutritionMealCoaching(','function nutritionCoachingSummary(')+slice('function compactFuelAdvice(','function compactWaterAdvice(')+';return {nutritionMeterState,nutritionMealCoaching,compactFuelAdvice} ')(...Object.values(args));
  const assess=(fuel,m)=>{const d={fuel,snacks:[],condiments:[]},now=at(day,m),state=api.nutritionMeterState(d,{},true,day,now);const message=api.nutritionMealCoaching(state,{},false,d,day,now);return {state,message,compact:api.compactFuelAdvice(state,{},message)}};
+ // Visual reminder only. A 5 AM wake and a 6 AM target should show a
+ // gradient by 8:07 even though a late start still carries no meal penalty.
+ const timeline=new Function(...Object.keys(args),'dailySchedule',slice('function projectMealPace(','function stepPaceState(')+';return nutritionTimelineVisual')(...Object.values(args),()=>({wake:300,bed:1320}));
+ const bar=(m,fuel=[])=>timeline({fuel,snacks:[],condiments:[]},{},day,day,assess(fuel,m).state,at(day,m));
+ const green='rgb(112,189,121)',yellow='rgb(239,196,83)';
+ const edge=b=>b.background.match(/(rgb\([^)]+\)) [^,]+%,#87969a /)?.[1];
+ assert.equal(bar(280).background,'#87969a');
+ assert.equal(edge(bar(360)),green);
+ const midway=edge(bar(420));
+ assert.ok(midway&&midway!==green&&midway!==yellow);
+ const morning=bar(487);
+ assert.equal(edge(morning),yellow);
+ assert.ok(morning.background.includes(green+' 0.0000%'));
+ assert.equal(morning.marker,100*187/1020);
+ assert.ok(morning.background.endsWith('#87969a '+morning.marker+'%,#87969a 100%)'));
+ assert.equal(edge(bar(480)),yellow);
+ assert.equal(edge(bar(487,[{time:at(day,360),type:'fuel'}])),green);
+ const after=bar(547,[{time:at(day,487),type:'fuel'}]);
+ assert.ok(after.background.includes(yellow));assert.equal(edge(after),green);
  const before=assess([],570);assert.equal(before.state.state,'green');assert.equal(before.state.severity,0);assert.equal(before.compact,'Fueling: ready to start.');
  const first={time:at(day,570),type:'fuel'};
  const lateStart=assess([first],597);assert.equal(lateStart.state.state,'green');assert.equal(lateStart.state.severity,0);assert.equal(lateStart.compact,'Fueling: on track.');assert.doesNotMatch(lateStart.message,/4 & 2|irregular/i);
@@ -483,6 +502,22 @@ for (const relative of ['../app.js','../web-test/app.js']) {
  const part=(a,b)=>js.slice(js.indexOf(a),js.indexOf(b,js.indexOf(a)));
  const {waterTimingHistory,waterPaceState,waterMeterBackground}=new Function(part('function nutritionSeverityColor(','function nutritionTimelineVisual(')+part('function waterPaceState(','function renderWaterMeter(')+';return {waterTimingHistory,waterPaceState,waterMeterBackground}')();
  const minute=e=>e.minute, entries=[{minute:557,oz:8},{minute:1093,oz:40},{minute:1405,oz:8},{minute:1408,oz:8}];
+ // Even a learned pace under the grace threshold must show the first gap.
+ const empty=m=>waterTimingHistory([],64,300,m,minute);
+ assert.deepEqual(empty(299),[]);assert.deepEqual(empty(300),[]);
+ assert.ok(empty(360).at(-1).severity>0);
+ assert.ok(empty(360).at(-1).severity<empty(420).at(-1).severity);
+ assert.equal(empty(487).at(-1).severity,.46);
+ const marker=100*187/1020;
+ const earlyDry=waterMeterBackground({...waterPaceState(0,64,20),history:empty(360)},6);
+ assert.ok(!earlyDry.includes('rgb(239,196,83)'));
+ const veryLate=waterMeterBackground({...waterPaceState(0,64,90),history:empty(1200)},90);
+ assert.ok(veryLate.includes('rgb(238,128,120) 90%'));
+ const dry=waterMeterBackground({...waterPaceState(0,64,9),history:empty(487)},marker);
+ assert.ok(dry.startsWith('linear-gradient(to right,rgb(112,189,121) 0%,'));
+ assert.ok(dry.endsWith('rgb(239,196,83) '+marker+'%,#87969a '+marker+'%,#87969a 100%)'));
+ assert.equal(waterMeterBackground({...waterPaceState(0,0,9),history:empty(487)},marker),'#87969a');
+ assert.equal(waterTimingHistory([{minute:465,oz:12}],64,300,487,minute).at(-1).severity,0);
  const history=waterTimingHistory(entries,64,360,1408,minute);
  assert.ok(history.some(x=>x.severity>=.4));assert.equal(history.at(-1).severity,0);
  const color=waterMeterBackground({...waterPaceState(64,64,100),history},100);

@@ -573,8 +573,15 @@ function nutritionTimelineVisual(d,l,day,activeDay,m,now=Date.now()){
    const state=lockedRed?'red':s.state;
    if(state!==previousState){transitions.push({time:t,state,reasons:lockedRed?redReasons:s.reasons.slice()});previousState=state;}
    // Red locks the target immediately, but the visual color approaches it smoothly.
-   if(!lockedRed&&eventTimes.has(t)&&s.severity<prevTarget&&shown>s.severity)shown=s.severity+(shown-s.severity)*.4;
-   prevTarget=lockedRed?1:s.severity;
+   // Cue the first meal from its adjusted due time without charging a
+   // late start against the day's score or moving later meal reminders.
+   const due=dueCache.get(key);
+   const firstCue=!partial.fuel.length&&Number.isFinite(due)
+     ? .46*Math.max(0,Math.min(1,(t-due)/(120*60000))) : 0;
+   const target=lockedRed?1:Math.max(s.severity,firstCue);
+   if(!lockedRed&&eventTimes.has(t)&&target<prevTarget&&shown>target)shown=target+(shown-target)*.4;
+   shown=Math.max(shown,firstCue);
+   prevTarget=target;
    previousTime=t;
    // Preserve event timing and use continuous colors, rather than abrupt
    // equal-position color stops at every green/yellow boundary.
@@ -685,7 +692,7 @@ function nutritionCoachingSummary(m,visual,historical,d,day,now=Date.now(),parts
   if(water>=waterGoal)waterTip='Water goal reached.';
   else if(waterPace.state==='red')waterTip='Water is significantly behind pace. Sip steadily; do not rush to catch up.';
   else if(waterPace.state==='yellow')waterTip='Water is behind pace; sip steadily.';
-  else if(fraction>=.15)waterTip='Water is on pace.';
+  else if(water>0&&fraction>=.15)waterTip='Water is on pace.';
  }
  return parts?{meal,steps,water:waterTip}:[meal,steps,waterTip].filter(Boolean).join(' ');
 }
@@ -2165,6 +2172,15 @@ function waterTimingHistory(entries,goal,wake,through,minuteOf){
  for(const e of events){total+=e.oz;if(total>=goal){finish=e.minute;break}}
  const start=Math.min(wake,events[0]?.minute??wake);
  if(!(goal>0)||finish<=start)return [];
+ // Before the first drink, use waking time even when learned pace
+ // expects very little water this early. Keep later gap rules separate.
+ if(!events.length){
+  const elapsed=through-wake;
+  const points=[{position:0,severity:0}];
+  if(elapsed>180)points.push({position:180/elapsed,severity:.46});
+  points.push({position:1,severity:.46*Math.min(1,elapsed/180)});
+  return points;
+ }
  const points=[{minute:start,severity:0}];
  let previous=start;
  for(const e of events){
@@ -2173,8 +2189,11 @@ function waterTimingHistory(entries,goal,wake,through,minuteOf){
   // A bottle log marks completion; larger amounts plausibly cover part of the gap.
   // Keep at least a modest penalty for unusually long gaps, even with a large bottle.
   const relief=Math.min(120,Math.max(0,(e.oz-12)*120/28));
-  const onset=180+relief*.5;
-  const severity=.46*Math.max(0,Math.min(1,(gap-onset)/(120+relief*.5)));
+  // Retain the morning gradient on a delayed first log, allowing for
+  // time spent drinking a larger bottle before recording it.
+  const first=e===events[0];
+  const onset=first?Math.max(60,relief):180+relief*.5;
+  const severity=.46*Math.max(0,Math.min(1,(gap-onset)/(first?120:120+relief*.5)));
   if(severity>0){
    points.push({minute:previous+onset,severity:0});
    // Give the recovery gradient a comparable span to the warning gradient.
@@ -2196,7 +2215,10 @@ function waterMeterBackground(m,dayPosition){
  const color=nutritionSeverityColor(m.state==='yellow'?Math.max(.46,m.severity):m.state==='red'?Math.max(.9,m.severity):m.severity);
  if(!p)return gray;
  if(m.history?.length){
-  const stops=m.history.map((x,i)=>nutritionSeverityColor(i===m.history.length-1?Math.max(x.severity,m.progress>=1?0:m.state==='yellow'?Math.max(.46,m.severity):m.state==='red'?Math.max(.9,m.severity):0):x.severity)+' '+(x.position*p)+'%');
+  // Let the initial fade run continuously even if learned pace crosses
+  // the yellow threshold earlier. Red still takes priority late in the day.
+  const paceFloor=m.progress>=1?0:m.state==='red'?Math.max(.9,m.severity):m.state==='yellow'&&m.progress>0?Math.max(.46,m.severity):0;
+  const stops=m.history.map((x,i)=>nutritionSeverityColor(i===m.history.length-1?Math.max(x.severity,paceFloor):x.severity)+' '+(x.position*p)+'%');
   return 'linear-gradient(to right,'+stops.join(',')+','+gray+' '+p+'%,'+gray+' 100%)';
  }
  return 'linear-gradient(to right,'+green+' 0%,'+color+' '+p+'%,'+gray+' '+p+'%,'+gray+' 100%)';
@@ -2209,7 +2231,7 @@ function renderWaterMeter(d,day=today(),now=Date.now()){
  bar.style.background=waterMeterBackground(m,dailyPosition(day,now));
  bar.setAttribute('aria-valuemax',String(goal>0?goal:Math.max(1,water)));
  bar.setAttribute('aria-valuenow',String(goal>0?Math.min(water,goal):water));
- bar.setAttribute('aria-valuetext',num(water)+' ounces'+(goal>0?' of '+num(goal)+' ounce goal; '+(m.progress>=1?'goal reached':m.state==='red'?'significantly behind pace':m.state==='yellow'?'behind pace':'on pace')+(m.history.some(x=>x.severity>0)?'; earlier or ongoing estimated hydration gaps':''):'; goal disabled'));
+ bar.setAttribute('aria-valuetext',num(water)+' ounces'+(goal>0?' of '+num(goal)+' ounce goal; '+(m.progress>=1?'goal reached':m.state==='red'?'significantly behind pace':m.state==='yellow'?'behind pace':water===0?'no water logged yet':'on pace')+(m.history.some(x=>x.severity>0)?'; earlier or ongoing estimated hydration gaps':''):'; goal disabled'));
 }
 function renderDailyTracking(d){renderComposition();renderWaterMeter(d)}
 function addWater(oz){if(!Number.isFinite(oz)||oz<1||oz>200)return;foodDay(today()).water.push({oz,time:Date.now(),zone:phoneZone()});routineSave();renderRoutine()}

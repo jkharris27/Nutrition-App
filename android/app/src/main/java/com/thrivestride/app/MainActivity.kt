@@ -725,7 +725,10 @@ class MainActivity : ComponentActivity() {
                             "fuelAlarmStatus" -> send(FuelAlarms.status(this))
                             "scheduleFuelAlarm" -> QuickMeals.acceptSchedule(this, request)
                             "quickMealsSaved" -> QuickMeals.acknowledge(this, request.optString("id"))
-                            "homeWidgetSnapshot" -> if (!QuickMeals.hasPending(this)) FuelForwardWidget.save(this, request)
+                            "homeWidgetSnapshot" -> if (!QuickMeals.hasPending(this)) {
+                                FuelForwardWidget.save(this, request)
+                                QuickMeals.coaching(this,request)
+                            }
                             "fuelNotificationPermission" -> {
                                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                                     fuelNotificationRequest.launch(Manifest.permission.POST_NOTIFICATIONS)

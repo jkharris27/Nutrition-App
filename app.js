@@ -1511,15 +1511,24 @@ function fuelCheckinText(day,logs,first=false){
 // IDs survive reloads and retries. Acknowledge only after durable local storage succeeds.
 window.ffImportMeals=function(events){
  if(!window.ThriveHealth||!Array.isArray(events)||!events.length)return;
+ // Validate the entire batch before changing either log.
+ for(const e of events){
+  if(!e||!/^[a-f0-9-]{36}$/.test(e.id)||!['lean','fuel','water','snack'].includes(e.type)||!Number.isSafeInteger(e.time)||
+     !/^\d{4}-\d{2}-\d{2}$/.test(e.day)||typeof e.zone!=='string')return;
+  if(e.type==='snack'&&(!e.food||typeof e.food.name!=='string'||!e.food.name.trim()||
+     !Number.isInteger(e.quantity*4)||typeof e.quantity!=='number'||e.quantity<.25||e.quantity>100))return;
+  if(e.type==='water'&&(![8,12,20,40].includes(e.oz)||e.localDate!==e.day))return;
+ }
  const seen=new Set(routine.quickMealIds||[]);
  for(const e of events){
-  if(!/^[a-f0-9-]{36}$/.test(e.id)||!['lean','fuel'].includes(e.type)||!Number.isSafeInteger(e.time)||
-     !/^\d{4}-\d{2}-\d{2}$/.test(e.day)||typeof e.zone!=='string')return;
   if(seen.has(e.id))continue;
-  const d=foodDay(e.day);
-  if(!d.fuel.some(x=>x.quickId===e.id)){
-   d.fuel.push({time:e.time,zone:e.zone,localDate:e.localDate,type:e.type,quickId:e.id});
-   d.fuel.sort((a,b)=>a.time-b.time);
+  const d=foodDay(e.day),water=e.type==='water',snack=e.type==='snack',list=water?d.water:snack?d.snacks:d.fuel;
+  if(!list.some(x=>x.quickId===e.id)){
+   const common={time:e.time,zone:e.zone,quickId:e.id};
+   list.push(water?{...common,oz:e.oz}:snack?
+    {...catalogFields(e.food),...common,localDate:e.localDate,quantity:e.quantity}:
+    {...common,localDate:e.localDate,type:e.type});
+   list.sort((a,b)=>a.time-b.time);
   }
   seen.add(e.id);
  }
@@ -1531,6 +1540,10 @@ window.ffImportMeals=function(events){
  lastFuelAlarmPayload='';
  renderRoutine();
 };
+function watchFavorites(){
+ return (routine.extraFoods?.snack||[]).filter(f=>typeof f?.name==='string'&&f.name.trim())
+  .map(food=>({...catalogFields(food),serving:extraPickerDetails(food).size}));
+}
 function syncFuelAlarm(force=false){
  const day=activeFoodDate(),d=foodDay(day),next=nextFuel(day,d.fuel,d.snacks),now=Date.now();
  // Stop old alerts after the meal is recorded; after the final meal schedule tomorrow's first reminder.
@@ -1542,7 +1555,11 @@ function syncFuelAlarm(force=false){
  p.quickPlan={day,local:today(),carry:!!routine.activeFood?.carry,last:d.fuel.at(-1)?.time||0,
   ...mealCounts(d.fuel),first:preferredForDay(tomorrow)[0],exact:routine.exactFuelTimer===true};
  if(webAlarmTarget&&webAlarmTarget!==next){if($('fuelAlarmDialog').open)$('fuelAlarmDialog').close();webAlarmTarget=0}
- if(nativeFuelAlarms){const key=JSON.stringify(p);if(force||key!==lastFuelAlarmPayload){lastFuelAlarmPayload=key;alarmBridge('scheduleFuelAlarm',p)}}
+ if(nativeFuelAlarms){
+  p.watchSnacks=watchFavorites();
+  p.recentSnacks=d.snacks.filter(x=>x.time>=(d.fuel.at(-1)?.time||0)&&x.time>=now-30*60000)
+   .map(({time,quantity,grams,calories,protein,fat})=>({time,quantity,grams,calories,protein,fat}));
+  const key=JSON.stringify(p);if(force||key!==lastFuelAlarmPayload){lastFuelAlarmPayload=key;alarmBridge('scheduleFuelAlarm',p)}}
 }
 window.ffRefreshFuelCheckin=()=>syncFuelAlarm();
 function applyFuelAlarmStatus(msg){
@@ -3688,7 +3705,7 @@ if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{
  $('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';
 }else{$('dailyHealthStatus').hidden=true;}
 $('healthConnect').onclick=()=>requestHealth('connect');$('healthRefresh').onclick=()=>requestHealth('refresh');
-setupComposition();setupMetricPanels();wireSectionToggle($('coachExpand'),$('coachDetails'));if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('foodScanCapability');requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
+setupComposition();setupMetricPanels();wireSectionToggle($('coachExpand'),$('coachDetails'));if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('foodScanCapability');requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}else if(nativeFuelAlarms)syncFuelAlarm()});
 
 const shareUrl='https://jkharris27.github.io/Nutrition-App/install.html';async function copyShareLink(){if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'copyLink'}));return}try{await navigator.clipboard.writeText(shareUrl);$('shareStatus').textContent='Link copied.'}catch(e){prompt('Copy this app link:',shareUrl)}}$('openShare').onclick=()=>{$('shareStatus').textContent='';$('shareDialog').showModal()};$('closeShare').onclick=()=>$('shareDialog').close();$('copyShare').onclick=copyShareLink;$('shareApp').onclick=async()=>{if(window.ThriveHealth){window.ThriveHealth.postMessage(JSON.stringify({action:'shareLink'}));return}try{if(navigator.share){await navigator.share({title:'Fuel Forward',url:shareUrl});return}await copyShareLink()}catch(e){if(e.name!=='AbortError')await copyShareLink()}};
 $('restoreInput').onchange=async()=>{let file=$('restoreInput').files?.[0];if(!file)return;try{let b=JSON.parse(await file.text());if(b.version!==1||!b.workout?.logs||typeof b.workout.start!=='string'||!b.routine?.days||typeof b.routine.days!=='object'||Array.isArray(b.routine.days))throw Error('Invalid Fuel Forward backup');if(!confirm('Replace the records on this device with this backup? Export current records first if needed.'))return;localStorage.setItem(key,JSON.stringify(b.workout));localStorage.setItem(routineKey,JSON.stringify(b.routine));if(b.suggestions){const restored=normalizeSuggestions(b.suggestions);const merged={items:[...new Map([...restored.items,...suggestionSaved.items].map(x=>[x.id,x])).values()]};persistSuggestions(merged)}location.reload()}catch(e){$('restoreStatus').textContent='Could not restore this backup.'}finally{$('restoreInput').value=''}};

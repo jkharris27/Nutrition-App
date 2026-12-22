@@ -13,6 +13,14 @@ class QuickTimingTest {
         }
         assertEquals(780*60000L,QuickTiming.next(615*60000L+1000L,15,1,false))
     }
+    @Test fun waterAndSnackRules() {
+        for (amount in -1..200)
+            assertEquals(amount in listOf(8,12,20,40), QuickTiming.waterAmount(amount))
+        assertEquals(0, QuickTiming.snackInterval(20.0,2.0,0.0))
+        assertEquals(90, QuickTiming.snackInterval(75.0,0.0,0.0))
+        assertEquals(150, QuickTiming.snackInterval(0.0,15.0,0.0))
+        assertEquals(150, QuickTiming.snackInterval(0.0,0.0,10.0))
+    }
     @Test fun mealRules() {
         assertFalse(QuickTiming.allowed("water",0,0))
         assertTrue(QuickTiming.allowed("fuel",4,1))

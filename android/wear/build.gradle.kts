@@ -9,8 +9,8 @@ android {
         applicationId = "com.thrivestride.app"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1013003
-        versionName = "1.13.3"
+        versionCode = 1014003
+        versionName = "1.14.3"
     }
     buildTypes { getByName("debug") { applicationIdSuffix = ".test" } }
     compileOptions {
@@ -26,6 +26,7 @@ val copyIcon by tasks.registering(Sync::class) {
 }
 tasks.named("preBuild").configure { dependsOn(copyIcon) }
 dependencies {
+    implementation("androidx.wear.watchface:watchface-complications-data-source:1.2.1")
     implementation("com.google.android.gms:play-services-wearable:19.0.0")
     implementation("androidx.wear.tiles:tiles:1.4.1")
     implementation("androidx.wear.protolayout:protolayout:1.2.1")

@@ -1,0 +1,43 @@
+<WatchFace width="480" height="480">
+<BitmapFonts><BitmapFont name="racer">
+<Character name="0" resource="num0" width="55" height="102"/>
+<Character name="1" resource="num1" width="55" height="102"/>
+<Character name="2" resource="num2" width="55" height="102"/>
+<Character name="3" resource="num3" width="55" height="102"/>
+<Character name="4" resource="num4" width="55" height="102"/>
+<Character name="5" resource="num5" width="55" height="102"/>
+<Character name="6" resource="num6" width="55" height="102"/>
+<Character name="7" resource="num7" width="55" height="102"/>
+<Character name="8" resource="num8" width="55" height="102"/>
+<Character name="9" resource="num9" width="55" height="102"/>
+<Character name=":" resource="num10" width="30" height="102"/>
+</BitmapFont></BitmapFonts>
+<Scene backgroundColor="#000000">
+<Group x="0" y="0" width="480" height="480">
+<Variant mode="AMBIENT" target="alpha" value="0"/>
+<PartImage x="0" y="0" width="480" height="480"><Image resource="dial"/></PartImage>
+<Group x="0" y="0" width="480" height="480">
+<Transform target="angle" value="-105 + min(1, [STEP_COUNT] / 14000.0) * 210"/>
+<PartImage x="228" y="12" width="24" height="24"><Image resource="marker"/></PartImage>
+</Group>
+<PartText x="192" y="84" width="140" height="60"><Text align="CENTER"><Font family="sans-serif" weight="BOLD" color="#35FFC1" size="41"><Template>%s<Parameter expression="[STEP_COUNT]"/></Template></Font></Text></PartText>
+<PartText x="97" y="225" width="92" height="42"><Text align="CENTER"><Font family="sans-serif" weight="BOLD" color="#F5F9FF" size="26"><Template>%s<Parameter expression="[AMPM_STRING]"/></Template></Font></Text></PartText>
+<PartText x="244" y="225" width="148" height="42"><Text align="CENTER"><Font family="sans-serif" weight="BOLD" color="#F5F9FF" size="26"><Template>%s %s<Parameter expression="[DAY_OF_WEEK_S]"/><Parameter expression="[DAY]"/></Template></Font></Text></PartText>
+<PartImage x="34" y="277" width="96" height="100"><Image resource="fuel"/><Launch target="com.thrivestride.app/com.thrivestride.wear.FaceFuel"/></PartImage>
+<PartImage x="139" y="305" width="96" height="100"><Image resource="lean"/><Launch target="com.thrivestride.app/com.thrivestride.wear.FaceLean"/></PartImage>
+<PartImage x="245" y="305" width="96" height="100"><Image resource="water"/><Launch target="com.thrivestride.app/com.thrivestride.wear.FaceWater"/></PartImage>
+<PartImage x="350" y="277" width="96" height="100"><Image resource="snack"/><Launch target="com.thrivestride.app/com.thrivestride.wear.FaceSnack"/></PartImage>
+</Group>
+<ComplicationSlot slotId="1" supportedTypes="SMALL_IMAGE EMPTY" x="136" y="410" width="208" height="48">
+<BoundingBox x="0" y="0" width="208" height="48"/>
+<DefaultProviderPolicy primaryProvider="com.thrivestride.app/com.thrivestride.wear.CoachService" primaryProviderType="SMALL_IMAGE" defaultSystemProvider="EMPTY" defaultSystemProviderType="EMPTY"/>
+<Complication type="SMALL_IMAGE">
+<PartImage x="0" y="0" width="208" height="48">
+<Variant mode="AMBIENT" target="alpha" value="0"/>
+<Image resource="[COMPLICATION.SMALL_IMAGE]"/>
+</PartImage>
+</Complication>
+</ComplicationSlot>
+<PartText x="76" y="130" width="328" height="102"><Text align="CENTER"><BitmapFont family="racer" size="102"><Template>%s:%s<Parameter expression="[HOUR_1_12]"/><Parameter expression="[MINUTE_Z]"/></Template></BitmapFont></Text><Launch target="com.thrivestride.app/com.thrivestride.wear.WatchActivity"/></PartText>
+</Scene>
+</WatchFace>

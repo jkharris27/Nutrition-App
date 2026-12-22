@@ -15,6 +15,11 @@ import java.time.ZoneId
 import java.util.UUID
 
 internal object QuickTiming {
+    fun waterAmount(oz: Int) = oz == 8 || oz == 12 || oz == 20 || oz == 40
+    fun snackInterval(calories: Double, grams: Double, protein: Double): Int {
+        val strength = maxOf(calories / 110, grams / 15, protein / 10)
+        return when { strength >= 1 -> 150; strength >= 0.65 -> 90; else -> 0 }
+    }
     fun next(time: Long, minute: Int, second: Int, exact: Boolean): Long {
         if (exact) return time + 150 * 60000L
         val offset = (minute % 30) * 60000L + second * 1000L + time % 1000L
@@ -36,6 +41,26 @@ internal object QuickMeals {
     var wake: (() -> Unit)? = null
     fun pending(c: Context): JSONArray = state(c).optJSONArray("events") ?: JSONArray()
     fun hasPending(c: Context) = pending(c).length() > 0
+    // Share only the aggregate gauge. Refresh a stable score at most every 15 minutes.
+    fun coaching(c: Context, m: JSONObject) {
+        val progress = m.optDouble("overallProgress",0.0).toInt().coerceIn(0,100)
+        val severity = (100*m.optDouble("overallSeverity",0.0)).toInt().coerceIn(0,100)
+        val status = m.optString("overallState")
+        val time = System.currentTimeMillis()
+        val key = "$status/$progress/$severity"
+        val p = prefs(c)
+        if (key==p.getString("gauge",null) && time-p.getLong("sent",0) in 0L..899999L) return
+        runCatching {
+            val req = PutDataMapRequest.create("/ff/v1/coach")
+            req.dataMap.putLong("time",time)
+            req.dataMap.putInt("progress",progress)
+            req.dataMap.putInt("severity",severity)
+            req.dataMap.putString("status",status)
+            Wearable.getDataClient(c).putDataItem(req.asPutDataRequest()).addOnSuccessListener {
+                p.edit().putString("gauge",key).putLong("sent",time).apply()
+            }
+        }
+    }
     fun acceptSchedule(c: Context, m: JSONObject) {
         if (hasPending(c)) { wake?.invoke(); return }
         val plan = m.optJSONObject("quickPlan") ?: return
@@ -43,10 +68,12 @@ internal object QuickMeals {
         val changed = s.optJSONObject("plan")?.toString() != plan.toString() ||
             s.optJSONObject("alarm")?.optLong("target") != m.optLong("target")
         if (changed) s.put("token", UUID.randomUUID().toString())
+        if (s.optJSONObject("alarm")?.optJSONArray("watchSnacks")?.toString() != m.optJSONArray("watchSnacks")?.toString())
+            s.put("favoritesVersion",UUID.randomUUID().toString())
         s.put("plan", plan).put("alarm", m)
         if (changed || prefs(c).getString("state", null) != s.toString()) save(c,s)
         FuelAlarms.sync(c,m)
-        if (changed) publish(c,s)
+        if (changed || !s.has("sentActionsV2")) { publish(c,s); s.put("sentActionsV2",true); save(c,s) }
     }
     fun acknowledge(c: Context, id: String) {
         val s = state(c)
@@ -68,6 +95,7 @@ internal object QuickMeals {
         val alarm = s.optJSONObject("alarm") ?: return
         runCatching {
             val req = PutDataMapRequest.create("/ff/v1/timer")
+            req.dataMap.putInt("actionsVersion", 2)
             req.dataMap.putLong("target", alarm.optLong("target"))
             req.dataMap.putString("token", s.getString("token"))
             req.dataMap.putBoolean("optional",alarm.optString("kind") == "optional")
@@ -75,6 +103,107 @@ internal object QuickMeals {
             Wearable.getDataClient(c).putDataItem(req.asPutDataRequest().setUrgent())
         }
     }
+    // Send only the display fields to the paired watch. Keep the nutritional
+    // snapshot on the phone and check its revision before resolving a selection.
+    private fun favorites(s: JSONObject, start: Int): String {
+        val foods = s.getJSONObject("alarm").optJSONArray("watchSnacks") ?: return "Open phone app"
+        require(start in 0..foods.length())
+        val page = JSONArray()
+        for (i in start until minOf(start+16,foods.length())) {
+            val f = foods.getJSONObject(i)
+            page.put(JSONObject().put("name",f.getString("name").take(220))
+                .put("serving",f.optString("serving").take(120)).put("index",i))
+        }
+        return JSONObject().put("items",page).put("total",foods.length())
+            .put("revision",s.getString("favoritesVersion")).toString()
+    }
+
+    // Keep reminders up to date while the WebView is asleep. Mirror the phone's
+    // 30-minute grouping and let the normal scheduler reconcile on import.
+    private fun applySnackTiming(s: JSONObject, food: JSONObject, qty: Double, at: Long): Boolean {
+        val alarm = s.getJSONObject("alarm")
+        val group = alarm.optJSONArray("recentSnacks") ?: JSONArray()
+        group.put(JSONObject(food.toString()).put("quantity",qty).put("time",at))
+        val recent = JSONArray()
+        var calories = 0.0; var grams = 0.0; var protein = 0.0
+        val last = s.getJSONObject("plan").optLong("last")
+        for (i in 0 until group.length()) {
+            val e = group.getJSONObject(i)
+            if (e.optLong("time") < maxOf(last,at-1800000L)) continue
+            recent.put(e)
+            fun n(key: String) = e.optDouble(key,0.0).coerceAtLeast(0.0)
+            val g = n("grams"); val p = n("protein"); val q = e.optDouble("quantity",1.0)
+            val kcal = if (e.isNull("calories")) 4*(g+p)+9*n("fat") else n("calories")
+            grams += g*q; protein += p*q; calories += kcal*q
+        }
+        alarm.put("recentSnacks",recent)
+        val interval = QuickTiming.snackInterval(calories,grams,protein)
+        val target = at + interval*60000L
+        if (interval == 0 || target <= alarm.optLong("target")) return false
+        alarm.put("target",target)
+        s.put("token",UUID.randomUUID().toString())
+        return true
+    }
+
+    private fun extra(c: Context, s: JSONObject, data: JSONObject, at: Long): String {
+        val id = data.getString("id")
+        require(UUID.fromString(id).toString()==id && id!=s.optString("token"))
+        val recent = s.optJSONArray("recentExtras") ?: JSONArray()
+        if ((0 until recent.length()).any { recent.optString(it)==id }) return "Saved"
+        val events = s.optJSONArray("events") ?: JSONArray()
+        if ((0 until events.length()).any { events.getJSONObject(it).optString("id")==id }) return "Saved"
+        val zone = ZoneId.systemDefault()
+        val day = Instant.ofEpochMilli(at).atZone(zone).toLocalDate().toString()
+        val kind = data.getString("kind")
+        val event = JSONObject().put("type",kind).put("id",id).put("day",day)
+            .put("localDate",day).put("zone",zone.id).put("time",at)
+        var adjusted = false
+        if (kind == "water") {
+            val oz = data.get("oz") as? Int ?: 0
+            require(QuickTiming.waterAmount(oz))
+            event.put("oz",oz)
+        } else {
+            val alarm = s.getJSONObject("alarm")
+            if (data.getString("revision") != s.getString("favoritesVersion")) return "Favorites changed. Retry"
+            val item = alarm.getJSONArray("watchSnacks").getJSONObject(data.getInt("index"))
+            val quarters = data.getInt("quarters")
+            require(quarters in 1..400)
+            val qty = quarters/4.0
+            val plan = s.getJSONObject("plan")
+            if (plan.optBoolean("carry") && day==plan.optString("local") &&
+                at-plan.optLong("last") in 0L until 14400000L) event.put("day",plan.getString("day"))
+            event.put("food",item).put("quantity",qty)
+            adjusted = applySnackTiming(s,item,qty,at)
+        }
+        recent.put(id)
+        while (recent.length()>128) recent.remove(0)
+        s.put("events",events.put(event)).put("recentExtras",recent)
+        if (!save(c,s)) return "Save failed. Check phone"
+        if (kind=="water") runCatching { FuelForwardWidget.quickWater(c,day,event.getInt("oz")) }
+        if (adjusted) {
+            FuelAlarms.sync(c,s.getJSONObject("alarm"))
+            publish(c,s)
+        }
+        wake?.invoke()
+        return "Saved"
+    }
+
+    fun watch(c: Context, data: JSONObject, at: Long): String {
+        val kind = data.getString("kind")
+        val token = data.getString("token")
+        if (kind=="fuel" || kind=="lean") return log(c,kind,token)
+        val s = state(c)
+        if (token.isBlank() || token!=s.optString("token")) {
+            publish(c,s)
+            return "Timer changed. Retry"
+        }
+        return when (kind) {
+            "favorites" -> favorites(s,data.optInt("start",0))
+            "water","snack" -> extra(c,s,data,at)
+            else -> "Unknown action"
+        }
+    }
+
     fun log(c: Context, kind: String, token: String, reminder: Long? = null): String {
         val s = state(c)
         val now = System.currentTimeMillis()
@@ -104,6 +233,7 @@ internal object QuickMeals {
         val morning = date.plusDays(1).atStartOfDay().plusMinutes(plan.getLong("first")).atZone(zone).toInstant().toEpochMilli()
         val target = if (complete) morning else QuickTiming.next(now,local.minute,local.second,plan.optBoolean("exact"))
         val label = when { complete -> "meal"; optional -> "optional"; fuel >= 5 -> "Lean & Green"; lean > 0 -> "fueling"; else -> "meal" }
+        alarm.remove("recentSnacks")
         alarm.put("target",target).put("kind",label).put("fallbackTarget",if (optional) morning else 0L)
             .put("checkin","").put("fallbackCheckin","")
         plan.put("fuel",fuel).put("lean",lean).put("day",day).put("last",now).put("local",date.toString())
@@ -126,11 +256,11 @@ class WatchRequests : WearableListenerService() {
         val task = TaskCompletionSource<ByteArray>()
         Handler(Looper.getMainLooper()).post {
             val result = runCatching {
-                require(path == "/ff/v1/log" && request.size in 1..256)
+                require(path == "/ff/v1/log" && request.size in 1..512)
                 val data = JSONObject(String(request,Charsets.UTF_8))
                 val whenSent = data.getLong("time")
                 require(whenSent in (System.currentTimeMillis()-60000L)..(System.currentTimeMillis()+60000L))
-                QuickMeals.log(applicationContext,data.getString("kind"),data.getString("token"))
+                QuickMeals.watch(applicationContext,data,whenSent)
             }.getOrDefault("Check phone")
             task.setResult(result.toByteArray())
         }

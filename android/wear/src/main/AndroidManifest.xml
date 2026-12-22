@@ -9,6 +9,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity-alias android:name=".FaceFuel" android:targetActivity=".WatchActivity" android:exported="true" />
+        <activity-alias android:name=".FaceLean" android:targetActivity=".WatchActivity" android:exported="true" />
+        <activity-alias android:name=".FaceWater" android:targetActivity=".WatchActivity" android:exported="true" />
+        <activity-alias android:name=".FaceSnack" android:targetActivity=".WatchActivity" android:exported="true" />
+        <service android:name=".CoachService" android:label="Fuel Forward Coaching"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER" android:exported="true">
+            <intent-filter><action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" /></intent-filter>
+            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SMALL_IMAGE" />
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="900" />
+        </service>
         <service android:name=".FuelTile" android:exported="true" android:label="Fuel Forward"
             android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
             <intent-filter><action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" /></intent-filter>
@@ -17,7 +27,7 @@
         <service android:name=".TimerUpdates" android:exported="true">
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.DATA_CHANGED"/>
-                <data android:scheme="wear" android:host="*" android:path="/ff/v1/timer"/>
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/ff/v1/"/>
             </intent-filter>
         </service>
     </application>

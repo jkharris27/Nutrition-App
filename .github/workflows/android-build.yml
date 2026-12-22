@@ -2,7 +2,7 @@ name: Fuel Forward production APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, android/watch7-1133]
+    branches: [main, android/watch7-1133, android/watch-face-1143]
     paths:
       - 'android/**'
       - 'index.html'
@@ -77,8 +77,11 @@ jobs:
           watch = pathlib.Path("android/wear/build.gradle.kts")
           data = re.sub(r'versionCode\s*=\s*\d+',f'versionCode = {code}',watch.read_text())
           watch.write_text(re.sub(r'versionName\s*=\s*"[^"]+"',f'versionName = "{major}.{minor}.{patch}"',data))
+          face = pathlib.Path("android/face/build.gradle.kts")
+          data = re.sub(r'versionCode\s*=\s*\d+',f'versionCode = {code}',face.read_text())
+          face.write_text(re.sub(r'versionName\s*=\s*"[^"]+"',f'versionName = "{major}.{minor}.{patch}"',data))
           PY
-      - run: gradle -p android :app:testReleaseUnitTest :app:assembleRelease :wear:assembleRelease --no-daemon
+      - run: gradle -p android :app:testReleaseUnitTest :app:assembleRelease :wear:assembleRelease :face:assembleRelease --no-daemon
       - name: Sign with permanent Fuel Forward key
         if: github.ref == 'refs/heads/main'
         shell: bash
@@ -102,7 +105,7 @@ jobs:
           (folder / "key-password").write_text(bundle["password"] + "\n")
           PY
           SIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          for APK in android/app/build/outputs/apk/release/app-release-unsigned.apk android/wear/build/outputs/apk/release/wear-release-unsigned.apk; do
+          for APK in android/app/build/outputs/apk/release/app-release-unsigned.apk android/wear/build/outputs/apk/release/wear-release-unsigned.apk android/face/build/outputs/apk/release/face-release-unsigned.apk; do
             "$SIGNER" sign --ks "$KEY_DIR/signing.p12" --ks-key-alias fuel-forward \
               --ks-pass "file:$KEY_DIR/password" --key-pass "file:$KEY_DIR/key-password" \
               --out "$KEY_DIR/signed.apk" "$APK"
@@ -126,13 +129,41 @@ jobs:
           fi
           VERSION=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' android/app/build.gradle.kts)
           TAG="v$VERSION"
+          cp android/face/build/outputs/apk/release/face-release-unsigned.apk Fuel-Forward-Face.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging Fuel-Forward-Face.apk | grep "^package: name='com.thrivestride.face' "
           cp android/wear/build/outputs/apk/release/wear-release-unsigned.apk Fuel-Forward-Wear.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging Fuel-Forward-Wear.apk | grep "^package: name='com.thrivestride.app' "
           cp android/app/build/outputs/apk/release/Fuel-Forward.apk Fuel-Forward.apk
           cp Fuel-Forward.apk "Fuel-Forward-$VERSION.apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Fuel-Forward.apk "Fuel-Forward-$VERSION.apk" Fuel-Forward-Wear.apk --clobber
+            gh release upload "$TAG" Fuel-Forward.apk "Fuel-Forward-$VERSION.apk" Fuel-Forward-Wear.apk Fuel-Forward-Face.apk --clobber
             gh release edit "$TAG" --latest
           else
-            gh release create "$TAG" Fuel-Forward.apk "Fuel-Forward-$VERSION.apk" Fuel-Forward-Wear.apk --target "$GITHUB_SHA" --title "Fuel Forward $VERSION" --notes "Install Fuel-Forward.apk on the phone for quick logging from notifications. Fuel-Forward-Wear.apk is optional and adds the Wear OS tile. Open the phone app once after updating." --latest
+            gh release create "$TAG" Fuel-Forward.apk "Fuel-Forward-$VERSION.apk" Fuel-Forward-Wear.apk Fuel-Forward-Face.apk --target "$GITHUB_SHA" --title "Fuel Forward $VERSION" --notes "Phone only: install Fuel-Forward-$VERSION.apk and open it once. Watch only: use Wear Installer 2 to send Fuel-Forward-Wear.apk and optionally Fuel-Forward-Face.apk to the watch. Never install the Wear APK on your phone. Select Fuel Forward Dial in the watch face picker. For the lower gauge choose Fuel Forward Coaching if needed." --latest
           fi
+  validate-face:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: google/watchface
+          ref: 1935d46c21bbc07e55e9e634251173fdca3fe1f3
+          path: spec
+          persist-credentials: false
+          sparse-checkout: third_party/wff/specification/documents/1
+      - name: Validate Wear OS Watch Face Format v1 schema
+        run: |
+          python3 -m pip install xmlschema==4.2.0
+          python3 - <<'PY'
+          import xmlschema
+          schema = xmlschema.XMLSchema11('spec/third_party/wff/specification/documents/1/watchface.xsd')
+          errors = list(schema.iter_errors('android/face/src/main/res/raw/watchface.xml'))
+          for error in errors:
+              print(error.path, error.reason)
+          assert not errors
+          PY

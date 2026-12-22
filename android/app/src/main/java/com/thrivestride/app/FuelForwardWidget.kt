@@ -61,6 +61,11 @@ class FuelForwardWidget : AppWidgetProvider() {
             prefs(c).edit().putString("summary", snapshot.toString()).apply()
             refresh(c)
         }
+        fun quickWater(c: Context, day: String, oz: Int) {
+            val s = JSONObject(prefs(c).getString("summary", null) ?: "{}")
+            if (s.optString("day") != day) return
+            save(c,s.put("water",s.optDouble("water",0.0)+oz))
+        }
         fun quickUpdate(c: Context, day: String, fuel: Int, lean: Int, target: Long, optional: Boolean, kind: String) {
             val prior = JSONObject(prefs(c).getString("summary", null) ?: "{}")
             val s = if (prior.optString("day") == day) prior else JSONObject()

@@ -71,9 +71,11 @@ internal object QuickMeals {
         if (s.optJSONObject("alarm")?.optJSONArray("watchSnacks")?.toString() != m.optJSONArray("watchSnacks")?.toString())
             s.put("favoritesVersion",UUID.randomUUID().toString())
         s.put("plan", plan).put("alarm", m)
+        val updateWatch = changed || !s.has("sentActionsV2")
+        s.put("sentActionsV2",true)
         if (changed || prefs(c).getString("state", null) != s.toString()) save(c,s)
         FuelAlarms.sync(c,m)
-        if (changed || !s.has("sentActionsV2")) { publish(c,s); s.put("sentActionsV2",true); save(c,s) }
+        if (updateWatch) publish(c,s)
     }
     fun acknowledge(c: Context, id: String) {
         val s = state(c)
@@ -124,19 +126,27 @@ internal object QuickMeals {
         val alarm = s.getJSONObject("alarm")
         val group = alarm.optJSONArray("recentSnacks") ?: JSONArray()
         group.put(JSONObject(food.toString()).put("quantity",qty).put("time",at))
-        val recent = JSONArray()
+        var started = 0L
         var calories = 0.0; var grams = 0.0; var protein = 0.0
         val last = s.getJSONObject("plan").optLong("last")
         for (i in 0 until group.length()) {
             val e = group.getJSONObject(i)
-            if (e.optLong("time") < maxOf(last,at-1800000L)) continue
-            recent.put(e)
+            val time = e.optLong("time")
+            if (time !in last..at) continue
             fun n(key: String) = e.optDouble(key,0.0).coerceAtLeast(0.0)
             val g = n("grams"); val p = n("protein"); val q = e.optDouble("quantity",1.0)
             val kcal = if (e.isNull("calories")) 4*(g+p)+9*n("fat") else n("calories")
+            if (kcal==0.0 && g==0.0 && p==0.0) {
+                if (i==group.length()-1) return false
+                continue
+            }
+            if (time-started > 1800000L) {
+                started=time
+                calories=0.0; grams=0.0; protein=0.0
+            }
             grams += g*q; protein += p*q; calories += kcal*q
         }
-        alarm.put("recentSnacks",recent)
+        alarm.put("recentSnacks",group)
         val interval = QuickTiming.snackInterval(calories,grams,protein)
         val target = at + interval*60000L
         if (interval == 0 || target <= alarm.optLong("target")) return false

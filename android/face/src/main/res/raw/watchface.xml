@@ -13,10 +13,10 @@
 <Character name=":" resource="num10" width="30" height="102"/>
 </BitmapFont></BitmapFonts>
 <Scene backgroundColor="#000000">
-<Group x="0" y="0" width="480" height="480">
+<Group name="Interactive" x="0" y="0" width="480" height="480">
 <Variant mode="AMBIENT" target="alpha" value="0"/>
 <PartImage x="0" y="0" width="480" height="480"><Image resource="dial"/></PartImage>
-<Group x="0" y="0" width="480" height="480">
+<Group name="StepPointer" x="0" y="0" width="480" height="480">
 <Transform target="angle" value="-105 + min(1, [STEP_COUNT] / 14000.0) * 210"/>
 <PartImage x="228" y="12" width="24" height="24"><Image resource="marker"/></PartImage>
 </Group>

@@ -1557,7 +1557,7 @@ function syncFuelAlarm(force=false){
  if(webAlarmTarget&&webAlarmTarget!==next){if($('fuelAlarmDialog').open)$('fuelAlarmDialog').close();webAlarmTarget=0}
  if(nativeFuelAlarms){
   p.watchSnacks=watchFavorites();
-  p.recentSnacks=d.snacks.filter(x=>x.time>=(d.fuel.at(-1)?.time||0)&&x.time>=now-30*60000)
+  p.recentSnacks=d.snacks.filter(x=>x.time>=(d.fuel.at(-1)?.time||0)&&x.time<=now).sort((a,b)=>a.time-b.time)
    .map(({time,quantity,grams,calories,protein,fat})=>({time,quantity,grams,calories,protein,fat}));
   const key=JSON.stringify(p);if(force||key!==lastFuelAlarmPayload){lastFuelAlarmPayload=key;alarmBridge('scheduleFuelAlarm',p)}}
 }

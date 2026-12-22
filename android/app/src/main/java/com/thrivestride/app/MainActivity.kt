@@ -82,7 +82,8 @@ class MainActivity : ComponentActivity() {
         HealthPermission.getReadPermission(BoneMassRecord::class),
         HealthPermission.getReadPermission(BasalMetabolicRateRecord::class))
     private var reply: JavaScriptReplyProxy? = null
-    private var syncing = false
+    private var healthRead: kotlinx.coroutines.Job? = null
+    private var askingHealth = false
     private lateinit var web: WebView
     private val widgetQueue = ArrayDeque<String>()
     private var widgetReady = false
@@ -231,7 +232,10 @@ class MainActivity : ComponentActivity() {
 
     private val permissionRequest = registerForActivityResult(
         PermissionController.createRequestPermissionResultContract()
-    ) { refresh(false) }
+    ) {
+        askingHealth = false
+        refresh(false)
+    }
 
     private val fuelNotificationRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         FuelAlarms.restore(this)
@@ -699,6 +703,7 @@ class MainActivity : ComponentActivity() {
                                 if (code != null) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://jkharris27.github.io/Nutrition-App/#ff-sync=" + code)).addCategory(Intent.CATEGORY_BROWSABLE))
                             }
                             "connect" -> refresh(true)
+                            "healthPermissions" -> openHealthPermissions()
                             "refresh" -> refresh(false)
                             "checkUpdate" -> checkInterfaceUpdate(false)
                             "foodScanCapability" -> send(JSONObject().put("type", "foodScanCapability").put("partnerQR", true).put("available", true).put("barcode", true).put("meal", true).put("mealRevision", true).put("autoPhoto", true).put("foodSearch", true).put("mealVision", mealVisionUrl.startsWith("https://")))
@@ -891,6 +896,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Keep the current document, including its open panel and in-flight sync.
+        if (::web.isInitialized) {
+            ViewCompat.requestApplyInsets(web)
+            web.requestLayout()
+            web.invalidate()
+        }
+    }
+
+    private fun openHealthPermissions() {
+        healthRead?.cancel()
+        healthRead = null
+        if (Build.VERSION.SDK_INT >= 34) {
+            val intent = Intent(android.health.connect.HealthConnectManager.ACTION_MANAGE_HEALTH_PERMISSIONS)
+                .putExtra(Intent.EXTRA_PACKAGE_NAME, packageName)
+            if (runCatching { startActivity(intent) }.isSuccess) return
+        }
+        refresh(true)
+    }
+
     override fun onResume() {
         super.onResume()
         checkQuickMeals()
@@ -904,236 +930,255 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refresh(ask: Boolean) {
-        if (syncing) return
-        syncing = true
-        lifecycleScope.launch {
+        if (askingHealth) return
+        // Passive reads share a result. A user permission request takes priority.
+        if (!ask && healthRead?.isActive == true) return
+        if (ask) healthRead?.cancel()
+        healthRead = lifecycleScope.launch {
             try {
-                val status = HealthConnectClient.getSdkStatus(this@MainActivity)
-                if (status != HealthConnectClient.SDK_AVAILABLE) {
-                    send(JSONObject().put("connected", false).put("status", "Health Connect unavailable. Check your Android settings or update Health Connect."))
-                    return@launch
-                }
-                val client = HealthConnectClient.getOrCreate(this@MainActivity)
-                val granted = client.permissionController.getGrantedPermissions()
-                val historyPermission = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
-                val supportsHistory = client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
-                val missing = (if (supportsHistory) permissions + historyPermission else permissions) - granted
-                if (ask && missing.isNotEmpty()) {
-                    permissionRequest.launch(missing)
-                    return@launch
-                }
-                val zone = ZoneId.systemDefault()
-                val date = LocalDate.now(zone)
-                val now = Instant.now()
-                val result = JSONObject().put("date", date.toString()).put("connected", granted.any { it in permissions })
-                val notes = mutableListOf<String>()
-                if (stepsPermission in granted) {
-                    try {
-                        val start = date.atStartOfDay(zone).toInstant()
-                        val end = date.plusDays(1).atStartOfDay(zone).toInstant()
-                        // Use the entire calendar day, including records whose end is later
-                        // than the current time (some providers publish partial-day buckets).
-                        val range = TimeRangeFilter.between(start, end)
-                        val samsungOrigin = setOf(DataOrigin("com.sec.android.app.shealth"))
-                        val combined = client.aggregate(AggregateRequest(
-                            metrics = setOf(StepsRecord.COUNT_TOTAL), timeRangeFilter = range
-                        ))[StepsRecord.COUNT_TOTAL]
-                        val samsung = try {
-                            client.aggregate(AggregateRequest(
-                                metrics = setOf(StepsRecord.COUNT_TOTAL), timeRangeFilter = range,
-                                dataOriginFilter = samsungOrigin
-                            ))[StepsRecord.COUNT_TOTAL]
-                        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-                        // Inspect the same provider's individual records, but only use a raw
-                        // sum if the records describe one device and have no time overlap.
-                        var rawTotal: Long? = null
-                        var safeRaw: Long? = null
-                        var rawDetail = "raw unavailable"
-                        try {
-                            val rows = mutableListOf<StepsRecord>()
-                            var token: String? = null
-                            do {
-                                val response = client.readRecords(ReadRecordsRequest(
-                                    recordType = StepsRecord::class,
-                                    timeRangeFilter = range, dataOriginFilter = samsungOrigin,
-                                    pageSize = 1000, pageToken = token
-                                ))
-                                rows.addAll(response.records)
-                                token = response.pageToken
-                            } while (token != null && rows.size < 10000)
-                            val unique = rows.distinctBy { listOf(it.startTime, it.endTime, it.count, it.metadata.device) }
-                                .sortedBy { it.startTime }
-                            val complete = token == null
-                            val sameDevice = unique.isNotEmpty() && unique.all { it.metadata.device == unique.first().metadata.device }
-                            val noOverlap = unique.zipWithNext().all { (a, b) -> a.endTime <= b.startTime }
-                            val withinDay = unique.all { it.startTime >= start && it.startTime <= now && it.endTime <= end }
-                            if (complete && unique.isNotEmpty()) {
-                                rawTotal = unique.sumOf { it.count }
-                                if (sameDevice && noOverlap && withinDay) safeRaw = rawTotal
-                            }
-                            rawDetail = "${unique.size} records, raw ${rawTotal ?: "n/a"}" +
-                                if (safeRaw != null) " (nonoverlapping)" else " (aggregate retained)"
-                        } catch (e: CancellationException) { throw e } catch (_: Exception) { }
-                        val useRaw = safeRaw != null && safeRaw in 1L..200000L
-                        val useSamsung = samsung != null && samsung > 0L
-                        val count = if (useRaw) safeRaw else if (useSamsung) samsung else combined
-                        val source = if (useRaw) "Samsung Health records" else if (useSamsung) "Samsung Health" else "Health Connect"
-                        if (count != null) {
-                            result.put("steps", count).put("stepsReadAt", System.currentTimeMillis())
-                                .put("stepsDataOrigin", source)
-                            notes.add("Steps synced: $count via $source · Samsung aggregate: ${samsung ?: "n/a"} · All sources: ${combined ?: "n/a"} · $rawDetail")
-                            // Publish the live step count before fetching body history.
-                            send(JSONObject().put("type", "stepsSync").put("date", date.toString())
-                                .put("connected", true).put("steps", count)
-                                .put("stepsReadAt", result.getLong("stepsReadAt"))
-                                .put("stepsDataOrigin", source).put("status", notes.last()))
-                        } else notes.add("No steps available yet")
-                    } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("Steps could not sync") }
-                }
-                if (stepsPermission !in granted) notes.add("Steps permission missing")
-                val historyStart = if (historyPermission in granted) Instant.EPOCH else now.minusSeconds(29L * 86400)
-                if (weightPermission in granted) {
-                    try {
-                        val weights = JSONArray()
-                        var token: String? = null
-                        do {
-                            val response = client.readRecords(ReadRecordsRequest(
-                                recordType = WeightRecord::class,
-                                timeRangeFilter = TimeRangeFilter.between(historyStart, now),
-                                ascendingOrder = false, pageSize = 1000, pageToken = token
-                            ))
-                            response.records.forEach { weight ->
-                                weights.put(JSONObject().put("date", weight.time.atZone(weight.zoneOffset ?: zone).toLocalDate().toString())
-                                    .put("weightLb", weight.weight.inKilograms * 2.20462262185).put("time", weight.time.toEpochMilli()).put("origin", weight.metadata.dataOrigin.packageName))
-                            }
-                            token = response.pageToken
-                        } while (token != null)
-                        result.put("weights", weights)
-                        notes.add(if (weights.length() > 0) "Weight history synced" else "No recent weight available")
-                    } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("Weight could not sync") }
-                }
-                if (fatPermission in granted) {
-                    try {
-                        val fats = JSONArray()
-                        var token: String? = null
-                        do {
-                            val response = client.readRecords(ReadRecordsRequest(
-                                recordType = BodyFatRecord::class,
-                                timeRangeFilter = TimeRangeFilter.between(historyStart, now),
-                                ascendingOrder = false, pageSize = 1000, pageToken = token
-                            ))
-                            response.records.forEach { fat ->
-                                fats.put(JSONObject().put("date", fat.time.atZone(fat.zoneOffset ?: zone).toLocalDate().toString())
-                                    .put("percent", fat.percentage.value).put("time", fat.time.toEpochMilli()).put("origin", fat.metadata.dataOrigin.packageName))
-                            }
-                            token = response.pageToken
-                        } while (token != null)
-                        result.put("bodyFats", fats)
-                        notes.add(if (fats.length() > 0) "Body fat history synced" else "No recent body fat available")
-                    } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("Body fat could not sync") }
-                }
-                val composition = JSONArray()
-                if (HealthPermission.getReadPermission(HeightRecord::class) in granted) {
-                    try {
-                        var token: String? = null
-                        do {
-                            val response = client.readRecords(ReadRecordsRequest(
-                                recordType = HeightRecord::class,
-                                timeRangeFilter = TimeRangeFilter.between(historyStart, now),
-                                ascendingOrder = false, pageSize = 1000, pageToken = token
-                            ))
-                            response.records.forEach { item ->
-                                composition.put(JSONObject().put("key", "heightM").put("value", item.height.inMeters)
-                                    .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
-                                    .put("time", item.time.toEpochMilli()).put("origin", item.metadata.dataOrigin.packageName))
-                            }
-                            token = response.pageToken
-                        } while (token != null)
-                    } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("heightM could not sync") }
-                }
-                if (HealthPermission.getReadPermission(LeanBodyMassRecord::class) in granted) {
-                    try {
-                        var token: String? = null
-                        do {
-                            val response = client.readRecords(ReadRecordsRequest(
-                                recordType = LeanBodyMassRecord::class,
-                                timeRangeFilter = TimeRangeFilter.between(historyStart, now),
-                                ascendingOrder = false, pageSize = 1000, pageToken = token
-                            ))
-                            response.records.forEach { item ->
-                                composition.put(JSONObject().put("key", "fatFreeLb").put("value", item.mass.inKilograms * 2.20462262185)
-                                    .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
-                                    .put("time", item.time.toEpochMilli()).put("origin", item.metadata.dataOrigin.packageName))
-                            }
-                            token = response.pageToken
-                        } while (token != null)
-                    } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("fatFreeLb could not sync") }
-                }
-                if (HealthPermission.getReadPermission(BodyWaterMassRecord::class) in granted) {
-                    try {
-                        var token: String? = null
-                        do {
-                            val response = client.readRecords(ReadRecordsRequest(
-                                recordType = BodyWaterMassRecord::class,
-                                timeRangeFilter = TimeRangeFilter.between(historyStart, now),
-                                ascendingOrder = false, pageSize = 1000, pageToken = token
-                            ))
-                            response.records.forEach { item ->
-                                composition.put(JSONObject().put("key", "waterLb").put("value", item.mass.inKilograms * 2.20462262185)
-                                    .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
-                                    .put("time", item.time.toEpochMilli()).put("origin", item.metadata.dataOrigin.packageName))
-                            }
-                            token = response.pageToken
-                        } while (token != null)
-                    } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("waterLb could not sync") }
-                }
-                if (HealthPermission.getReadPermission(BoneMassRecord::class) in granted) {
-                    try {
-                        var token: String? = null
-                        do {
-                            val response = client.readRecords(ReadRecordsRequest(
-                                recordType = BoneMassRecord::class,
-                                timeRangeFilter = TimeRangeFilter.between(historyStart, now),
-                                ascendingOrder = false, pageSize = 1000, pageToken = token
-                            ))
-                            response.records.forEach { item ->
-                                composition.put(JSONObject().put("key", "boneLb").put("value", item.mass.inKilograms * 2.20462262185)
-                                    .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
-                                    .put("time", item.time.toEpochMilli()).put("origin", item.metadata.dataOrigin.packageName))
-                            }
-                            token = response.pageToken
-                        } while (token != null)
-                    } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("boneLb could not sync") }
-                }
-                if (HealthPermission.getReadPermission(BasalMetabolicRateRecord::class) in granted) {
-                    try {
-                        var token: String? = null
-                        do {
-                            val response = client.readRecords(ReadRecordsRequest(
-                                recordType = BasalMetabolicRateRecord::class,
-                                timeRangeFilter = TimeRangeFilter.between(historyStart, now),
-                                ascendingOrder = false, pageSize = 1000, pageToken = token
-                            ))
-                            response.records.forEach { item ->
-                                composition.put(JSONObject().put("key", "bmr").put("value", item.basalMetabolicRate.inKilocaloriesPerDay)
-                                    .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
-                                    .put("time", item.time.toEpochMilli()).put("origin", item.metadata.dataOrigin.packageName))
-                            }
-                            token = response.pageToken
-                        } while (token != null)
-                    } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("bmr could not sync") }
-                }
-                result.put("composition", composition)
-                if (missing.isNotEmpty()) notes.add("Tap Connect to grant missing permissions")
-                send(result.put("status", notes.joinToString(" · ")))
+                kotlinx.coroutines.withTimeout(45_000L) { readHealth(ask) }
+            } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                send(JSONObject().put("type", "healthDelay").put("status", "Health Connect took too long. Tap Refresh to retry."))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                askingHealth = false
                 send(JSONObject().put("connected", false).put("status", "Health Connect could not be read. Check permissions and try again."))
-            } finally {
-                syncing = false
             }
         }
+    }
+
+    private suspend fun readHealth(ask: Boolean) {
+        val status = HealthConnectClient.getSdkStatus(this@MainActivity)
+        if (status != HealthConnectClient.SDK_AVAILABLE) {
+            send(JSONObject().put("connected", false).put("status", "Health Connect unavailable. Check your Android settings or update Health Connect."))
+            return
+        }
+        val client = HealthConnectClient.getOrCreate(this@MainActivity)
+        val granted = client.permissionController.getGrantedPermissions()
+        val historyPermission = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
+        val supportsHistory = client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+        val missing = (if (supportsHistory) permissions + historyPermission else permissions) - granted
+        if (ask && missing.isNotEmpty()) {
+            askingHealth = true
+            permissionRequest.launch(missing)
+            return
+        }
+        if (granted.none { it in permissions }) {
+            send(JSONObject().put("connected", false).put("needsPermissions", true)
+                .put("status", "Fuel Forward has no Health Connect read permissions."))
+            return
+        }
+        val zone = ZoneId.systemDefault()
+        val date = LocalDate.now(zone)
+        val now = Instant.now()
+        val result = JSONObject().put("date", date.toString()).put("connected", true)
+            .put("stepsAllowed", stepsPermission in granted)
+        val notes = mutableListOf<String>()
+        if (stepsPermission in granted) {
+            try {
+                val start = date.atStartOfDay(zone).toInstant()
+                val end = date.plusDays(1).atStartOfDay(zone).toInstant()
+                // Use the entire calendar day, including records whose end is later
+                // than the current time (some providers publish partial-day buckets).
+                val range = TimeRangeFilter.between(start, end)
+                val samsungOrigin = setOf(DataOrigin("com.sec.android.app.shealth"))
+                val combined = client.aggregate(AggregateRequest(
+                    metrics = setOf(StepsRecord.COUNT_TOTAL), timeRangeFilter = range
+                ))[StepsRecord.COUNT_TOTAL]
+                val samsung = try {
+                    client.aggregate(AggregateRequest(
+                        metrics = setOf(StepsRecord.COUNT_TOTAL), timeRangeFilter = range,
+                        dataOriginFilter = samsungOrigin
+                    ))[StepsRecord.COUNT_TOTAL]
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                // Inspect the same provider's individual records, but only use a raw
+                // sum if the records describe one device and have no time overlap.
+                var rawTotal: Long? = null
+                var safeRaw: Long? = null
+                var rawDetail = "raw unavailable"
+                try {
+                    val rows = mutableListOf<StepsRecord>()
+                    var token: String? = null
+                    do {
+                        val response = client.readRecords(ReadRecordsRequest(
+                            recordType = StepsRecord::class,
+                            timeRangeFilter = range, dataOriginFilter = samsungOrigin,
+                            pageSize = 1000, pageToken = token
+                        ))
+                        rows.addAll(response.records)
+                        token = response.pageToken
+                    } while (token != null && rows.size < 10000)
+                    val unique = rows.distinctBy { listOf(it.startTime, it.endTime, it.count, it.metadata.device) }
+                        .sortedBy { it.startTime }
+                    val complete = token == null
+                    val sameDevice = unique.isNotEmpty() && unique.all { it.metadata.device == unique.first().metadata.device }
+                    val noOverlap = unique.zipWithNext().all { (a, b) -> a.endTime <= b.startTime }
+                    val withinDay = unique.all { it.startTime >= start && it.startTime <= now && it.endTime <= end }
+                    if (complete && unique.isNotEmpty()) {
+                        rawTotal = unique.sumOf { it.count }
+                        if (sameDevice && noOverlap && withinDay) safeRaw = rawTotal
+                    }
+                    rawDetail = "${unique.size} records, raw ${rawTotal ?: "n/a"}" +
+                        if (safeRaw != null) " (nonoverlapping)" else " (aggregate retained)"
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                val useRaw = safeRaw != null && safeRaw in 1L..200000L
+                val useSamsung = samsung != null && samsung > 0L
+                val count = if (useRaw) safeRaw else if (useSamsung) samsung else combined
+                val source = if (useRaw) "Samsung Health records" else if (useSamsung) "Samsung Health" else "Health Connect"
+                if (count != null) {
+                    result.put("steps", count).put("stepsReadAt", System.currentTimeMillis())
+                        .put("stepsDataOrigin", source)
+                    notes.add("Steps synced: $count via $source · Samsung aggregate: ${samsung ?: "n/a"} · All sources: ${combined ?: "n/a"} · $rawDetail")
+                    // Publish the live step count before fetching body history.
+                    send(JSONObject().put("type", "stepsSync").put("date", date.toString())
+                        .put("connected", true).put("steps", count)
+                        .put("stepsReadAt", result.getLong("stepsReadAt"))
+                        .put("stepsDataOrigin", source).put("status", notes.last()))
+                } else notes.add("No steps available yet")
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("Steps could not sync") }
+        }
+        if (stepsPermission !in granted) notes.add("Steps permission missing")
+        // Report the live connection even when no steps have arrived yet.
+        // Reading years of measurements can take longer than a dashboard refresh.
+        if (!result.has("steps")) {
+            send(JSONObject(result.toString()).put("type", "stepsSync").put("status", notes.joinToString(" · ")))
+        }
+        val historyStart = if (historyPermission in granted) Instant.EPOCH else now.minusSeconds(29L * 86400)
+        if (weightPermission in granted) {
+            try {
+                val weights = JSONArray()
+                var token: String? = null
+                do {
+                    val response = client.readRecords(ReadRecordsRequest(
+                        recordType = WeightRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(historyStart, now),
+                        ascendingOrder = false, pageSize = 1000, pageToken = token
+                    ))
+                    response.records.forEach { weight ->
+                        weights.put(JSONObject().put("date", weight.time.atZone(weight.zoneOffset ?: zone).toLocalDate().toString())
+                            .put("weightLb", weight.weight.inKilograms * 2.20462262185).put("time", weight.time.toEpochMilli()).put("origin", weight.metadata.dataOrigin.packageName))
+                    }
+                    token = response.pageToken
+                } while (token != null)
+                result.put("weights", weights)
+                notes.add(if (weights.length() > 0) "Weight history synced" else "No recent weight available")
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("Weight could not sync") }
+        }
+        if (fatPermission in granted) {
+            try {
+                val fats = JSONArray()
+                var token: String? = null
+                do {
+                    val response = client.readRecords(ReadRecordsRequest(
+                        recordType = BodyFatRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(historyStart, now),
+                        ascendingOrder = false, pageSize = 1000, pageToken = token
+                    ))
+                    response.records.forEach { fat ->
+                        fats.put(JSONObject().put("date", fat.time.atZone(fat.zoneOffset ?: zone).toLocalDate().toString())
+                            .put("percent", fat.percentage.value).put("time", fat.time.toEpochMilli()).put("origin", fat.metadata.dataOrigin.packageName))
+                    }
+                    token = response.pageToken
+                } while (token != null)
+                result.put("bodyFats", fats)
+                notes.add(if (fats.length() > 0) "Body fat history synced" else "No recent body fat available")
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("Body fat could not sync") }
+        }
+        val composition = JSONArray()
+        if (HealthPermission.getReadPermission(HeightRecord::class) in granted) {
+            try {
+                var token: String? = null
+                do {
+                    val response = client.readRecords(ReadRecordsRequest(
+                        recordType = HeightRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(historyStart, now),
+                        ascendingOrder = false, pageSize = 1000, pageToken = token
+                    ))
+                    response.records.forEach { item ->
+                        composition.put(JSONObject().put("key", "heightM").put("value", item.height.inMeters)
+                            .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
+                            .put("time", item.time.toEpochMilli()).put("origin", item.metadata.dataOrigin.packageName))
+                    }
+                    token = response.pageToken
+                } while (token != null)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("heightM could not sync") }
+        }
+        if (HealthPermission.getReadPermission(LeanBodyMassRecord::class) in granted) {
+            try {
+                var token: String? = null
+                do {
+                    val response = client.readRecords(ReadRecordsRequest(
+                        recordType = LeanBodyMassRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(historyStart, now),
+                        ascendingOrder = false, pageSize = 1000, pageToken = token
+                    ))
+                    response.records.forEach { item ->
+                        composition.put(JSONObject().put("key", "fatFreeLb").put("value", item.mass.inKilograms * 2.20462262185)
+                            .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
+                            .put("time", item.time.toEpochMilli()).put("origin", item.metadata.dataOrigin.packageName))
+                    }
+                    token = response.pageToken
+                } while (token != null)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("fatFreeLb could not sync") }
+        }
+        if (HealthPermission.getReadPermission(BodyWaterMassRecord::class) in granted) {
+            try {
+                var token: String? = null
+                do {
+                    val response = client.readRecords(ReadRecordsRequest(
+                        recordType = BodyWaterMassRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(historyStart, now),
+                        ascendingOrder = false, pageSize = 1000, pageToken = token
+                    ))
+                    response.records.forEach { item ->
+                        composition.put(JSONObject().put("key", "waterLb").put("value", item.mass.inKilograms * 2.20462262185)
+                            .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
+                            .put("time", item.time.toEpochMilli()).put("origin", item.metadata.dataOrigin.packageName))
+                    }
+                    token = response.pageToken
+                } while (token != null)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("waterLb could not sync") }
+        }
+        if (HealthPermission.getReadPermission(BoneMassRecord::class) in granted) {
+            try {
+                var token: String? = null
+                do {
+                    val response = client.readRecords(ReadRecordsRequest(
+                        recordType = BoneMassRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(historyStart, now),
+                        ascendingOrder = false, pageSize = 1000, pageToken = token
+                    ))
+                    response.records.forEach { item ->
+                        composition.put(JSONObject().put("key", "boneLb").put("value", item.mass.inKilograms * 2.20462262185)
+                            .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
+                            .put("time", item.time.toEpochMilli()).put("origin", item.metadata.dataOrigin.packageName))
+                    }
+                    token = response.pageToken
+                } while (token != null)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("boneLb could not sync") }
+        }
+        if (HealthPermission.getReadPermission(BasalMetabolicRateRecord::class) in granted) {
+            try {
+                var token: String? = null
+                do {
+                    val response = client.readRecords(ReadRecordsRequest(
+                        recordType = BasalMetabolicRateRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(historyStart, now),
+                        ascendingOrder = false, pageSize = 1000, pageToken = token
+                    ))
+                    response.records.forEach { item ->
+                        composition.put(JSONObject().put("key", "bmr").put("value", item.basalMetabolicRate.inKilocaloriesPerDay)
+                            .put("date", item.time.atZone(item.zoneOffset ?: zone).toLocalDate().toString())
+                            .put("time", item.time.toEpochMilli()).put("origin", item.metadata.dataOrigin.packageName))
+                    }
+                    token = response.pageToken
+                } while (token != null)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { notes.add("bmr could not sync") }
+        }
+        result.put("composition", composition)
+        if (missing.isNotEmpty()) notes.add("Tap Connect to grant missing permissions")
+        send(result.put("status", notes.joinToString(" · ")))
     }
 
     private fun export(request: JSONObject) {

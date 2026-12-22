@@ -23,8 +23,9 @@ try{
  window.onload=()=>setTimeout(()=>{
   const report=[...document.querySelectorAll('iframe')].map(frame=>{
    const doc=frame.contentDocument,m=doc.querySelector('main'),root=doc.documentElement;
+   const split=doc.getElementById('steps').getBoundingClientRect().left>doc.getElementById('fueling').getBoundingClientRect().right;
    const cards=[...m.querySelectorAll(':scope>.card')].map(x=>x.getBoundingClientRect());
-   return {width:root.clientWidth,height:root.clientHeight,extra:root.scrollHeight-root.clientHeight,wide:root.scrollWidth-root.clientWidth,
+   return {split,width:root.clientWidth,height:root.clientHeight,extra:root.scrollHeight-root.clientHeight,wide:root.scrollWidth-root.clientWidth,
     fit:m.dataset.fit,scale:m.style.zoom||1,chart:doc.querySelectorAll('.metric-chart circle').length,
     headerTop:doc.querySelector('main>header').getBoundingClientRect().top,bottom:Math.ceil(Math.max(...cards.map(c=>c.bottom)))}
   });
@@ -37,7 +38,8 @@ try{
     const header=d.querySelector('main>header').getBoundingClientRect();
     const top=header.bottom,bottom=root.clientHeight;
     const target=card.height<=bottom-top-8?card:panel;
-    return {width:root.clientWidth,height:root.clientHeight,open:!d.getElementById(panelId).hidden,
+    const split=d.getElementById('steps').getBoundingClientRect().left>d.getElementById('fueling').getBoundingClientRect().right;
+    return {split,width:root.clientWidth,height:root.clientHeight,open:!d.getElementById(panelId).hidden,
      visible:target.height>bottom-top-8?target.top>=top-2&&target.top<bottom:target.top>=top-2&&target.bottom<=bottom+2,
      scroll:w.scrollY};
    });
@@ -62,6 +64,7 @@ try{
  const {report:rows,metrics,coaching,collapsed}=JSON.parse(out.match(/<body>RESULT(.*?)END<\/body>/)[1]);
  console.table(rows);
  assert.equal(rows.length,sizes.length);
+ for(const row of [...rows,...metrics,...coaching])assert.equal(row.split,row.width>row.height,JSON.stringify(row));
  for(const row of rows)assert.ok(row.fit&&row.chart>0&&row.extra===0&&row.wide===0&&row.bottom<=row.height&&row.headerTop>=0,JSON.stringify(row));
  for(const row of [...metrics,...coaching])assert.ok(row.open&&row.visible,JSON.stringify(row));
  for(const row of collapsed)assert.ok(row.fit&&row.extra===0&&row.scroll===0,JSON.stringify(row));

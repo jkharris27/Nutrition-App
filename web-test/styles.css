@@ -412,13 +412,14 @@ main[data-fit=tight] #compositionGrid .compositionMetric{min-height:44px;padding
 main[data-fit=tight] #workout .days .day{min-height:40px}
 main[data-fit=tight] .fuel-next,main[data-fit=tight] #compositionGrid{margin-block:1px}
 main[data-fit=tight] .waterButtons{margin-top:2px}
+#healthAction:not([hidden]){padding:6px 10px;min-height:38px;margin:0 0 6px;font-size:14px;color:var(--accent)}
 @media(min-aspect-ratio: 3/2) and (max-height:600px){
- main[data-fit]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:1100px;column-gap:8px;align-content:start}
- main[data-fit]>header,main[data-fit]>:not(.card){grid-column:1/-1}
- main[data-fit] #fueling{grid-area:2/1}
- main[data-fit] #steps{grid-area:2/2}
- main[data-fit] #workout{grid-area:3/1}
- main[data-fit] #coaching{grid-area:3/2}
+ main:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:1100px;column-gap:8px;align-content:start}
+ main:not([hidden])>header,main:not([hidden])>:not(.card){grid-column:1/-1}
+ main:not([hidden]) #fueling{grid-area:2/1}
+ main:not([hidden]) #steps{grid-area:2/2}
+ main:not([hidden]) #workout{grid-area:3/1}
+ main:not([hidden]) #coaching{grid-area:3/2}
 }
 
 /* Rotate a separate layer and blend prepainted gradients using opacity. */

@@ -53,5 +53,32 @@ for(const path of ['../app.js','../web-test/app.js']){
  env.document.removeEventListener=()=>{};
  env.requestHealth=action=>{calls.push(action);env.callback({detail:true})};
  await refresh();assert.ok(calls.includes('refresh'));
+ env.syncPair=run('partner');
+ env.requestHealth=()=>env.callback({detail:{ok:false,message:'Health Connect needs access to Steps.'}});
+ await refresh();assert.equal(env.message,'Health Connect needs access to Steps.');
+ const actions=[],bridge={postMessage:m=>actions.push(JSON.parse(m).action)},events=[];
+ Object.assign(env,{window:{ThriveHealth:bridge},routine:{days:{}},today:()=>'2026-12-22',
+   CustomEvent:class{constructor(type,opt){this.type=type;this.detail=opt.detail}}});
+ env.document.dispatchEvent=e=>events.push(e.detail);
+ vm.runInNewContext(cut('const healthBridge=window.ThriveHealth;', 'setupComposition();setupMetricPanels();'),env);
+ const receive=msg=>bridge.onmessage({data:JSON.stringify(msg)});
+ assert.match($('dailyHealthStatus').textContent,/Checking/);
+ receive({type:'unrelated'});assert.equal(events.length,0);
+ receive({connected:false,needsPermissions:true});assert.equal(events.at(-1).ok,false);
+ assert.equal($('healthAction').hidden,false);$('healthAction').onclick();assert.equal(actions.at(-1),'healthPermissions');
+ receive({connected:true,stepsAllowed:false,type:'stepsSync'});assert.match($('dailyHealthStatus').textContent,/Steps/);
+ receive({connected:true,stepsAllowed:true,type:'stepsSync',status:'No steps available yet'});
+ assert.equal(events.at(-1).ok,true);assert.match($('dailyHealthStatus').textContent,/No new step/);
+ receive({type:'healthDelay',status:'Health Connect took too long.'});$('healthAction').onclick();assert.equal(actions.at(-1),'refresh');
+ receive({connected:true,steps:0});assert.equal($('dailyHealthStatus').hidden,true);assert.equal($('healthAction').hidden,true);
+ receive({type:'unrelated',status:'not health'});assert.equal($('dailyHealthStatus').hidden,true);
 }
 console.log('PASS manual entry, Ready to fuel, suggestion filtering, connected refresh and retry reporting')
+
+const manifest=readFileSync(new URL('../android/app/src/main/AndroidManifest.xml',import.meta.url),'utf8');
+const config=manifest.match(/<activity android:name="\.MainActivity"[^>]*android:configChanges="([^"]+)"/)[1].split('|');
+for(const field of ['orientation','screenSize','screenLayout','smallestScreenSize'])assert.ok(config.includes(field));
+const activity=readFileSync(new URL('../android/app/src/main/java/com/thrivestride/app/MainActivity.kt',import.meta.url),'utf8');
+const rotate=activity.slice(activity.indexOf('override fun onConfigurationChanged'),activity.indexOf('private fun openHealthPermissions'));
+assert.match(rotate,/web\.invalidate\(\)/);assert.doesNotMatch(rotate,/loadUrl|recreate\(|reload\(/);
+console.log('PASS: Android rotation, Health Connect permissions, empty step results, timeouts, and retry.');

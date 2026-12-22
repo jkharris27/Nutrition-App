@@ -3543,19 +3543,38 @@ $('scanLog').onclick=()=>finishFoodScan('log');$('scanSave').onclick=()=>finishF
 
 const healthBridge=window.ThriveHealth;
 function requestHealth(action){if(!healthBridge){$('healthStatus').textContent='Install the native Android app to sync steps, weight and body fat.';return}try{healthBridge.postMessage(JSON.stringify({action}))}catch(e){$('healthStatus').textContent='Health Connect is unavailable.';renderDashboardHealthStatus({connected:false,status:'Health Connect is unavailable.'})}}
-// Keep routine sync diagnostics in Settings, not on the main dashboard.
-function renderDashboardHealthStatus(data){
- const el=$('dailyHealthStatus'),status=String(data.status||'');
- if(data.connected===true){
-  const valid=Number.isInteger(data.steps)&&data.steps>=0&&data.steps<=200000;
-  el.hidden=valid;
-  el.textContent=valid?'':(/permission/i.test(status)&&/steps permission/i.test(status)?'Steps permission missing. Check Settings.':'Steps not refreshed. Showing last available count.');
-  return;
+// Never infer revoked access from a slow read, no steps or unrelated native messages.
+function dashboardHealthState(data){
+ const status=String(data.status||'');
+ if(data.type==='healthDelay')return {text:status,action:'refresh',label:'Retry Health Connect'};
+ if(data.needsPermissions||data.stepsAllowed===false||/steps permission missing/i.test(status)){
+  const text=data.connected?'Health Connect needs access to Steps.':'Health Connect access is off for Fuel Forward.';
+  return {text,action:'healthPermissions',label:'Manage permissions'};
  }
- el.hidden=false;
- el.textContent=/unavailable|could not be read/i.test(status)?'Health Connect unavailable. Check Settings to reconnect.':'Connect Health Connect in Settings to sync current data.';
+ if(!data.connected){
+  if(/unavailable|could not be read/i.test(status))return {text:status,action:'refresh',label:'Retry Health Connect'};
+  return {text:'Connect Health Connect to sync steps and body metrics.',action:'connect',label:'Connect Health Connect'};
+ }
+ if(Number.isInteger(data.steps)&&data.steps>=0&&data.steps<=200000)return {text:''};
+ if(/steps could not sync/i.test(status))return {text:'Health Connect could not refresh steps.',action:'refresh',label:'Retry Health Connect'};
+ return {text:'Health Connect is connected. No new step count yet.'};
 }
-function applyHealthResult(data){if(!data||typeof data!=='object')return;$('healthStatus').title=String(data.status||'Health Connect').slice(0,300);$('healthStatus').textContent=data.connected?'Health Connect connected.':String(data.status||'Health Connect').slice(0,150);$('healthRefresh').hidden=!data.connected;renderDashboardHealthStatus(data);
+function renderDashboardHealthStatus(data){
+ const el=$('dailyHealthStatus'),button=$('healthAction'),view=dashboardHealthState(data);
+ el.hidden=!view.text;el.textContent=view.text;
+ button.hidden=!view.action;
+ button.onclick=view.action?()=>requestHealth(view.action):null;
+ if(view.action)button.textContent=view.label;
+}
+function applyHealthResult(data){
+ if(!data||typeof data!=='object'||(typeof data.connected!=='boolean'&&data.type!=='healthDelay'))return;
+ const view=dashboardHealthState(data);
+ $('healthStatus').title=String(data.status||'Health Connect').slice(0,300);
+ $('healthStatus').textContent=view.text||'Health Connect connected.';
+ renderDashboardHealthStatus(data);
+ if(data.type==='healthDelay')return;
+ $('healthRefresh').hidden=!data.connected;
+ if(data.type==='stepsSync'&&!Number.isInteger(data.steps))return;
  if(typeof data.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.date)){
  let d=foodDay(data.date);
  if(Number.isInteger(data.steps)&&data.steps>=0&&data.steps<=200000){d.steps=data.steps;d.stepSource='Health Connect';d.stepsReadAt=Number.isFinite(data.stepsReadAt)?data.stepsReadAt:Date.now();d.stepsDataOrigin=typeof data.stepsDataOrigin==='string'?data.stepsDataOrigin:'Health Connect';rememberAdaptiveSteps(data.date,d.steps,d.stepsReadAt);}
@@ -3578,7 +3597,15 @@ function applyHealthResult(data){if(!data||typeof data!=='object')return;$('heal
  routineSave();renderRoutine();
  }
 }
-if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){finishNativeUpdate(msg.status);}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){return}else if(msg.type==='foodScanCapability'||msg.type==='foodScanResult'||msg.type==='foodBarcodeResult'||msg.type==='foodMealEstimate'||msg.type==='foodNameSearchResult'||msg.type==='foodPortionsResult'){applyFoodScan(msg)}else {applyHealthResult(msg);if(typeof msg.connected==='boolean')document.dispatchEvent(new CustomEvent('ff-health-read',{detail:msg.connected}))}}catch(err){}};$('healthStatus').textContent='Connect to sync steps and body metrics.';$('dailyHealthStatus').textContent='Connect Health Connect in Settings to sync measurements.';$('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';}else{$('dailyHealthStatus').hidden=true;}
+if(healthBridge){$('healthConnect').hidden=false;healthBridge.onmessage=e=>{try{const msg=JSON.parse(e.data);if(msg.type==='update'){finishNativeUpdate(msg.status);}else if(msg.type==='fuelAlarmStatus'){applyFuelAlarmStatus(msg)}else if(msg.type==='suggestionResult'){return}else if(msg.type==='foodScanCapability'||msg.type==='foodScanResult'||msg.type==='foodBarcodeResult'||msg.type==='foodMealEstimate'||msg.type==='foodNameSearchResult'||msg.type==='foodPortionsResult'){applyFoodScan(msg)}else if(typeof msg.connected==='boolean'||msg.type==='healthDelay'){
+  applyHealthResult(msg);
+  const info=dashboardHealthState(msg);
+  document.dispatchEvent(new CustomEvent('ff-health-read',{detail:{ok:!info.action,message:info.text}}));
+ }}catch(err){}};
+ $('healthStatus').textContent='Checking Health Connect…';
+ $('dailyHealthStatus').textContent='Checking Health Connect…';
+ $('dailyHealthStatus').hidden=routine.days[today()]?.stepSource==='Health Connect';
+}else{$('dailyHealthStatus').hidden=true;}
 $('healthConnect').onclick=()=>requestHealth('connect');$('healthRefresh').onclick=()=>requestHealth('refresh');
 setupComposition();setupMetricPanels();wireSectionToggle($('coachExpand'),$('coachDetails'));if(healthBridge)alarmBridge('fuelAlarmStatus');else $('fuelNotifyStatus').textContent='Browser reminders require the app to remain active.';renderRoutine();fuelTick();setInterval(fuelTick,1000);if(healthBridge){requestHealth('foodScanCapability');requestHealth('refresh');setInterval(()=>{if(!document.hidden)requestHealth('refresh')},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestHealth('refresh')})};document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderRoutine();fuelTick()}});
 
@@ -4661,7 +4688,7 @@ function mergeRecords(base,local,remote){
  }
  function nativeRefresh(){
   return new Promise(resolve=>{
-   const timer=setTimeout(()=>done(false),16000);
+   const timer=setTimeout(()=>done({ok:false,message:'Health Connect is still syncing.'}),16000);
    function done(ok){clearTimeout(timer);document.removeEventListener('ff-health-read',handle);resolve(ok)}
    function handle(e){done(e.detail)}
    document.addEventListener('ff-health-read',handle);requestHealth('refresh')
@@ -4682,18 +4709,21 @@ function mergeRecords(base,local,remote){
   if(native)tasks.push(['Health Connect',nativeRefresh]);
   else if(!$('googleRefresh').hidden&&$('googleRefresh').onclick)tasks.push(['Google Health',()=>$('googleRefresh').onclick()]);
   if(pair)tasks.push(['Partner',()=>waitForIdle(()=>running,syncPair)]);
-  const missed=[];
+  const missed=[];let healthMessage='';
   async function check([label,action]){
    let timer;
    try{
     const ok=await Promise.race([action(),new Promise(resolve=>{timer=setTimeout(()=>resolve(false),20000)})]);
-    if(!ok)missed.push(label)
+    if(label==='Health Connect'&&ok&&typeof ok==='object'){
+     if(!ok.ok)healthMessage=ok.message||'Health Connect did not refresh.';
+    }else if(!ok)missed.push(label)
    }catch{missed.push(label)}finally{clearTimeout(timer)}
   }
   try{
    if(config)await check(['Records',()=>waitForIdle(()=>busy,()=>sync())]);
    await Promise.all(tasks.map(check));renderRoutine();fuelTick();
-   toast(missed.length?'Still pending or unavailable · '+missed.join(', '):'✓ Refreshed · '+tasks.map(t=>t[0]).concat(config?['Records']:[]).join(', '))
+   const report=[healthMessage,missed.length?'Still pending or unavailable · '+missed.join(', '):''].filter(Boolean).join(' ');
+   toast(report||'✓ Refreshed · '+tasks.map(t=>t[0]).concat(config?['Records']:[]).join(', '))
   }finally{refreshButton.disabled=false;refreshButton.removeAttribute('aria-busy')}
  };
  // QRCode by Kazuhiko Arase (MIT), bundled from qrcode-terminal, modified for local browser use.

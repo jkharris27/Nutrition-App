@@ -9,8 +9,8 @@ android {
         applicationId = "com.thrivestride.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1014003
-        versionName = "1.14.3"
+        versionCode = 1014004
+        versionName = "1.14.4"
     }
     buildTypes {
         getByName("debug") {
@@ -34,6 +34,7 @@ tasks.named("preBuild").configure { dependsOn(copyWebAssets) }
 dependencies {
     implementation("com.google.android.gms:play-services-wearable:19.0.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.1")
     implementation("androidx.webkit:webkit:1.13.0")

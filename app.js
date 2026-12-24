@@ -1556,6 +1556,11 @@ function syncFuelAlarm(force=false){
   ...mealCounts(d.fuel),first:preferredForDay(tomorrow)[0],exact:routine.exactFuelTimer===true};
  if(webAlarmTarget&&webAlarmTarget!==next){if($('fuelAlarmDialog').open)$('fuelAlarmDialog').close();webAlarmTarget=0}
  if(nativeFuelAlarms){
+  // Keep recent meal times on the phone for delayed watch taps, even after midnight.
+  const since=iso(add(parse(today()),-7));
+  p.mealHistory=Object.fromEntries(Object.entries(routine.days).filter(([date,d])=>
+    date>=since&&Array.isArray(d?.fuel)&&d.fuel.length).map(([date,d])=>
+    [date,d.fuel.map(({time,type})=>({time,type}))]));
   p.watchSnacks=watchFavorites();
   p.recentSnacks=d.snacks.filter(x=>x.time>=(d.fuel.at(-1)?.time||0)&&x.time<=now).sort((a,b)=>a.time-b.time)
    .map(({time,quantity,grams,calories,protein,fat})=>({time,quantity,grams,calories,protein,fat}));

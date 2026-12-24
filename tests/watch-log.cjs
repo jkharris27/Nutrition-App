@@ -62,3 +62,22 @@ const ackSnack=acks.length;
 log([{...snack,id:"92345678-1234-1234-1234-123456789012",quantity:0}]);
 assert.equal(acks.length,ackSnack);
 console.log("PASS: favorite serving, private fields, missing nutrition, snack count and duplicate protection.");
+
+// Reconnect after midnight with a newer phone entry and a repeated watch batch.
+const earlier={...one,id:"a2345678-1234-1234-1234-123456789012",time:one.time-9000000};
+log([earlier,one]);log([earlier]);
+assert.deepEqual(saved.days[day].fuel.map(e=>e.time),[earlier.time,one.time]);
+assert.equal(saved.days[tomorrow].fuel.length,1);
+let schedule;
+Object.assign(ctx,{activeFoodDate:()=>tomorrow,nextFuel:()=>Date.now()+100000,
+ today:()=>tomorrow,iso:x=>x,parse:x=>x,add:(d,n)=>n<0?'2026-12-15':'2026-12-23',
+ nextName:()=>'meal',fuelCheckinText:()=>'',optionalLongDayFueling:()=>false,
+ preferredForDay:()=>[360],mealCounts:()=>({fuel:0,lean:1}),webAlarmTarget:0,
+ nativeFuelAlarms:true,alarmBridge:(name,data)=>{schedule=data}});
+ctx.routine.fuelAlerts={};
+ctx.routine.days['2026-12-10']={fuel:[one]};
+vm.runInNewContext(code('function syncFuelAlarm(','window.ffRefreshFuelCheckin='),ctx);
+ctx.syncFuelAlarm(true);
+assert.deepEqual(Object.keys(schedule.mealHistory).sort(),[day,tomorrow]);
+assert.deepEqual(JSON.parse(JSON.stringify(schedule.mealHistory[day][0])),{time:earlier.time,type:'fuel'});
+console.log("PASS: late offline fueling, chronological history and minimal phone duplicate checks.");

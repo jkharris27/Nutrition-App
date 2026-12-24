@@ -26,6 +26,12 @@ import java.util.Locale
 internal object Timer {
     fun prefs(c: Context) = c.getSharedPreferences("ff-timer",Context.MODE_PRIVATE)
     fun receive(c: Context, item: DataItem) {
+        val path = item.uri.path ?: return
+        if (path.startsWith("/ff/v1/fuel-result/")) {
+            val data = DataMapItem.fromDataItem(item).dataMap
+            Handler(Looper.getMainLooper()).post { FuelQueue.receipt(c.applicationContext,path,data) }
+            return
+        }
         if (item.uri.path == "/ff/v1/coach") {
             CoachService.receive(c,DataMapItem.fromDataItem(item).dataMap)
             return
@@ -35,6 +41,7 @@ internal object Timer {
         val token = data.getString("token") ?: return
         val host = item.uri.host ?: return
         prefs(c).edit().putString("token",token).putString("host",host)
+            .putString("phone",data.getString("phone"))
             .putLong("target",data.getLong("target")).putBoolean("optional",data.getBoolean("optional"))
             .putInt("actionsVersion",data.getInt("actionsVersion"))
             .putLong("fallback",data.getLong("fallback")).apply()
@@ -65,6 +72,7 @@ class WatchActivity : Activity() {
     private val width get() = (diameter*.37f).toInt()
     private val height get() = (diameter*.215f).toInt().coerceIn(40,52)
     private var countdown: TextView? = null
+    private var syncLabel: TextView? = null
     private var busy = false
     private fun dp(v: Int) = (v*resources.displayMetrics.density).toInt()
     private fun token() = Timer.prefs(this).getString("token","").orEmpty()
@@ -77,11 +85,17 @@ class WatchActivity : Activity() {
                 seconds <= 0 -> if (Timer.prefs(this@WatchActivity).getBoolean("optional",false)) "Optional" else "Due now"
                 else -> String.format(Locale.US,"Next  %d:%02d:%02d",seconds/3600,seconds/60%60,seconds%60)
             }
+            syncLabel?.let {
+                val status = FuelQueue.status(this@WatchActivity)
+                it.text = status
+                it.visibility = if (status.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+            }
             handler.postDelayed(this,1000)
         }
     }
     private fun panel(scroll: Boolean=false): LinearLayout {
         countdown=null
+        syncLabel=null
         val box=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             gravity=Gravity.CENTER
@@ -127,6 +141,7 @@ class WatchActivity : Activity() {
         val bottom=row(box)
         button(bottom,"Water","#65DCF4") { water() }
         button(bottom,"Snack","#FFCC74") { snacks() }
+        syncLabel=line(box,FuelQueue.status(this),11f)
     }
     private fun water() {
         val box=panel()
@@ -196,6 +211,23 @@ class WatchActivity : Activity() {
         if (busy) return
         val p=Timer.prefs(this)
         val host=p.getString("host","").orEmpty()
+        if (kind=="fuel" && !p.getString("phone",null).isNullOrBlank()) {
+            // An exported activity must never log an arbitrary launch intent.
+            // The tile supplies the current token. A stale tile opens the app.
+            if (auth.isBlank() || auth!=token()) return home()
+            busy=true
+            val error=FuelQueue.add(applicationContext)
+            if (error!=null) {
+                message(error)
+                handler.postDelayed({ busy=false;home() },2200)
+                return
+            }
+            val box=panel()
+            line(box,"Fueling",17f)
+            syncLabel=line(box,FuelQueue.status(this),14f)
+            handler.postDelayed({ finish() },3000)
+            return
+        }
         if (host.isBlank() || auth.isBlank()) return message("Open Fuel Forward on your phone once.")
         if (auth!=token()) return message("Timer changed. Try again.")
         if (kind!="fuel" && kind!="lean" && p.getInt("actionsVersion",0)<2)
@@ -228,7 +260,11 @@ class WatchActivity : Activity() {
             Timer.refresh(applicationContext)
         }
     }
-    override fun onResume() { super.onResume();tick.run() }
+    override fun onResume() {
+        super.onResume()
+        if (!busy) FuelQueue.retry(applicationContext)
+        tick.run()
+    }
     override fun onPause() { handler.removeCallbacks(tick);super.onPause() }
     override fun onDestroy() { handler.removeCallbacksAndMessages(null);super.onDestroy() }
 }

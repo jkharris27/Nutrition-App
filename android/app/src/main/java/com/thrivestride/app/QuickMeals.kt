@@ -5,6 +5,8 @@ import android.os.Handler
 import android.os.Looper
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.TaskCompletionSource
+import com.google.android.gms.wearable.DataEvent
+import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
@@ -38,6 +40,13 @@ internal object QuickMeals {
     private fun prefs(c: Context) = c.getSharedPreferences("quick-meals-v1", Context.MODE_PRIVATE)
     private fun state(c: Context) = JSONObject(prefs(c).getString("state", null) ?: "{}")
     private fun save(c: Context, s: JSONObject) = prefs(c).edit().putString("state", s.toString()).commit()
+    // A phone installation survives timer changes, but never a reset or reinstall.
+    fun phoneKey(c: Context): String {
+        val p = prefs(c)
+        return p.getString("phoneKey",null) ?: UUID.randomUUID().toString().also {
+            check(p.edit().putString("phoneKey",it).commit())
+        }
+    }
     var wake: (() -> Unit)? = null
     fun pending(c: Context): JSONArray = state(c).optJSONArray("events") ?: JSONArray()
     fun hasPending(c: Context) = pending(c).length() > 0
@@ -71,8 +80,8 @@ internal object QuickMeals {
         if (s.optJSONObject("alarm")?.optJSONArray("watchSnacks")?.toString() != m.optJSONArray("watchSnacks")?.toString())
             s.put("favoritesVersion",UUID.randomUUID().toString())
         s.put("plan", plan).put("alarm", m)
-        val updateWatch = changed || !s.has("sentActionsV2")
-        s.put("sentActionsV2",true)
+        val updateWatch = changed || !s.has("sentActionsV3")
+        s.put("sentActionsV3",true)
         if (changed || prefs(c).getString("state", null) != s.toString()) save(c,s)
         FuelAlarms.sync(c,m)
         if (updateWatch) publish(c,s)
@@ -91,13 +100,15 @@ internal object QuickMeals {
         val s = state(c)
         if (hasPending(c)) s.optJSONObject("alarm")?.let { FuelAlarms.sync(c,it) }
         publish(c,s)
+        runCatching { WatchFuel.restore(c.applicationContext) }
     }
     fun token(c: Context) = state(c).optString("token","")
     private fun publish(c: Context, s: JSONObject) {
         val alarm = s.optJSONObject("alarm") ?: return
         runCatching {
             val req = PutDataMapRequest.create("/ff/v1/timer")
-            req.dataMap.putInt("actionsVersion", 2)
+            req.dataMap.putInt("actionsVersion", 3)
+            req.dataMap.putString("phone",phoneKey(c))
             req.dataMap.putLong("target", alarm.optLong("target"))
             req.dataMap.putString("token", s.getString("token"))
             req.dataMap.putBoolean("optional",alarm.optString("kind") == "optional")
@@ -201,7 +212,7 @@ internal object QuickMeals {
     fun watch(c: Context, data: JSONObject, at: Long): String {
         val kind = data.getString("kind")
         val token = data.getString("token")
-        if (kind=="fuel" || kind=="lean") return log(c,kind,token)
+        if (kind=="fuel" || kind=="lean") return log(c,kind,token,at=at)
         val s = state(c)
         if (token.isBlank() || token!=s.optString("token")) {
             publish(c,s)
@@ -214,30 +225,92 @@ internal object QuickMeals {
         }
     }
 
-    fun log(c: Context, kind: String, token: String, reminder: Long? = null): String {
+    // A null result leaves the tap on the watch for retry. A successful
+    // receipt is committed in the same transaction as the pending phone event.
+    fun fueling(c: Context, tap: FuelTap): String? {
         val s = state(c)
-        val now = System.currentTimeMillis()
+        if (!s.has("plan") || !s.has("alarm")) return null
+        val result = log(c,"fuel",s.getString("token"),at=tap.time,tap=tap)
+        return if (result.startsWith("Save failed")) null else result
+    }
+
+    fun log(c: Context, kind: String, token: String, reminder: Long? = null,
+            at: Long = System.currentTimeMillis(), tap: FuelTap? = null): String {
+        val s = state(c)
+        val result = prepare(s,kind,token,reminder,at,tap,System.currentTimeMillis())
+        if (result=="Replay") return "Saved"
+        if (result.startsWith("Timer changed")) publish(c,s)
+        if (result!="History" && result!="New") return result
+        if (!save(c,s)) return "Save failed. Check phone"
+        if (result=="New") {
+            val alarm = s.getJSONObject("alarm")
+            val plan = s.getJSONObject("plan")
+            val fuel = plan.getInt("fuel")
+            val lean = plan.getInt("lean")
+            val label = alarm.getString("kind")
+            FuelAlarms.sync(c,alarm)
+            FuelForwardWidget.quickUpdate(c,plan.getString("local"),fuel,lean,
+                if(lean>=2 && fuel>=4) 0L else alarm.getLong("target"),label=="optional",label)
+            publish(c,s)
+        }
+        wake?.invoke()
+        return "Saved"
+    }
+
+    // Only mutate a private snapshot. The caller commits the log, replay ID
+    // and schedule together before updating the widget or replying.
+    fun prepare(s: JSONObject, kind: String, token: String, reminder: Long?,
+                now: Long, tap: FuelTap?, received: Long): String {
+        if (tap!=null) {
+            val recent = s.optJSONArray("watchFuelIds") ?: JSONArray()
+            if ((0 until recent.length()).any { recent.optString(it)==tap.id }) return "Replay"
+            if (!WatchFuel.validTime(tap.time,received)) return "Check date on phone"
+        }
         val plan = s.optJSONObject("plan") ?: return "Open Fuel Forward on phone"
         val alarm = s.getJSONObject("alarm")
         if (token.isBlank() || token != s.optString("token")) {
-            publish(c,s)
             return "Timer changed. Check phone"
         }
         if (reminder != null && (reminder != alarm.optLong("target") &&
                     reminder != alarm.optLong("fallbackTarget") || now !in (reminder-16*60000L)..(reminder+40*60000L)))
             return "Reminder expired"
-        val zone = ZoneId.systemDefault()
+        val zone = tap?.zone ?: ZoneId.systemDefault()
         val local = Instant.ofEpochMilli(now).atZone(zone)
         val date = local.toLocalDate()
         val last = plan.optLong("last")
-        if (now - last < 60000L) return "Already logged. Check phone"
-        val carry = now-last < 14400000L && plan.optBoolean("carry") && date.toString() == plan.optString("local")
+        val history = alarm.optJSONObject("mealHistory") ?: JSONObject()
+        val times = history.keys().asSequence().flatMap { key ->
+            val meals = history.getJSONArray(key)
+            (0 until meals.length()).asSequence().map { meals.getJSONObject(it).optLong("time") }
+        }.toList()
+        if ((tap==null && now-last<60000L) || WatchFuel.duplicate(now,times+last))
+            return "Already logged. Check phone"
+        val carry = now-last in 0L until 14400000L && plan.optBoolean("carry") && date.toString() == plan.optString("local")
         val same = date.toString() == plan.optString("day") || carry
         val day = if (same) plan.getString("day") else date.toString()
-        var fuel = if (same) plan.optInt("fuel") else 0
-        var lean = if (same) plan.optInt("lean") else 0
+        val meals = history.optJSONArray(day) ?: JSONArray()
+        fun count(type: String) = (0 until meals.length()).count { meals.getJSONObject(it).optString("type")==type }
+        var fuel = if (same) plan.optInt("fuel") else count("fuel")
+        var lean = if (same) plan.optInt("lean") else count("lean")
         if (!QuickTiming.allowed(kind,fuel,lean)) return "Confirm extra meal on phone"
+        val events = s.optJSONArray("events") ?: JSONArray()
+        events.put(JSONObject().put("id",tap?.id ?: token).put("day",day).put("time",now)
+            .put("zone",zone.id).put("localDate",date.toString()).put("type",kind))
+        s.put("events",events)
+        history.put(day,meals.put(JSONObject().put("time",now).put("type",kind)))
+        alarm.put("mealHistory",history)
+        if (tap!=null) {
+            val recent = s.optJSONArray("watchFuelIds") ?: JSONArray()
+            recent.put(tap.id)
+            while (recent.length()>128) recent.remove(0)
+            s.put("watchFuelIds",recent)
+        }
         if (kind == "fuel") fuel++ else lean++
+        // Import an older tap into history without replacing a newer countdown.
+        if (tap!=null && (now<last || (!same && day<plan.optString("day")))) {
+            if (same) plan.put("fuel",fuel)
+            return "History"
+        }
         val optional = fuel >= 5 && lean == 1
         val complete = lean >= 2 && fuel >= 4
         val morning = date.plusDays(1).atStartOfDay().plusMinutes(plan.getLong("first")).atZone(zone).toInstant().toEpochMilli()
@@ -248,20 +321,20 @@ internal object QuickMeals {
             .put("checkin","").put("fallbackCheckin","")
         plan.put("fuel",fuel).put("lean",lean).put("day",day).put("last",now).put("local",date.toString())
             .put("carry",carry && !complete && !optional)
-        val events = s.optJSONArray("events") ?: JSONArray()
-        events.put(JSONObject().put("id",token).put("day",day).put("time",now)
-            .put("zone",zone.id).put("localDate",date.toString()).put("type",kind))
-        s.put("events",events).put("token",UUID.randomUUID().toString())
-        if (!save(c,s)) return "Save failed. Check phone"
-        FuelAlarms.sync(c,alarm)
-        FuelForwardWidget.quickUpdate(c,date.toString(),fuel,lean,if(complete) 0L else target,optional,label)
-        publish(c,s)
-        wake?.invoke()
-        return "Saved"
+        s.put("token",UUID.randomUUID().toString())
+        return "New"
     }
 }
 
 class WatchRequests : WearableListenerService() {
+    override fun onDataChanged(events: DataEventBuffer) {
+        val main = Handler(Looper.getMainLooper())
+        for (event in events) if (event.type==DataEvent.TYPE_CHANGED) {
+            val process = WatchFuel.receive(applicationContext,event.dataItem) ?: continue
+            main.post { process() }
+        }
+    }
+
     override fun onRequest(nodeId: String, path: String, request: ByteArray): Task<ByteArray> {
         val task = TaskCompletionSource<ByteArray>()
         Handler(Looper.getMainLooper()).post {

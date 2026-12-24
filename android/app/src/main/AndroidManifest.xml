@@ -29,6 +29,10 @@
         </receiver>
         <service android:name=".WatchRequests" android:exported="true">
             <intent-filter>
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+                <data android:scheme="wear" android:host="*" android:path="/ff/v1/fuel" />
+            </intent-filter>
+            <intent-filter>
                 <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
                 <data android:scheme="wear" android:host="*" android:path="/ff/v1/log" />
             </intent-filter>

@@ -27,6 +27,14 @@ internal object Timer {
     fun prefs(c: Context) = c.getSharedPreferences("ff-timer",Context.MODE_PRIVATE)
     fun receive(c: Context, item: DataItem) {
         val path = item.uri.path ?: return
+        if (path=="/ff/v1/partner") {
+            val data=DataMapItem.fromDataItem(item).dataMap
+            prefs(c).edit().putString("partnerPhone",data.getString("phone"))
+                .putString("partner",data.getString("partner"))
+                .putString("shareEvent",data.getString("event"))
+                .putString("shareStage",data.getString("stage")).apply()
+            return
+        }
         if (path.startsWith("/ff/v1/fuel-result/")) {
             val data = DataMapItem.fromDataItem(item).dataMap
             Handler(Looper.getMainLooper()).post { FuelQueue.receipt(c.applicationContext,path,data) }
@@ -121,7 +129,7 @@ class WatchActivity : Activity() {
         box.addView(r,-2,-2)
         return r
     }
-    private fun button(box: LinearLayout,name: String,color: String,w: Int=width,action: ()->Unit) {
+    private fun button(box: LinearLayout,name: String,color: String,w: Int=width,hold: (() -> Unit)?=null,action: ()->Unit) {
         val b=Button(this).apply {
             isAllCaps=false;text=name;textSize=13f;minHeight=dp(this@WatchActivity.height);minWidth=0
             minimumWidth=0;minimumHeight=dp(this@WatchActivity.height)
@@ -129,6 +137,10 @@ class WatchActivity : Activity() {
             background=GradientDrawable().apply { cornerRadius=dp(23).toFloat();setColor(Color.parseColor(color)) }
             setPadding(dp(3),dp(4),dp(3),dp(4))
             setOnClickListener { if (!busy) action() }
+            if (hold!=null) setOnLongClickListener {
+                if (!busy) hold()
+                true
+            }
         }
         box.addView(b,LinearLayout.LayoutParams(dp(w),-2).apply { setMargins(dp(2),dp(2),dp(2),dp(2)) })
     }
@@ -136,12 +148,28 @@ class WatchActivity : Activity() {
         val box=panel()
         countdown=line(box,"Next",13f)
         val top=row(box)
-        button(top,"Fueling","#89E5B5") { send("fuel") }
+        button(top,"Fueling","#89E5B5",hold={ shareFuel() }) { send("fuel") }
         button(top,"Lean &\nGreen","#A3D6FF") { send("lean") }
         val bottom=row(box)
         button(bottom,"Water","#65DCF4") { water() }
         button(bottom,"Snack","#FFCC74") { snacks() }
         syncLabel=line(box,FuelQueue.status(this),11f)
+    }
+    private fun shareFuel(expected: String=FuelQueue.partner(this)) {
+        if (expected.isEmpty() || expected!=FuelQueue.partner(this)) {
+            message("Check Partner Sync on your phone.")
+            handler.postDelayed({ home() },2400)
+            return
+        }
+        send("fuel",partner=expected)
+    }
+    private fun fuelOptions() {
+        val box=panel()
+        val pair=FuelQueue.partner(this)
+        line(box,"Fueling",14f)
+        button(box,"Just me","#89E5B5",width*2-15) { send("fuel") }
+        if (pair.isNotEmpty()) button(box,"Log for both","#A3D6FF",width*2-15) { shareFuel(pair) }
+        else button(box,"Cancel","#CDDAE0",width*2-25) { finish() }
     }
     private fun water() {
         val box=panel()
@@ -195,11 +223,11 @@ class WatchActivity : Activity() {
             savedInstanceState!=null -> home()
             face=="FaceWater" || kind=="water" -> water()
             face=="FaceSnack" || kind=="snack" -> snacks()
-            face=="FaceFuel" || face=="FaceLean" -> {
-                val fuel=face=="FaceFuel"
+            face=="FaceFuel" || (kind=="fuel" && FuelQueue.partner(this).isNotEmpty()) -> fuelOptions()
+            face=="FaceLean" -> {
                 val box=panel()
-                line(box,if(fuel) "Log Fueling?" else "Log Lean & Green?")
-                button(box,"Log now","#89E5B5",width*2-15) { send(if(fuel) "fuel" else "lean") }
+                line(box,"Log Lean & Green?")
+                button(box,"Log now","#89E5B5",width*2-15) { send("lean") }
                 button(box,"Cancel","#CDDAE0",width*2-25) { finish() }
             }
             kind=="fuel" || kind=="lean" -> send(kind,auth=intent.getStringExtra("token").orEmpty())
@@ -207,7 +235,7 @@ class WatchActivity : Activity() {
         }
     }
     private fun message(msg: String) { line(panel(),msg) }
-    private fun send(kind: String,body: JSONObject=JSONObject(),auth: String=token()) {
+    private fun send(kind: String,body: JSONObject=JSONObject(),auth: String=token(),partner: String="") {
         if (busy) return
         val p=Timer.prefs(this)
         val host=p.getString("host","").orEmpty()
@@ -216,18 +244,19 @@ class WatchActivity : Activity() {
             // The tile supplies the current token. A stale tile opens the app.
             if (auth.isBlank() || auth!=token()) return home()
             busy=true
-            val error=FuelQueue.add(applicationContext)
+            val error=FuelQueue.add(applicationContext,partner)
             if (error!=null) {
                 message(error)
                 handler.postDelayed({ busy=false;home() },2200)
                 return
             }
             val box=panel()
-            line(box,"Fueling",17f)
+            line(box,if(partner.isEmpty()) "Fueling" else "For both",17f)
             syncLabel=line(box,FuelQueue.status(this),14f)
             handler.postDelayed({ finish() },3000)
             return
         }
+        if (partner.isNotEmpty()) return message("Open Fuel Forward on phone.")
         if (host.isBlank() || auth.isBlank()) return message("Open Fuel Forward on your phone once.")
         if (auth!=token()) return message("Timer changed. Try again.")
         if (kind!="fuel" && kind!="lean" && p.getInt("actionsVersion",0)<2)

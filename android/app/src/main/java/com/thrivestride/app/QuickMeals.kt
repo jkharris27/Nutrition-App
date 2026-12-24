@@ -230,7 +230,10 @@ internal object QuickMeals {
     fun fueling(c: Context, tap: FuelTap): String? {
         val s = state(c)
         if (!s.has("plan") || !s.has("alarm")) return null
+        if (tap.partner.isNotEmpty() && tap.partner!=PartnerLink.current(c))
+            return "Partner changed. Check phone"
         val result = log(c,"fuel",s.getString("token"),at=tap.time,tap=tap)
+        if (result=="Saved" && tap.partner.isNotEmpty()) PartnerLink.schedule(c,tap)
         return if (result.startsWith("Save failed")) null else result
     }
 
@@ -285,6 +288,13 @@ internal object QuickMeals {
         }.toList()
         if ((tap==null && now-last<60000L) || WatchFuel.duplicate(now,times+last))
             return "Already logged. Check phone"
+        if (tap!=null && tap.partner.isNotEmpty() && history.keys().asSequence().any { key ->
+                val list=history.getJSONArray(key)
+                (0 until list.length()).any { i ->
+                    val entry=list.getJSONObject(i)
+                    entry.optString("type")=="fuel" && kotlin.math.abs(entry.optLong("time")-now)<600000L
+                }
+            }) return "Fueling within 10 min"
         val carry = now-last in 0L until 14400000L && plan.optBoolean("carry") && date.toString() == plan.optString("local")
         val same = date.toString() == plan.optString("day") || carry
         val day = if (same) plan.getString("day") else date.toString()
@@ -294,9 +304,10 @@ internal object QuickMeals {
         var lean = if (same) plan.optInt("lean") else count("lean")
         if (!QuickTiming.allowed(kind,fuel,lean)) return "Confirm extra meal on phone"
         val events = s.optJSONArray("events") ?: JSONArray()
-        events.put(JSONObject().put("id",tap?.id ?: token).put("day",day).put("time",now)
-            .put("zone",zone.id).put("localDate",date.toString()).put("type",kind))
-        s.put("events",events)
+        val event = JSONObject().put("id",tap?.id ?: token).put("day",day).put("time",now)
+            .put("zone",zone.id).put("localDate",date.toString()).put("type",kind)
+        if (tap!=null && tap.partner.isNotEmpty()) event.put("partner",tap.partner)
+        s.put("events",events.put(event))
         history.put(day,meals.put(JSONObject().put("time",now).put("type",kind)))
         alarm.put("mealHistory",history)
         if (tap!=null) {

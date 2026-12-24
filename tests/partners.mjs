@@ -18,7 +18,10 @@ function phone(){
  const dom={},store=new Map(),day={fuel:[],snacks:[],condiments:[]};
  const element=()=>({style:{},dataset:{},append(){},after(){},before(){},addEventListener(){},setAttribute(){},replaceChildren(){},querySelector:element,getContext:()=>({fillRect(){}})});
  const env={routine:{days:{today:day}},fetch,crypto,JSON,TextEncoder,TextDecoder,Response,AbortSignal,atob,btoa,document:{body:element(),createElement:element,addEventListener(){}},window:{},routineKey:'fake',addEventListener(){},setTimeout(){},setInterval(){},clearTimeout(){},$:id=>id==='startupLogo'?null:dom[id]??=element(),localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},confirm:()=>true,phoneZone:()=>'UTC',zoneParts:()=>({date:'2026-12-15'}),today:()=> '2026-12-15',activeFoodDate:()=> '2026-12-15',foodDay:()=>day,routineDay:()=>day,mealCounts:()=>({lean:0,fuel:0}),optionalLongDayFueling:()=>false,routineSave(){},renderRoutine(){},newFoodTime:()=>({time:Date.now()}),persistSuggestions(){},renderSuggestions(){},suggestionStatus(){},suggestionSaved:{items:[]}};
- const api=vm.runInNewContext(block('function recordMeal(','\n')+'\n'+block(" const endpoint='https://fuel-forward-record-sync"," const clone=x=>")+block(' const digest=s=>crypto.subtle.digest',' function apply(value,before)')+';({partnerFood,startPair,shareMeal,syncPair,get:()=>pair,submitIdea,boardStatus})',env);
+ Object.assign(env,{productName:v=>v||'',foodKey:v=>v,retiredSnack:()=>false,favoriteKey:(t,v)=>t+v,
+   scanCatalog:()=>[],catalogFields:x=>x,readMasterCatalog:async()=>new Map(),clearAdaptiveCache(){},alarmBridge(){},alert(){}});
+ const api=vm.runInNewContext(block('function recordMeal(','\n')+'\n'+block(" const endpoint='https://fuel-forward-record-sync"," const clone=x=>")+block(' const digest=s=>crypto.subtle.digest',' // Separate from device and partner sync.')+
+ block(' const pairKey=routineKey',' function showIdea(')+block(' function inviteEncoder(){',' function apply(value,before)')+';({partnerFood,startPair,shareMeal,syncPair,get:()=>pair,submitIdea,boardStatus})',env);
  return {...api,day,dom,env}
 }
 const settle=()=>new Promise(r=>setTimeout(r,60));
@@ -112,3 +115,35 @@ for(const prefix of ['../','../web-test/']){
  assert.match(css,/grid-template-columns:minmax\(0,1fr\) 96px 78px/);
 }
 console.log('PASS direction labels and aligned shared-entry columns on both builds');
+
+// Exercise the real native import, encrypted room and delivery receipt with
+// isolated storage on each phone. Never use a live pairing or service.
+const sender=phone(),receiver=phone(),updates=[];
+sender.startPair(null);await settle();
+receiver.startPair(sender.dom.pairText.textContent);await settle();await sender.syncPair();
+sender.env.window.ThriveHealth={postMessage:s=>updates.push(JSON.parse(s))};
+sender.env.partnerFood=sender.partnerFood;
+vm.runInNewContext(block('window.ffImportMeals=function','function watchFavorites('),sender.env);
+const deliver=sender.env.window.ffImportMeals;
+const privateTap={day:'2026-12-15',localDate:'2026-12-15',zone:'America/Chicago',time:Date.now()-18000000,
+ id:crypto.randomUUID(),type:'fuel'};
+const both={...privateTap,id:crypto.randomUUID(),partner:sender.get().id,time:privateTap.time+9000000};
+offline=true;deliver([privateTap,both]);deliver([privateTap,both]);await settle();
+assert.equal(sender.day.fuel.length,2);
+assert.equal(sender.day.fuel[0].sharedId,undefined);
+assert.equal(sender.get().out.length,1);
+assert.deepEqual(JSON.parse(JSON.stringify(sender.get().out[0])),{
+ by:both.partner,type:'fuel',id:both.id.replaceAll('-',''),time:both.time
+});
+offline=false;await sender.syncPair();await receiver.syncPair();await receiver.syncPair();await sender.syncPair();
+assert.equal(receiver.day.fuel.length,1);
+assert.equal(receiver.day.fuel[0].time,both.time);
+assert.equal(sender.day.fuel[1].sharedId,receiver.day.fuel[0].sharedId);
+assert.deepEqual(updates.filter(x=>x.event===both.id).map(x=>x.stage),['sent','both']);
+deliver([both]);await sender.syncPair();await receiver.syncPair();assert.equal(receiver.day.fuel.length,1);
+const stale={...both,id:crypto.randomUUID(),partner:'a'.repeat(32),time:Date.now()};
+deliver([stale]);await sender.syncPair();await receiver.syncPair();
+assert.equal(sender.get().out.length,0);assert.equal(receiver.day.fuel.length,1);
+assert.equal(sender.day.fuel[2].sharedId,undefined);
+assert.equal(updates.at(-1).stage,'changed');
+console.log('PASS watch private tap, offline share, exact time, replay, partner receipt and changed pairing');

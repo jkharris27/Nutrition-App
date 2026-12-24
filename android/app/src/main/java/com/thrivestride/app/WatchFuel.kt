@@ -11,7 +11,7 @@ import org.json.JSONObject
 import java.time.ZoneId
 import java.util.UUID
 
-internal data class FuelTap(val id: String, val time: Long, val zone: ZoneId)
+internal data class FuelTap(val id: String, val time: Long, val zone: ZoneId, val partner: String = "")
 
 // One persistent DataItem per watch. Read the whole queue so coalesced updates
 // during a disconnection still deliver every tap. Only receipts clear the watch.
@@ -47,7 +47,9 @@ internal object WatchFuel {
                     val e = batch.getJSONObject(i)
                     val id = e.getString("id")
                     require(UUID.fromString(id).toString()==id)
-                    FuelTap(id,e.getLong("time"),ZoneId.of(e.getString("zone")))
+                    val partner = e.optString("partner","")
+                    require(partner.isEmpty() || Regex("[a-f0-9]{32}").matches(partner))
+                    FuelTap(id,e.getLong("time"),ZoneId.of(e.getString("zone")),partner)
                 }.sortedBy { it.time }
                 val results = JSONObject()
                 for (tap in taps) {

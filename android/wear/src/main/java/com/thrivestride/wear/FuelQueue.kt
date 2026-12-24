@@ -17,18 +17,35 @@ internal object FuelQueue {
     private fun pending(c: Context) = JSONArray(Timer.prefs(c).getString("pendingFuel",null) ?: "[]")
     private fun clock(c: Context, at: Long) = DateFormat.getTimeFormat(c).format(Date(at))
 
+    fun partner(c: Context): String {
+        val p=Timer.prefs(c)
+        val phone=p.getString("phone",null) ?: return ""
+        return if (phone==p.getString("partnerPhone",null)) p.getString("partner","").orEmpty() else ""
+    }
+
     fun status(c: Context): String {
         val p = Timer.prefs(c)
         val count = pending(c).length()
         val error = p.getString("fuelError",null)
         if (error!=null) return error
-        if (count>0) return "$count pending sync"
+        if (count>0) return "$count pending phone"
+        val id=p.getString("lastShare",null)
+        if (!id.isNullOrEmpty() && System.currentTimeMillis()-p.getLong("lastTap",0) in 0L..43200000L) {
+            if (p.getString("lastPair",null)!=partner(c)) return "Check partner"
+            if (p.getString("shareEvent",null)!=id) return "Partner queued"
+            return when (p.getString("shareStage",null)) {
+                "sent" -> "Sent to partner"
+                "both" -> "Both synced ✓"
+                "changed" -> "Check partner"
+                else -> "Partner queued"
+            }
+        }
         val last = p.getLong("syncedFuel",0)
         return if (last>0 && System.currentTimeMillis()-last in 0L..43200000L)
-            "Synced " + clock(c,last) else ""
+            "Phone " + clock(c,last) else if (partner(c).isNotEmpty()) "Hold Fueling for both" else ""
     }
 
-    fun add(c: Context): String? {
+    fun add(c: Context,shareWith: String): String? {
         val p = Timer.prefs(c)
         val phone = p.getString("phone",null) ?: return "Open app on phone"
         val q = pending(c)
@@ -37,9 +54,17 @@ internal object FuelQueue {
         if (now-p.getLong("lastTap",0) in 0L until 60000L) return status(c).ifEmpty { "Already logged" }
         if (q.length()>=40) return "Sync with phone first"
         val watch = p.getString("watch",null) ?: UUID.randomUUID().toString()
-        q.put(JSONObject().put("id",UUID.randomUUID().toString()).put("time",now).put("zone",ZoneId.systemDefault().id))
+        val id=UUID.randomUUID().toString()
+        val entry=JSONObject().put("id",id).put("time",now).put("zone",ZoneId.systemDefault().id)
+        if (shareWith.isNotEmpty()) {
+            if (shareWith!=partner(c)) return "Check partner"
+            entry.put("partner",shareWith)
+        }
+        q.put(entry)
         if (!p.edit().putString("watch",watch).putString("fuelPhone",phone)
                 .putString("pendingFuel",q.toString()).putLong("lastTap",now)
+                .putString("lastShare",if (shareWith.isNotEmpty()) id else "")
+                .putString("lastPair",shareWith)
                 .remove("fuelError").commit()) return "Check watch storage"
         publish(c)
         return null

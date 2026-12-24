@@ -9,8 +9,8 @@ android {
         applicationId = "com.thrivestride.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1014004
-        versionName = "1.14.4"
+        versionCode = 1014005
+        versionName = "1.14.5"
     }
     buildTypes {
         getByName("debug") {
@@ -36,6 +36,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     implementation("androidx.activity:activity-ktx:1.10.1")
+    implementation("androidx.work:work-runtime:2.10.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.1")
     implementation("androidx.webkit:webkit:1.13.0")
     implementation("androidx.health.connect:connect-client:1.1.0")

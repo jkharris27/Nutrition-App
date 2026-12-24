@@ -187,10 +187,14 @@ class MainActivity : ComponentActivity() {
         dispatchWidgetAction()
     }
 
+    private var foreground=false
     private val checkQuickMeals: () -> Unit = {
         if (widgetReady && !isDestroyed && !isFinishing && web.url == "$origin/assets/index.html") {
             val events = QuickMeals.pending(this)
-            if (events.length() > 0) {
+            // Background partner jobs own shared taps until the UI resumes.
+            if (events.length() > 0 && (foreground || (0 until events.length()).none {
+                    events.getJSONObject(it).has("partner")
+                })) {
                 web.evaluateJavascript("window.ffImportMeals && window.ffImportMeals(" + events + ")", null)
             }
         }
@@ -724,6 +728,8 @@ class MainActivity : ComponentActivity() {
                             }
                             "fuelAlarmStatus" -> send(FuelAlarms.status(this))
                             "scheduleFuelAlarm" -> QuickMeals.acceptSchedule(this, request)
+                            "watchPartner" -> PartnerLink.configure(this,request)
+                            "watchShareState" -> PartnerLink.progress(this,request.optString("event"),request.optString("stage"))
                             "quickMealsSaved" -> QuickMeals.acknowledge(this, request.optString("id"))
                             "homeWidgetSnapshot" -> if (!QuickMeals.hasPending(this)) {
                                 FuelForwardWidget.save(this, request)
@@ -920,8 +926,14 @@ class MainActivity : ComponentActivity() {
         refresh(true)
     }
 
+    override fun onPause() {
+        foreground=false
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        foreground=true
         checkQuickMeals()
         QuickMeals.restore(this)
         FuelAlarms.restore(this)

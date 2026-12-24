@@ -1536,6 +1536,11 @@ window.ffImportMeals=function(events){
  clearAdaptiveCache();
  try{localStorage.setItem(routineKey,JSON.stringify(routine))}
  catch(e){$('storageWarning').hidden=false;return}
+ // Persist explicit partner requests before releasing the native batch.
+ if(events.some(e=>e.type==='fuel'&&e.partner)){
+  try{if(!partnerFood?.importWatch(events))return}
+  catch{$('storageWarning').hidden=false;return}
+ }
  alarmBridge('quickMealsSaved',{id:events.at(-1).id});
  lastFuelAlarmPayload='';
  renderRoutine();
@@ -4173,7 +4178,7 @@ function mergeRecords(base,local,remote){
  const token=()=>hex(crypto.getRandomValues(new Uint8Array(16)));
  const partnerPane=document.createElement('details');
  partnerPane.innerHTML=`<summary>Partner Sync</summary>
- <p>Tap to log for yourself; hold to log for both. Meal details are shared; photos and notes stay private. Open both apps to sync.</p>
+ <p>Tap to log for yourself; hold to log for both. Meal details are shared; photos and notes stay private. On your watch, hold Fueling to log for both. Open both apps to refresh delivery status.</p>
  <p id="pairMessage" role="status"></p><div id="pairSetup"><p>1. On one phone, show the invitation.</p><button id="pairStart">Show my QR code</button><p>2. On the other phone, scan it.</p><button id="pairScan">Scan partner’s QR code</button>
  <div id="pairCamera" hidden><video id="pairVideo" autoplay muted playsinline style="width:100%;max-height:32vh"></video><button id="pairCancel">Stop camera</button></div>
  <label id="photoLabel">Or choose a QR photo<input id="pairPhoto" type="file" accept="image/*" style="max-width:100%"></label>
@@ -4188,7 +4193,15 @@ function mergeRecords(base,local,remote){
   if($('snackDialog').open&&$('snackDialog').shareWith)$('extraLogged').textContent=s;
   if($('settings').open&&partnerPane.open)$('pairMessage').textContent=s;
   clearTimeout(noticeTimer);notice.textContent=s;notice.hidden=false;noticeTimer=setTimeout(()=>notice.hidden=true,4700)}
+ let publishedPair;
  function pairUI(s){
+  // Keep the partner credential inside the phone. The watch only needs a
+  // pairing identifier, so a delayed gesture cannot target a new partner.
+  const current=pair?.ready?pair.id:'';
+  if(native&&current!==publishedPair){
+   nativeNotify('watchPartner',{partner:current,secret:current?pair.secret:''});
+   publishedPair=current;
+  }
   $('pairMessage').textContent=s;
   $('pairSetup').hidden=!!pair;if(!pair?.ready){$('partnerMissing').replaceChildren();delete $('partnerMissing').dataset.entries}
   $('pairRefresh').hidden=$('pairStop').hidden=!pair;
@@ -4346,7 +4359,34 @@ function mergeRecords(base,local,remote){
   }
   return true
  }
- partnerFood={requestRemoval,queueFood,active:()=>pair?.ready?pair.id:null};
+ function watchProgress(item,stage){
+  if(item.quickId&&item.type==='fuel')nativeNotify('watchShareState',{event:item.quickId,stage});
+ }
+ function importWatch(events){
+  let send=false;
+  for(const e of events){
+   if(e.type!=='fuel'||!e.partner)continue;
+   const meal=foodDay(e.day).fuel.find(x=>x.quickId===e.id);
+   if(!meal||meal.sharedId)continue;
+   if(!pair?.ready||pair.id!==e.partner){
+    watchProgress(meal,'changed');
+    toast('Partner changed. Check your saved fueling.');
+    continue
+   }
+   // The phone worker and WebView use the same ID on retries and handoff.
+   const id=e.id.replaceAll('-','');
+   if(!pair.out.some(x=>x.id===id)&&!pair.seen.includes(id)){
+    if(!enqueue(pair,{id,by:pair.id,type:'fuel',time:e.time}))return false;
+   }
+   meal.sharedId=id;meal.sharedDirection='outgoing';
+   if(pair.seen.includes(id))meal.awaitingPartner=true;else meal.sharePending=true;
+   send=true
+  }
+  write(routineKey,routine);
+  if(send)syncPair();
+  return true
+ }
+ partnerFood={requestRemoval,queueFood,importWatch,active:()=>pair?.ready?pair.id:null};
  function destinationFor(meal){
   const zone=phoneZone(),localDate=zoneParts(meal.time,zone).date;
   const d=foodDay(localDate===today()?activeFoodDate():localDate);
@@ -4437,7 +4477,7 @@ function mergeRecords(base,local,remote){
   for(const x of batch){
    if(x.type==='remove')continue;
    const entry=findShared(x.id)?.item;
-   if(entry){entry.sharedId=aliases.get(x.id)||x.id;delete entry.sharePending;entry.awaitingPartner=true;changed=true}
+   if(entry){entry.sharedId=aliases.get(x.id)||x.id;delete entry.sharePending;entry.awaitingPartner=true;watchProgress(entry,'sent');changed=true}
   }
   for(const op of room.removed||[]){
    if(p.seen.includes(op.id))continue;
@@ -4460,7 +4500,7 @@ function mergeRecords(base,local,remote){
    if(!mine)continue;
    const direction=meal.by===p.id?'outgoing':'incoming';
    if(mine.sharedDirection!==direction){mine.sharedDirection=direction;changed=true}
-   if(mine.awaitingPartner&&(meal.received||direction==='incoming')){delete mine.awaitingPartner;changed=true;if(direction==='outgoing')toast('✓ '+foodLabel(mine)+' synced on both phones')}
+   if(mine.awaitingPartner&&(meal.received||direction==='incoming')){delete mine.awaitingPartner;watchProgress(mine,'both');changed=true;if(direction==='outgoing')toast('✓ '+foodLabel(mine)+' synced on both phones')}
   }
   if(changed){routineSave();renderRoutine()}
   showMissing(p,room);
